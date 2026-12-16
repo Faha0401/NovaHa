@@ -38,6 +38,10 @@ const BONE_SUFFIXES: Array = [
 ]
 
 var in_ult: bool = false
+## Set on RemotePlayer rigs: the animation still plays; nothing to suppress
+## here since this rig deals no damage itself (the cross signal is unconnected
+## on remote copies and the flying cross comes from an "fx" packet).
+var cosmetic: bool = false
 
 var _skel: Skeleton3D
 var _model: Node3D

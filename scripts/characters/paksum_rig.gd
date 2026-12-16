@@ -53,6 +53,9 @@ const REST_HAND_R := Vector3(0.006, 0.375, 0.285)
 
 var in_ult: bool = false
 var dashing: bool = false
+## Set on the rig of a RemotePlayer mirroring another player: the animation
+## plays the same, but hits deal no damage and kick nothing.
+var cosmetic: bool = false
 
 var _skel: Skeleton3D
 var _model: Node3D
@@ -213,6 +216,8 @@ func _advance(delta: float) -> void:
 
 
 func _attack_hit() -> void:
+	if cosmetic:
+		return
 	var origin: Vector3 = global_position
 	var facing: Vector3 = -_visual.global_basis.z
 	var center: Vector3 = origin + facing * 1.0 + Vector3(0.0, 0.9, 0.0)

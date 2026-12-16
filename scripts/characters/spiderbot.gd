@@ -168,5 +168,7 @@ func _explode() -> void:
 		WorldDamage.hit(self, center, explode_radius, explode_damage)
 	if controller != null and controller.has_method("kaho_boom"):
 		controller.kaho_boom(center, explode_radius)
+		if controller.has_method("_net_fx"):
+			controller.call("_net_fx", "boom", {"p": [center.x, center.y, center.z], "r": explode_radius})
 	finished.emit(self)
 	queue_free()

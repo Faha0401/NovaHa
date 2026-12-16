@@ -14,6 +14,9 @@ extends Node3D
 @export var spin_speed: float = 1.15
 
 var holder: Node3D = null
+## Set on copies spawned on other clients to mirror John's shield: purely
+## visual, never cuts/damages and never joins the "john_shield" group.
+var cosmetic: bool = false
 
 const WOOD := Color(0.46, 0.31, 0.17)
 const WOOD_DARK := Color(0.28, 0.18, 0.10)
@@ -33,7 +36,8 @@ func consume_one() -> void:
 
 
 func _ready() -> void:
-	add_to_group("john_shield")
+	if not cosmetic:
+		add_to_group("john_shield")
 	for i in cross_count:
 		var c := _make_cross(0.55)
 		add_child(c)
@@ -65,7 +69,7 @@ func _physics_process(delta: float) -> void:
 		c.rotation = Vector3(0.22 * sin(_time * 1.8 + float(i)), ang + PI * 0.5, 0.0)
 		c.scale = Vector3.ONE * size_factor
 		c.visible = fade > 0.02
-		if grow >= 1.0 and fade >= 0.3:
+		if grow >= 1.0 and fade >= 0.3 and not cosmetic:
 			_cut(pos)
 
 

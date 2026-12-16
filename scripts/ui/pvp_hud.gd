@@ -60,6 +60,17 @@ var _score_rows: Array = []            # [Label]
 var _score_cols: Label = null
 var _score_cols2: Label = null
 
+# Full-screen match-end result screen (Phase 2c): win/lose banner, mode,
+# duration, final standings and a RETURN TO TITLE button.
+var _end_root: Control = null
+var _end_title: Label = null
+var _end_sub: Label = null
+var _end_cols: Label = null
+var _end_rows: Array = []              # [Label]
+var _end_btn: Button = null
+var _end_shown := false
+var _end_was_captured := false
+
 var _time := 0.0
 var _last_state := ""
 var _go_left := 0.0
@@ -299,6 +310,137 @@ func _build() -> void:
 	UiStyle.style_label(_score_cols2, 16, Color(0.70, 0.77, 0.88), 5)
 	sv.add_child(_score_cols2)
 
+	_build_end_screen()
+
+
+func _build_end_screen() -> void:
+	_end_root = Control.new()
+	_end_root.name = "EndScreen"
+	_full_rect(_end_root)
+	_end_root.visible = false
+	_root.add_child(_end_root)
+
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	_full_rect(dim)
+	dim.color = Color(0.03, 0.04, 0.07, 0.74)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_end_root.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	_full_rect(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_end_root.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.name = "EndPanel"
+	panel.custom_minimum_size = Vector2(900.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.07, 0.09, 0.15, 0.95), 22, 6, 8))
+	center.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	panel.add_child(v)
+
+	var brand := _centered_label(22, Color(0.72, 0.80, 0.94), 6)
+	brand.text = "N O V A H A"
+	v.add_child(brand)
+
+	_end_title = _centered_label(96, Color(1.0, 0.86, 0.32), 20)
+	_end_title.text = "VICTORY"
+	v.add_child(_end_title)
+
+	_end_sub = _centered_label(24, Color(0.86, 0.92, 1.0), 8)
+	_end_sub.text = ""
+	v.add_child(_end_sub)
+
+	_end_cols = Label.new()
+	_end_cols.text = "  #   NAME            CHAR        K     D"
+	_end_cols.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UiStyle.style_label(_end_cols, 18, Color(0.66, 0.74, 0.86), 5)
+	v.add_child(_end_cols)
+
+	for i in range(8):
+		var row := Label.new()
+		row.text = ""
+		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		UiStyle.style_label(row, 22, Color(0.94, 0.96, 1.0), 6)
+		row.visible = false
+		v.add_child(row)
+		_end_rows.append(row)
+
+	_end_btn = Button.new()
+	_end_btn.name = "ReturnToTitleButton"
+	_end_btn.text = "RETURN TO TITLE"
+	_end_btn.custom_minimum_size = Vector2(380.0, 70.0)
+	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UiStyle.style_button(_end_btn, Color(0.24, 0.78, 0.36), 28, 10)
+	_end_btn.pressed.connect(_on_end_return)
+	v.add_child(_end_btn)
+
+	var hint := _centered_label(16, Color(0.70, 0.77, 0.88), 4)
+	hint.text = "ENTER / ESC - RETURN TO TITLE"
+	v.add_child(hint)
+
+
+func _on_end_return() -> void:
+	if _gm != null and is_instance_valid(_gm) and _gm.has_method("leave_to_title"):
+		_gm.call("leave_to_title")
+
+
+func _input(event: InputEvent) -> void:
+	if not _end_shown:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).physical_keycode
+		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			_on_end_return()
+
+
+func _fill_end_screen() -> void:
+	var result: Dictionary = _gm.call("get_result")
+	var local_id := int(_gm.call("get_local_id"))
+	var winner: Dictionary = result.get("winner", {})
+	var won: bool = int(winner.get("id", -1)) == local_id
+	_end_title.text = "VICTORY" if won else "DEFEAT"
+	_end_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32) if won else Color(1.0, 0.46, 0.40))
+	var mode := str(result.get("mode", "br"))
+	var dur := float(result.get("duration", 0.0))
+	var mins := int(dur) / 60
+	var secs := int(dur) % 60
+	_end_sub.text = "%s   |   WINNER: %s   |   %d:%02d" % [
+		"BATTLE ROYALE" if mode == "br" else "BRAWL",
+		str(winner.get("name", "?")),
+		mins, secs,
+	]
+	var rows: Array = _gm.call("get_leaderboard")
+	for i in range(_end_rows.size()):
+		var lbl: Label = _end_rows[i]
+		if i >= rows.size():
+			lbl.visible = false
+			continue
+		lbl.visible = true
+		var r: Dictionary = rows[i]
+		var nm: String = str(r.get("name", "?"))
+		if nm.length() > 12:
+			nm = nm.substr(0, 12)
+		var ch: String = str(r.get("char", ""))
+		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]:
+			if ch == cid:
+				ch = ch.capitalize()
+				break
+		lbl.text = "%d.  %-12s  %-8s   %-3d   %-3d" % [
+			int(r.get("place", i + 1)),
+			nm,
+			ch,
+			int(r.get("kills", 0)),
+			int(r.get("deaths", 0)),
+		]
+		var mine := int(r.get("id", 0)) == local_id
+		lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48) if mine else Color(0.94, 0.96, 1.0))
+
 
 # ------------------------------------------------------------- signals
 
@@ -362,6 +504,12 @@ func _process(delta: float) -> void:
 		active = bool(_gm.call("is_active"))
 	if not active:
 		_root.visible = false
+		if _end_shown:
+			_end_shown = false
+			_end_root.visible = false
+			if _end_was_captured:
+				_end_was_captured = false
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_flash = 0.0
 		_hit_alpha = 0.0
 		_go_left = 0.0
@@ -453,10 +601,6 @@ func _update(delta: float) -> void:
 	var show_score := false
 	var score_title := "SCOREBOARD"
 	if state == "ended":
-		var result: Dictionary = _gm.call("get_result")
-		var winner: Dictionary = result.get("winner", {})
-		score_title = "WINNER - %s" % str(winner.get("name", "?"))
-		show_score = true
 		_center_lbl.text = ""
 		_sub_lbl.text = ""
 	elif dead:
@@ -478,6 +622,20 @@ func _update(delta: float) -> void:
 		_fill_scoreboard()
 	else:
 		_score_title.text = score_title
+
+	# --- real match-end screen (replaces the Tab scoreboard at match end) --
+	var ended := state == "ended"
+	if ended != _end_shown:
+		_end_shown = ended
+		if ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_end_was_captured = true
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not ended and _end_was_captured:
+			_end_was_captured = false
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_end_root.visible = ended
+	if ended:
+		_fill_end_screen()
 
 	# --- red vignette / hit marker ---------------------------------------
 	_flash = maxf(0.0, _flash - delta * 1.9)

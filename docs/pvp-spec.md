@@ -242,3 +242,44 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   ended score panel, host winner camera moved 1.73 m, client spectate camera
   moved 1.48 m, client end title `WINNER - Host`. `tools/pvp_probe.gd` br still
   ALL PASS after the changes.
+
+### 10.2 Phase 2c — remote action mirroring & real end screen (2026-12-16)
+
+- **Problem**: other clients only received avatar position / yaw / speed, so an
+  attacking player looked idle to everyone else, and projectiles / shields /
+  domes / puddles never appeared on other screens.
+- **`fx` packets** (`NetGame.broadcast_fx(kind, data)` in `scripts/net/net_game.gd`,
+  `{k:"fx", f:<kind>, a:{...}}` via `NetSession.send_game`; only in a started
+  room): `act` (rig clip), `cross`, `can`, `laser`, `car`, `boom`, `shield`,
+  `domain`, `puddle`. Sent by `player_controller.gd` at every action start and
+  by `spiderbot.gd` on robot explosion. The receiving client (`_apply_fx`)
+  routes `act` / `shield` through `get_avatar(from_id).play_action()` and
+  spawns the effect copies under the main scene root.
+- **`RemotePlayer.play_action(a)`** (scripts/characters/remote_player.gd): rigs
+  get `start_throw / start_ult / start_attack / start_dash / start_slam /
+  start_command / start_drink / set_drunk / vomit_pulse` + `stop_ult`; Cyt now
+  builds the full generated library (`AttackWheel`, `AttackWheelStand`,
+  `SpecialCall`, `UltDomain`) in addition to Idle/Run and plays a one-shot clip
+  for `_action_left = clip.length`.
+- **Cosmetic copies**: `cosmetic = true` on `throw_cross`, `beer_can`,
+  `kaho_laser`, `police_car`, `cross_shield`, `yoga_vomit`, and remote rigs
+  (`john_ma`, `paksum_rig`, `fulk_rig`, `kaho_rig`, `yoga_rig`). Cosmetic
+  projectiles skip `WorldDamage.hit`, kickable kicks, `_cut` and stun checks;
+  remote rigs skip `WorldDamage` / `_kick_near`. Fulk's slam still shakes every
+  camera (the shake is broadcast with the action).
+- **Damage authority unchanged**: real hits still flow through the existing
+  host-authoritative PvP path (`local_attack_hit` / `local_laser_hit` /
+  `local_puddle_stun` → `hreq`/`lreq`/`sreq`), so the mirror never double-hits.
+- **Real match-end screen** (`scripts/ui/pvp_hud.gd`): full-screen `EndScreen`
+  (dim backdrop + centre panel) shown on `state == "ended"`, replacing the Tab
+  scoreboard reuse: `NOVAHA` brand, large `VICTORY` / `DEFEAT` (winner.id ==
+  local id), `BATTLE ROYALE|BRAWL | WINNER: name | m:ss`, standings table with
+  the local row highlighted, `RETURN TO TITLE` button (`GameMode.leave_to_title`),
+  Enter / Esc also return, mouse cursor shown while it is up. During play the
+  Tab scoreboard stays as before.
+- Verified with **`tools/fx_probe.gd`** (two-process, host Cyt / client John) —
+  host: got `act` + `cross`, remote avatar throw playing, cosmetic projectile
+  spawned, got `ult` act + remote `in_ult`, end screen visible / `VICTORY` /
+  `WINNER: Host` / 2 rows; client: local throw + ult started, got host Cyt
+  `act`, remote clip playing, end screen visible / `DEFEAT` / `WINNER: Host` / 2 rows.
+  `tools/pvp_probe.gd` modes `br` and `brawl` still ALL PASS after the changes.

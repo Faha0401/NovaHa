@@ -14,6 +14,9 @@ extends Node3D
 @export var lifetime: float = 1.6
 @export var tumble_speed: float = 11.0
 @export var base_scale: float = 0.075
+## Set on copies spawned on other clients to mirror Yoga's throw: the copy
+## only flies, it never deals damage or kicks anything.
+var cosmetic: bool = false
 
 var _velocity: Vector3 = Vector3.ZERO
 var _time_left: float = 0.0
@@ -42,13 +45,14 @@ func _physics_process(delta: float) -> void:
 	_time_left -= delta
 	global_position += _velocity * delta
 	rotate_object_local(Vector3.RIGHT, tumble_speed * delta)
-	WorldDamage.hit(self, global_position, _hit_radius, damage, "yoga_beer")
-	var dir := _velocity.normalized()
-	for body in get_tree().get_nodes_in_group("kickable"):
-		if body is Node3D and body.has_method("kick"):
-			var pos: Vector3 = (body as Node3D).global_position
-			var off := pos - global_position
-			if Vector2(off.x, off.z).length() <= _hit_radius and absf(off.y) <= 1.2:
-				body.kick(dir, 1.0)
+	if not cosmetic:
+		WorldDamage.hit(self, global_position, _hit_radius, damage, "yoga_beer")
+		var dir := _velocity.normalized()
+		for body in get_tree().get_nodes_in_group("kickable"):
+			if body is Node3D and body.has_method("kick"):
+				var pos: Vector3 = (body as Node3D).global_position
+				var off := pos - global_position
+				if Vector2(off.x, off.z).length() <= _hit_radius and absf(off.y) <= 1.2:
+					body.kick(dir, 1.0)
 	if _time_left <= 0.0:
 		queue_free()

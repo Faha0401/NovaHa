@@ -33,6 +33,13 @@ extends Node
 signal remote_avatar_spawned(peer_id: int, avatar: Node3D)
 
 const RemotePlayerScript := preload("res://scripts/characters/remote_player.gd")
+const ThrowCrossScene := preload("res://scenes/characters/throw_cross.tscn")
+const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
+const KahoLaserScene := preload("res://scenes/characters/kaho_laser.tscn")
+const PoliceCarScene := preload("res://scenes/vehicles/police_car.tscn")
+const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
+const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
+const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
@@ -79,6 +86,8 @@ var _dropped_packets: int = 0
 var _dreq_sent: int = 0
 var _dmg_sent: int = 0
 var _dmg_received: int = 0
+var _fx_sent: int = 0
+var _fx_received: int = 0
 
 
 func _ready() -> void:
@@ -259,6 +268,12 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				return
 			_dmg_received += 1
 			_apply_world_damage_dict(data)
+		"fx":
+			if from_id == _my_id:
+				return
+			_fx_received += 1
+			var fx_args: Dictionary = data.get("a", {}) if data.get("a", {}) is Dictionary else {}
+			_apply_fx(from_id, str(data.get("f", "")), fx_args)
 		_:
 			pass
 
@@ -546,6 +561,125 @@ func pvp_peer_position(pid: int) -> Variant:
 	return null
 
 
+# --- cosmetic action / effect mirroring --------------------------------------
+#
+# Gameplay results (damage, kicks, PvP hits) are decided by the host and by
+# each player's own controller; what the other clients lacked was the *visual*
+# of what a remote player was doing: the throw animation + flying cross, the
+# envelope swing, the shield ring, the domain dome, the vomit puddles, etc.
+# The acting player's client broadcasts a tiny "fx" packet and everyone else
+# spawns a purely cosmetic copy (damage disabled) for that peer.
+
+## Broadcast a cosmetic mirror of an action/effect to every other peer.
+func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
+	if _session == null:
+		return
+	if not bool(_session.call("is_in_room")):
+		return
+	var room: Dictionary = _session.call("get_room")
+	if not bool(room.get("started", false)):
+		return
+	_session.call("send_game", {"k": "fx", "f": fx_kind, "a": fx_data})
+	_fx_sent += 1
+
+
+func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
+	match fx_kind:
+		"act":
+			var av: Node3D = get_avatar(from_id)
+			if av != null and av.has_method("play_action"):
+				av.call("play_action", a)
+		"cross":
+			var cross := ThrowCrossScene.instantiate() as Node3D
+			if cross == null:
+				return
+			cross.set("cosmetic", true)
+			if not _add_fx_node(cross, _fx_vec3(a.get("p", null))):
+				return
+			cross.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
+		"can":
+			var can := BeerCanScene.instantiate() as Node3D
+			if can == null:
+				return
+			can.set("cosmetic", true)
+			if not _add_fx_node(can, _fx_vec3(a.get("p", null))):
+				return
+			can.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD), float(a.get("s", 1.0)))
+		"laser":
+			var laser := KahoLaserScene.instantiate() as Node3D
+			if laser == null:
+				return
+			laser.set("cosmetic", true)
+			if not _add_fx_node(laser, _fx_vec3(a.get("p", null))):
+				return
+			laser.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
+		"car":
+			var car := PoliceCarScene.instantiate() as Node3D
+			if car == null:
+				return
+			car.set("cosmetic", true)
+			if not _add_fx_node(car, _fx_vec3(a.get("p", null))):
+				return
+			car.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
+		"boom":
+			if _player != null and is_instance_valid(_player) and _player.has_method("kaho_boom"):
+				_player.call("kaho_boom", _fx_vec3(a.get("p", null)), float(a.get("r", 4.0)))
+		"shield":
+			var av2: Node3D = get_avatar(from_id)
+			var parent := get_parent()
+			if av2 == null or parent == null:
+				return
+			var sh := CrossShieldScript.new() as Node3D
+			sh.set("cosmetic", true)
+			sh.set("duration", float(a.get("t", 5.0)))
+			sh.set("radius", float(a.get("r", 1.15)))
+			sh.set("cross_count", int(a.get("n", 5)))
+			sh.set("holder", av2)
+			parent.add_child(sh)
+			sh.global_position = av2.global_position
+		"domain":
+			if get_tree().get_nodes_in_group("domain_zone").size() > 0:
+				return
+			var parent2 := get_parent()
+			if parent2 == null:
+				return
+			var dome := DomainExpansionScript.new() as Node3D
+			dome.set("radius", float(a.get("r", 8.0)))
+			dome.set("duration", float(a.get("t", 8.0)))
+			parent2.add_child(dome)
+			dome.global_position = _fx_vec3(a.get("p", null))
+		"puddle":
+			var parent3 := get_parent()
+			if parent3 == null:
+				return
+			var puddle := YogaVomitScript.new() as Node3D
+			puddle.set("cosmetic", true)
+			puddle.set("radius", float(a.get("r", 1.0)))
+			parent3.add_child(puddle)
+			puddle.global_position = _fx_vec3(a.get("p", null))
+		_:
+			pass
+
+
+func _add_fx_node(node: Node3D, pos: Vector3) -> bool:
+	var parent := get_parent()
+	if parent == null:
+		node.queue_free()
+		return false
+	parent.add_child(node)
+	node.global_position = pos
+	return true
+
+
+func _fx_vec3(v: Variant, fallback: Vector3 = Vector3.ZERO) -> Vector3:
+	if v is Vector3:
+		return v
+	if v is Array and (v as Array).size() >= 3:
+		var arr: Array = v
+		return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+	return fallback
+
+
 func is_running() -> bool:
 	return _running
 
@@ -563,4 +697,6 @@ func desync_stats() -> Dictionary:
 		"dreq": _dreq_sent,
 		"dmg_sent": _dmg_sent,
 		"dmg_received": _dmg_received,
+		"fx_sent": _fx_sent,
+		"fx_received": _fx_received,
 	}

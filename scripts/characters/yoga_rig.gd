@@ -66,6 +66,9 @@ const DRINK_ELBOW_R := Vector3(1.0, -0.2, 0.2)
 
 var in_ult: bool = false
 var drunk: bool = false
+## Set on RemotePlayer rigs: the animation still plays; the beer can comes
+## from an "fx" packet instead of the spawned_can signal (unconnected there).
+var cosmetic: bool = false
 
 var _skel: Skeleton3D
 var _model: Node3D

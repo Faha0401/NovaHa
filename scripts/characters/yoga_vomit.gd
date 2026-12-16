@@ -15,6 +15,9 @@ extends Node3D
 @export var lifetime: float = 15.0
 @export var stun_time: float = 5.0
 @export var break_damage: float = 200.0
+## Set on copies spawned on other clients to mirror another Yoga's puddles:
+## purely visual, never breaks anything and never stuns anyone.
+var cosmetic: bool = false
 
 const FADE_IN := 0.12
 const FADE_OUT := 0.55
@@ -197,7 +200,7 @@ func _ready() -> void:
 		add_child(mi)
 
 	# The splash beats on the destructibles around it once, on impact.
-	if break_damage > 0.0 and radius > 0.05 and is_inside_tree():
+	if not cosmetic and break_damage > 0.0 and radius > 0.05 and is_inside_tree():
 		WorldDamage.hit(self, global_position + Vector3(0.0, 0.6, 0.0), radius * 0.85, break_damage, "yoga_vomit")
 
 
@@ -212,7 +215,8 @@ func _physics_process(delta: float) -> void:
 		fade *= clampf(remain / FADE_OUT, 0.0, 1.0)
 	if _mat != null:
 		_mat.set_shader_parameter("alpha", BASE_ALPHA * fade)
-	_check_stun()
+	if not cosmetic:
+		_check_stun()
 
 
 func _check_stun() -> void:

@@ -11,6 +11,9 @@ extends Node3D
 @export var hit_radius: float = 0.9
 @export var beam_length: float = 3.2
 @export var beam_width: float = 0.09
+## Set on copies spawned on other clients to mirror Kaho's shots: the copy
+## only flies, it never deals damage or kicks anything.
+var cosmetic: bool = false
 
 var _dir: Vector3 = Vector3.FORWARD
 var _left: float = 0.0
@@ -93,13 +96,14 @@ func _physics_process(delta: float) -> void:
 	# The beam extends from `global_position` forward along `_dir`; test the
 	# middle of its length.
 	var center: Vector3 = global_position + _dir * (beam_length * 0.5)
-	WorldDamage.hit(self, center, hit_radius, damage, "kaho_laser")
-	for body in get_tree().get_nodes_in_group("kickable"):
-		var body3d: Node3D = body as Node3D
-		if body3d != null and body3d.has_method("kick"):
-			var off: Vector3 = body3d.global_position - center
-			if Vector2(off.x, off.z).length() <= hit_radius + 0.3 and absf(off.y) <= 1.6:
-				body3d.call("kick", _dir, 1.1)
+	if not cosmetic:
+		WorldDamage.hit(self, center, hit_radius, damage, "kaho_laser")
+		for body in get_tree().get_nodes_in_group("kickable"):
+			var body3d: Node3D = body as Node3D
+			if body3d != null and body3d.has_method("kick"):
+				var off: Vector3 = body3d.global_position - center
+				if Vector2(off.x, off.z).length() <= hit_radius + 0.3 and absf(off.y) <= 1.6:
+					body3d.call("kick", _dir, 1.1)
 	if _mesh_holder != null and _left < 0.15:
 		var k: float = clampf(_left / 0.15, 0.0, 1.0)
 		_mesh_holder.scale = Vector3(k, k, 1.0)

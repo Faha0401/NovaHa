@@ -30,6 +30,9 @@ extends Node3D
 var _direction: Vector3 = Vector3.FORWARD
 var _travelled: float = 0.0
 var _launched: bool = false
+## Set on copies spawned on other clients to mirror Cyt's special: the copy
+## only drives, it never deals damage.
+var cosmetic: bool = false
 
 @onready var _model: Node3D = $Model
 
@@ -64,6 +67,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _damage_along_path() -> void:
+	if cosmetic:
+		return
 	WorldDamage.hit(self, global_position + Vector3(0.0, 1.0, 0.0), hit_radius, hit_damage, "police_car")
 
 

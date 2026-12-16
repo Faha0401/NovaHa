@@ -86,6 +86,9 @@ const DASH_ELBOW_R := Vector3(0.9, 0.2, 0.3)
 var in_ult: bool = false
 var dashing: bool = false
 var slam_big: bool = false
+## Set on the rig of a RemotePlayer mirroring another player: the animation
+## (and camera shake) plays the same, but hits deal no damage and kick nothing.
+var cosmetic: bool = false
 
 var _skel: Skeleton3D
 var _model: Node3D
@@ -253,6 +256,8 @@ func _advance(delta: float) -> void:
 
 
 func _attack_hit() -> void:
+	if cosmetic:
+		return
 	var facing: Vector3 = _facing_flat()
 	var center: Vector3 = global_position + facing * 0.7 + Vector3(0.0, 0.35, 0.0)
 	WorldDamage.hit(self, center, ATTACK_RADIUS, ATTACK_DAMAGE, "fulk_punch")
@@ -267,8 +272,9 @@ func _slam_hit() -> void:
 	# Sphere range: a point in front of the feet; damage_at compares against
 	# each shard's AABB in 3D, so the hit volume is a real sphere.
 	var center: Vector3 = global_position + facing * (0.5 + radius * 0.25) + Vector3(0.0, 0.35, 0.0)
-	WorldDamage.hit(self, center, radius, damage, "fulk_ult_slam" if big else "fulk_slam")
-	_kick_near(center, facing, radius)
+	if not cosmetic:
+		WorldDamage.hit(self, center, radius, damage, "fulk_ult_slam" if big else "fulk_slam")
+		_kick_near(center, facing, radius)
 	# World-wide camera shake: every player (Fulk included) in "playable".
 	get_tree().call_group("playable", "add_camera_shake",
 		ULT_SLAM_SHAKE if big else SLAM_SHAKE,
@@ -281,8 +287,9 @@ func _slam_hit() -> void:
 func ultimate_slam_effect() -> void:
 	var facing: Vector3 = _facing_flat()
 	var center: Vector3 = global_position + facing * (0.5 + ULT_SLAM_RADIUS * 0.25) + Vector3(0.0, 0.35, 0.0)
-	WorldDamage.hit(self, center, ULT_SLAM_RADIUS, ULT_SLAM_DAMAGE, "fulk_ult_slam")
-	_kick_near(center, facing, ULT_SLAM_RADIUS)
+	if not cosmetic:
+		WorldDamage.hit(self, center, ULT_SLAM_RADIUS, ULT_SLAM_DAMAGE, "fulk_ult_slam")
+		_kick_near(center, facing, ULT_SLAM_RADIUS)
 	get_tree().call_group("playable", "add_camera_shake", ULT_SLAM_SHAKE, ULT_SLAM_SHAKE_TIME)
 
 

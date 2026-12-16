@@ -32,6 +32,10 @@ const POINT_ELBOW_R := Vector3(1.0, -0.1, -0.25)
 const POINT_HAND_L := Vector3(-0.175, 0.360, 0.030)
 const POINT_ELBOW_L := Vector3(-1.0, -0.1, 0.25)
 
+## Set on RemotePlayer rigs: the command animation still plays; no damage
+## originates in this rig (the robots/lasers are local-only).
+var cosmetic: bool = false
+
 var _skel: Skeleton3D
 var _model: Node3D
 var _visual: Node3D

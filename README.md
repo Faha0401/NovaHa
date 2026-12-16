@@ -90,14 +90,40 @@ GameMode emits `match_state_changed`, `countdown_changed`, `hp_changed`,
 added by `player_controller.gd`): visible 3-2-1-GO countdown, mode / zone / kill
 info line, top-left kill feed (4.5 s), bottom-centre HP bar + status line
 (STUNNED / PROTECTED / CROSS SHIELD / RESPAWNING), death overlay, Tab
-scoreboard, match-end winner panel, red damage vignette (base strength scales
-with missing HP, pulses below 30%, flashes on hits) and a crosshair hit marker.
+scoreboard, red damage vignette (base strength scales with missing HP, pulses
+below 30%, flashes on hits) and a crosshair hit marker. At match end the Tab
+scoreboard is replaced by a **full-screen result screen** (dim backdrop, centre
+panel, big `VICTORY` / `DEFEAT` by the local player's placing, mode / winner /
+match time, final standings table with the local row highlighted, and a
+`RETURN TO TITLE` button; Enter or Esc also returns; the mouse cursor is shown
+while it is up).
 Each match assigns **distinct spawn points** in the countdown (host sends the
 spawn pack in the state tick; clients re-pin their position while the countdown
 runs). GameMode also signals `local_hit_confirmed` (attacker marker) and
 orbits **every** player's camera around the winner once the match ends. The
 lobby overlay (`scripts/ui/lobby_overlay.gd`) gained a host-only **BATTLE
 ROYALE / BRAWL** picker (`mode_selected` → `NetSession.set_mode`).
+
+**Remote actions & projectiles (2026-12-16)** — `scripts/net/net_game.gd` +
+`scripts/characters/remote_player.gd`: remote avatars used to mirror only
+position / yaw / speed, so other players looked idle while attacking. The acting
+player's client now sends a tiny `fx` packet (`{k:"fx", f:<kind>, a:{...}}`
+through the started room's game relay; ~20 bytes) and every other peer spawns a
+purely **cosmetic** copy: rig clips (`john_throw`, `john_ult`, `paksum_attack`,
+`paksum_dash`, `paksum_ult`, `paksum_ult_end`, `fulk_attack`, `fulk_slam`,
+`fulk_ult`, `fulk_dash`, `fulk_ult_slam`, `kaho_command`, `yoga_throw`,
+`yoga_drink`, `yoga_drunk`, `yoga_vomit_pulse`, `yoga_ult`, Cyt's
+`AttackWheel`/`SpecialCall`/`UltDomain` clips) and effect copies (`cross`,
+`can`, `laser`, `car`, `boom`, `shield`, `domain`, `puddle`). Remote rigs and
+effect scripts have `cosmetic = true` so they never deal damage, kick, stun or
+cut shields. Damage/hits still go through the existing host-authoritative
+`dreq`/`dmg` path, so the packets only ever add visuals. Cameras: Fulk's slam
+shake is broadcast with the action so every client shakes for the slam as well.
+Verified with the two-process probe `tools/fx_probe.gd` (`--role=host|client`,
+host Cyt / client John; all pass): host receives `act` + `cross`, plays the
+remote throw & ult, spawns a cosmetic cross; client receives the host's Cyt clip;
+host killing the client ends BR and both show the result screen (`VICTORY` on
+host, `DEFEAT` on client, winner / 2 rows).
 
 Two-process regression probe (start a room server on 17777 and run both):
 

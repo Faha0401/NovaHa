@@ -628,6 +628,7 @@ func _on_john_cross(origin: Vector3, facing: Vector3) -> void:
 	get_parent().add_child(cross)
 	cross.global_position = origin
 	cross.launch(facing)
+	_net_fx("cross", {"p": _fx_vec(origin), "d": _fx_vec(facing)})
 
 
 ## Yoga's thrown beer can. While he is drunk (special) the can's size rolls
@@ -642,6 +643,7 @@ func _on_yoga_can(origin: Vector3, facing: Vector3) -> void:
 	get_parent().add_child(can)
 	can.global_position = origin
 	can.call("launch", facing, size_mult)
+	_net_fx("can", {"p": _fx_vec(origin), "d": _fx_vec(facing), "s": size_mult})
 
 
 ## Yoga's ultimate throw-up attack: fans two big liquid puddles out in front of
@@ -652,6 +654,7 @@ func _yoga_vomit_attack() -> void:
 		return
 	_yoga_vomit_cd = yoga_vomit_attack_cooldown
 	_yoga.vomit_pulse()
+	_net_fx("act", {"n": "yoga_vomit_pulse"})
 	var base_dir: Vector3 = _facing()
 	base_dir.y = 0.0
 	if base_dir.length() < 0.01:
@@ -682,6 +685,7 @@ func _spawn_yoga_vomit(pos: Vector3, blob_radius: float) -> void:
 	else:
 		blob.position = pos
 	parent.add_child(blob)
+	_net_fx("puddle", {"p": _fx_vec(pos), "r": blob_radius})
 
 
 ## Stunned by Yoga's vomit (or another player): input and actions are ignored
@@ -747,6 +751,7 @@ func _physics_process(delta: float) -> void:
 			if _ult_time >= PaksumRig.ULT_TIME or not bool(_paksum.in_ult):
 				_paksum_ult = false
 				_paksum.stop_ult()
+				_net_fx("act", {"n": "paksum_ult_end"})
 		if _dash_left > 0.0:
 			_physics_paksum_dash(delta)
 			return
@@ -807,6 +812,7 @@ func _physics_process(delta: float) -> void:
 				_yoga.set_drunk(false)
 			if _drunk_overlay != null:
 				_drunk_overlay.set_active(false)
+			_net_fx("act", {"n": "yoga_drunk", "on": false})
 	var target := wish * speed if has_input else Vector3.ZERO
 
 	# Accelerate horizontally; keep vertical velocity from gravity/jump.
@@ -904,6 +910,7 @@ func _physics_fulk_dash(delta: float) -> void:
 		if _fulk != null:
 			_fulk.stop_dash()
 			_fulk.ultimate_slam_effect()
+			_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_drive_animation(fulk_dash_speed)
 
@@ -1038,10 +1045,11 @@ func play_attack() -> void:
 		# throw animation plays.
 		if _john.start_throw(aim):
 			_turn_visual_to(aim)
+			_net_fx("act", {"n": "john_throw", "d": _fx_vec(aim)})
 		return
 	if _char_id == "paksum":
-		if _paksum != null:
-			_paksum.start_attack()
+		if _paksum != null and _paksum.start_attack():
+			_net_fx("act", {"n": "paksum_attack"})
 		return
 	if _char_id == "fulk":
 		if _fulk == null:
@@ -1051,7 +1059,8 @@ func play_attack() -> void:
 			# when the cursor ray actually hits something solid.
 			_start_fulk_dash()
 			return
-		_fulk.start_attack()
+		if _fulk.start_attack():
+			_net_fx("act", {"n": "fulk_attack"})
 		return
 	if _char_id == "yoga":
 		if _yoga == null:
@@ -1065,6 +1074,7 @@ func play_attack() -> void:
 		var aim: Vector3 = aim_direction(throw_from)
 		if _yoga.start_throw(aim):
 			_turn_visual_to(aim)
+			_net_fx("act", {"n": "yoga_throw", "d": _fx_vec(aim)})
 		return
 	if _char_id == "kaho":
 		_kaho_command_attack()
@@ -1117,6 +1127,7 @@ func play_special() -> void:
 		# ultimate dash aims with the cursor.
 		if _fulk.start_slam(false):
 			_root_for(FulkRig.SLAM_TIME)
+			_net_fx("act", {"n": "fulk_slam", "b": false})
 		return
 	if _char_id == "yoga":
 		if _yoga == null:
@@ -1129,6 +1140,8 @@ func play_special() -> void:
 			_yoga.set_drunk(true)
 			if _drunk_overlay != null:
 				_drunk_overlay.set_active(true)
+			_net_fx("act", {"n": "yoga_drink"})
+			_net_fx("act", {"n": "yoga_drunk", "on": true})
 		return
 	if _char_id == "kaho":
 		_kaho_command_special()
@@ -1152,6 +1165,7 @@ func play_ult() -> void:
 	if _char_id == "john":
 		if _john != null and bool(_john.start_ult()):
 			_begin_skill("r", john_ult_cooldown, float(JohnRig.ULT_TIME))
+			_net_fx("act", {"n": "john_ult"})
 		return
 	if _char_id == "paksum":
 		if _start_paksum_ult():
@@ -1160,6 +1174,7 @@ func play_ult() -> void:
 	if _char_id == "fulk":
 		if _fulk != null and bool(_fulk.start_ult()):
 			_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
+			_net_fx("act", {"n": "fulk_ult"})
 		return
 	if _char_id == "yoga":
 		if _yoga == null:
@@ -1175,6 +1190,8 @@ func play_ult() -> void:
 			_yoga.set_drunk(true)
 			if _drunk_overlay != null:
 				_drunk_overlay.set_active(true)
+			_net_fx("act", {"n": "yoga_ult"})
+			_net_fx("act", {"n": "yoga_drunk", "on": true})
 		return
 	if _char_id == "kaho":
 		_kaho_command_ult()
@@ -1214,6 +1231,7 @@ func _start_cross_shield() -> bool:
 	var gm := get_tree().get_first_node_in_group("game_mode")
 	if gm != null and gm.has_method("local_shield_started"):
 		gm.call("local_shield_started", john_shield_duration, int(shield.cross_count))
+	_net_fx("shield", {"t": john_shield_duration, "r": john_shield_radius, "n": int(shield.cross_count)})
 	return true
 
 
@@ -1233,6 +1251,7 @@ func _start_paksum_dash() -> bool:
 	_dash_strafe = enhanced
 	_dash_left = paksum_strafe_time if enhanced else paksum_dash_time
 	_paksum.start_dash(_dash_left)
+	_net_fx("act", {"n": "paksum_dash", "t": _dash_left})
 	return true
 
 
@@ -1243,6 +1262,7 @@ func _start_paksum_ult() -> bool:
 	_ult_time = 0.0
 	_paksum_ult = true
 	_paksum.start_ult()
+	_net_fx("act", {"n": "paksum_ult"})
 	return true
 
 
@@ -1272,6 +1292,7 @@ func _start_fulk_dash() -> void:
 		# Aiming at his own feet: slam right here; the ult stays active.
 		_dash_dir = _facing()
 		_fulk.ultimate_slam_effect()
+		_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_dash_dir = to / dist
 	_fulk_dash_target = target
@@ -1282,6 +1303,7 @@ func _start_fulk_dash() -> void:
 	_dash_left = t
 	_fulk_dash = true
 	_fulk.start_dash(t)
+	_net_fx("act", {"n": "fulk_dash", "t": t})
 
 
 func _spawn_domain() -> void:
@@ -1294,6 +1316,7 @@ func _spawn_domain() -> void:
 	dome.duration = domain_duration
 	get_parent().add_child(dome)
 	dome.global_position = Vector3(global_position.x, 0.0, global_position.z)
+	_net_fx("domain", {"p": _fx_vec(Vector3(global_position.x, 0.0, global_position.z)), "r": domain_radius, "t": domain_duration})
 
 
 func _start_action(clip: String, root: bool = true) -> bool:
@@ -1304,6 +1327,7 @@ func _start_action(clip: String, root: bool = true) -> bool:
 	_action_clip = clip
 	_anim.speed_scale = 1.0
 	_anim.play(clip)
+	_net_fx("act", {"n": "cyt_clip", "c": clip})
 	return true
 
 
@@ -1337,6 +1361,7 @@ func _call_police_car(direction: Vector3 = Vector3.ZERO) -> void:
 	get_parent().add_child(car)
 	if car.has_method("launch"):
 		car.launch(facing)
+	_net_fx("car", {"p": _fx_vec(car.global_position), "d": _fx_vec(facing)})
 
 
 ## The direction the character model is pointing, in world space.
@@ -1605,6 +1630,7 @@ func _kaho_command_attack() -> void:
 	if _kaho == null or not bool((_kaho as Node3D).call("start_command", float(KahoRig.ATTACK_TIME))):
 		return
 	_kaho_attack_cd = kaho_attack_cooldown
+	_net_fx("act", {"n": "kaho_command", "t": float(KahoRig.ATTACK_TIME)})
 	for bot in _kaho_robots:
 		if is_instance_valid(bot) and bool(bot.get("alive")):
 			var bot_pos: Vector3 = (bot as Node3D).global_position
@@ -1628,6 +1654,7 @@ func _kaho_command_special() -> void:
 	if bool(bot.call("start_explode_dash", dir)):
 		if _kaho != null and bool((_kaho as Node3D).call("start_command", float(KahoRig.COMMAND_TIME))):
 			_root_for(float(KahoRig.COMMAND_TIME))
+			_net_fx("act", {"n": "kaho_command", "t": float(KahoRig.COMMAND_TIME)})
 
 
 ## Kaho's ultimate: summon one more robot (up to `kaho_robot_max`).
@@ -1638,6 +1665,7 @@ func _kaho_command_ult() -> void:
 		_begin_skill("r", kaho_robot_cooldown, 0.0)
 		if _kaho != null and bool((_kaho as Node3D).call("start_command", float(KahoRig.COMMAND_TIME))):
 			_root_for(float(KahoRig.COMMAND_TIME))
+			_net_fx("act", {"n": "kaho_command", "t": float(KahoRig.COMMAND_TIME)})
 		_update_skill_hud()
 
 
@@ -1649,6 +1677,7 @@ func kaho_fire_laser(origin: Vector3, dir: Vector3) -> void:
 	laser.global_position = origin
 	laser.set("damage", kaho_laser_damage)
 	laser.call("launch", dir)
+	_net_fx("laser", {"p": _fx_vec(origin), "d": _fx_vec(dir)})
 
 
 ## Shared sphere mesh for robot explosion flashes (built once, not per boom).
@@ -1678,6 +1707,23 @@ func kaho_boom(center: Vector3, radius: float) -> void:
 	tw.tween_property(mi, "scale", Vector3(s, s, s), 0.22).from(Vector3(0.2, 0.2, 0.2)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.28).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
+
+
+# --- cosmetic multiplayer mirroring ------------------------------------------
+
+## Tell the other players what we just did so their clients can play the same
+## visual (throw animation, flying cross, shield ring, domain, puddle...).
+## No-op in single-player: NetGame is absent or the room is not started.
+func _net_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
+	if not is_inside_tree():
+		return
+	var ng := get_tree().get_first_node_in_group("net_game")
+	if ng != null and ng.has_method("broadcast_fx"):
+		ng.call("broadcast_fx", fx_kind, fx_data)
+
+
+static func _fx_vec(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
 
 
 # --- PvP hooks (called by scripts/net/game_mode.gd) -------------------------

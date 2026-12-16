@@ -18,6 +18,8 @@ const CHARACTER_MODELS: Dictionary = {
 }
 
 const IdlePoseBuilder := preload("res://scripts/characters/idle_pose.gd")
+const AttackWheelBuilder := preload("res://scripts/characters/attack_wheel.gd")
+const GesturePoseBuilder := preload("res://scripts/characters/gesture_pose.gd")
 const JohnRig := preload("res://scripts/characters/john_ma.gd")
 const PaksumRig := preload("res://scripts/characters/paksum_rig.gd")
 const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
@@ -27,6 +29,10 @@ const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
 const MODEL_SCALE := 1.75
 const IDLE_CLIP := "generated/Idle"
 const RUN_CLIP := "generated/Run"
+const ATTACK_CLIP := "generated/AttackWheel"
+const ATTACK_STAND_CLIP := "generated/AttackWheelStand"
+const SPECIAL_CLIP := "generated/SpecialCall"
+const ULT_CLIP := "generated/UltDomain"
 
 var peer_id: int = 0
 var char_id: String = "cyt"
@@ -38,6 +44,9 @@ var _rig: Node3D = null
 var _anim: AnimationPlayer = null
 var _run_clip: String = ""
 var _has_idle: bool = false
+## Cyt only: one-shot generated action clip started by a remote "act" fx.
+var _action_clip: String = ""
+var _action_left: float = 0.0
 
 ## Render remote avatar INTERP_DELAY behind the newest snapshot so 20 Hz host
 ## snapshots still produce smooth 60 fps motion. A jump longer than
@@ -70,6 +79,8 @@ func _build_model() -> void:
 	_anim = null
 	_run_clip = ""
 	_has_idle = false
+	_action_clip = ""
+	_action_left = 0.0
 
 	_visual = Node3D.new()
 	_visual.name = "Visual"
@@ -99,8 +110,15 @@ func _build_model() -> void:
 				var source_lib := _anim.get_animation_library("")
 				if source_lib != null and source_lib.has_animation(_run_clip):
 					var source: Animation = source_lib.get_animation(_run_clip)
+					# Same generated clip set as player_controller so remote
+					# copies can play the wheel slam / gesture / domain clips
+					# when their owner broadcasts an "act" fx.
 					var lib := AnimationLibrary.new()
 					lib.add_animation("Idle", IdlePoseBuilder.build(skeleton, source))
+					lib.add_animation("AttackWheel", AttackWheelBuilder.build(skeleton, source, true))
+					lib.add_animation("AttackWheelStand", AttackWheelBuilder.build(skeleton, source, false))
+					lib.add_animation("SpecialCall", GesturePoseBuilder.build_special(skeleton, source))
+					lib.add_animation("UltDomain", GesturePoseBuilder.build_ult(skeleton, source))
 					_anim.add_animation_library("generated", lib)
 					_has_idle = true
 		return
@@ -124,6 +142,8 @@ func _build_model() -> void:
 	if _rig != null:
 		add_child(_rig)
 		_rig.call("setup", sk, _model, _visual)
+		# Remote rigs replay the animation but never deal damage or kick.
+		_rig.set("cosmetic", true)
 
 
 func _resolve_clip() -> String:
@@ -199,6 +219,15 @@ func _process(delta: float) -> void:
 		return
 	if _anim == null or _run_clip == "":
 		return
+	if _action_clip != "":
+		_action_left -= delta
+		if _action_left <= 0.0:
+			_action_clip = ""
+		else:
+			if _anim.current_animation != _action_clip:
+				_anim.play(_action_clip)
+			_anim.speed_scale = 1.0
+			return
 	if _speed < 0.15:
 		if _has_idle:
 			_anim.speed_scale = 1.0
@@ -210,3 +239,67 @@ func _process(delta: float) -> void:
 	_anim.speed_scale = clampf(_speed / 4.0, 0.5, 1.6)
 	if _anim.current_animation != _run_clip:
 		_anim.play(_run_clip)
+
+
+## Starts the visual of an action this avatar's owner just performed (NetGame
+## "fx" act packets). Purely cosmetic: no damage, no kicks, no camera shake
+## beyond what the rig itself does (Fulk's slam shake is fine to replicate).
+func play_action(a: Dictionary) -> void:
+	var n := str(a.get("n", ""))
+	if char_id == "cyt":
+		if n == "cyt_clip" and _anim != null:
+			var clip := str(a.get("c", ""))
+			if clip != "" and _anim.has_animation(clip):
+				_action_clip = clip
+				_action_left = float(_anim.get_animation(clip).length)
+				_anim.play(clip)
+				_anim.speed_scale = 1.0
+		return
+	if _rig == null:
+		return
+	match n:
+		"john_throw":
+			_rig.call("start_throw", _action_vec(a.get("d", null)))
+		"john_ult":
+			_rig.call("start_ult")
+		"paksum_attack":
+			_rig.call("start_attack")
+		"paksum_dash":
+			_rig.call("start_dash", float(a.get("t", 0.28)))
+		"paksum_ult":
+			_rig.call("start_ult")
+		"paksum_ult_end":
+			_rig.call("stop_ult")
+		"fulk_attack":
+			_rig.call("start_attack")
+		"fulk_slam":
+			_rig.call("start_slam", bool(a.get("b", false)))
+		"fulk_ult":
+			_rig.call("start_ult")
+		"fulk_dash":
+			_rig.call("start_dash", float(a.get("t", 0.5)))
+		"fulk_ult_slam":
+			_rig.call("ultimate_slam_effect")
+		"kaho_command":
+			_rig.call("start_command", float(a.get("t", 0.65)))
+		"yoga_throw":
+			_rig.call("start_throw", _action_vec(a.get("d", null)))
+		"yoga_drink":
+			_rig.call("start_drink")
+		"yoga_drunk":
+			_rig.call("set_drunk", bool(a.get("on", true)))
+		"yoga_vomit_pulse":
+			_rig.call("vomit_pulse")
+		"yoga_ult":
+			_rig.call("start_ult")
+		_:
+			pass
+
+
+func _action_vec(v: Variant) -> Vector3:
+	if v is Vector3:
+		return v
+	if v is Array and (v as Array).size() >= 3:
+		var arr: Array = v
+		return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+	return Vector3.FORWARD
