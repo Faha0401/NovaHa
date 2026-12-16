@@ -387,6 +387,9 @@ func local_shield_started(duration: float, cross_count: int) -> void:
 		return
 	_shield_left[_local_id] = cross_count
 	if _is_host:
+		# Host-local shield also needs an expiry row, otherwise a shield that
+		# still has crosses left would never expire.
+		_shield_expire[_local_id] = _match_time + duration
 		_broadcast({"k": "sh", "i": _local_id, "n": cross_count, "dur": duration})
 	else:
 		NetSession.send_game({"k": "shreq", "n": cross_count, "dur": duration})
@@ -484,6 +487,7 @@ func _host_begin_match() -> void:
 	_prot_left.clear()
 	_respawn_left.clear()
 	_shield_left.clear()
+	_shield_expire.clear()
 	_death_order.clear()
 	_result = {}
 	_match_time = 0.0
@@ -522,6 +526,7 @@ func _host_begin_match() -> void:
 	_host_place_own_spawn()
 	match_state_changed.emit(_state)
 	UpdateHudState()
+	_update_remote_visibilities()
 	_host_broadcast_tick()
 
 
@@ -639,7 +644,9 @@ func _host_update_timers(delta: float) -> void:
 			_prot_left[id] = prot
 			if id == _local_id:
 				local_protection_changed.emit(prot)
-		if float(_shield_left.get(id, 0.0)) <= 0.0 and _shield_expire.has(id) and _match_time >= float(_shield_expire[id]):
+		# Shield expiry: drop it at its deadline regardless of how many crosses
+		# are left (previously a shield with crosses left never expired).
+		if _shield_expire.has(id) and _match_time >= float(_shield_expire[id]):
 			_shield_expire.erase(id)
 			_shield_left.erase(id)
 			_broadcast({"k": "sh", "i": id, "n": 0})
@@ -832,14 +839,17 @@ func _ray_hit_t(id: int, origin: Vector3, direction: Vector3, length: float) -> 
 func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: String) -> void:
 	if not is_alive(victim) or damage <= 0.0:
 		return
+	# Respawn protection applies to every damage source (zone included).
+	if float(_prot_left.get(victim, 0.0)) > 0.0:
+		return
 	# Cross shield blocks attacks from other players and loses one cross.
 	if attacker_id != victim and attacker_id != 0 and weapon != "zone":
 		if float(_shield_left.get(victim, 0.0)) > 0.0:
 			_shield_left[victim] = float(_shield_left[victim]) - 1.0
 			_broadcast({"k": "sh", "i": victim, "n": _shield_left[victim]})
 			if victim == _local_id:
+				# on_local_shield_blocked() already emits shield_blocked once.
 				on_local_shield_blocked()
-				shield_blocked_emit()
 			return
 	var hp: float = maxf(0.0, float(_hp.get(victim, MAX_HP)) - damage)
 	_set_hp(victim, hp)
@@ -876,6 +886,7 @@ func _host_kill(victim: int, attacker_id: int, weapon: String) -> void:
 		_respawn_left[victim] = 0.0
 	if victim == _local_id:
 		_on_local_killed()
+	_update_remote_visibilities()
 	# Immediate state so clients see the death without waiting a tick.
 	_host_broadcast_tick()
 	_host_check_end()
@@ -892,6 +903,7 @@ func _host_respawn(id: int) -> void:
 	if id == _local_id:
 		_apply_local_respawn(pos)
 		local_respawned.emit()
+	_update_remote_visibilities()
 	_host_broadcast_tick()
 
 
@@ -1128,6 +1140,20 @@ func _lock_local(locked: bool) -> void:
 		_player.call("pvp_set_controls_locked", locked)
 
 
+## Remote avatars of dead players are hidden until they respawn (only the
+## local body is hidden through player_controller.pvp_set_dead).
+func _update_remote_visibilities() -> void:
+	var ng := get_tree().get_first_node_in_group("net_game")
+	if ng == null or not ng.has_method("get_avatar"):
+		return
+	for id in _all_ids():
+		if id == _local_id:
+			continue
+		var av: Node3D = ng.call("get_avatar", id)
+		if av != null and is_instance_valid(av):
+			av.visible = is_alive(id)
+
+
 func _update_local_effects() -> void:
 	if _player == null:
 		return
@@ -1148,6 +1174,9 @@ var _last_local_alive := true
 func _on_game_message(from_id: int, data: Dictionary) -> void:
 	var kind := str(data.get("k", ""))
 	if _is_host:
+		# Only accept combat requests while the round is actually running.
+		if _state != "active":
+			return
 		match kind:
 			"hreq":
 				if not is_alive(from_id):
@@ -1183,6 +1212,8 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 					if _ray_hit_t(pid, origin, dir, length) <= length:
 						_host_player_damage(pid, ldmg, from_id, lw)
 			"shreq":
+				if not is_alive(from_id):
+					return
 				_shield_left[from_id] = maxf(0.0, float(data.get("n", 0.0)))
 				_shield_expire[from_id] = _match_time + float(data.get("dur", 5.0))
 				_broadcast({"k": "sh", "i": from_id, "n": _shield_left[from_id]})
@@ -1191,6 +1222,9 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 					var cc: Array = data.get("c", [])
 					if cc.size() == 3:
 						_host_apply_puddle(from_id, Vector3(float(cc[0]), float(cc[1]), float(cc[2])), clampf(float(data.get("r", 1.0)), 0.1, 8.0), clampf(float(data.get("s", 1.0)), 0.0, 10.0), int(data.get("u", 0)))
+		return
+	# Clients: only the host is authoritative for match state and events.
+	if from_id != _host_id:
 		return
 	match kind:
 		"gm":
@@ -1327,6 +1361,7 @@ func _client_apply_state(data: Dictionary) -> void:
 				_player.call("pvp_respawn", _client_spawn_target)
 	if _state == "active" and _local_dead and bool(_alive.get(_local_id, true)):
 		_lock_local(false)
+	_update_remote_visibilities()
 
 
 var _last_local_prot := -1.0

@@ -580,7 +580,9 @@ func _update_room_buttons() -> void:
 
 
 func _on_pick_mode(mode: String) -> void:
-	if not _is_host or _external_net_handled:
+	# The host may change the mode in the waiting room even when the lobby is
+	# driven by NetSession (mode_selected -> NetSession.set_mode -> server).
+	if not _is_host:
 		return
 	_mode = "brawl" if mode == "brawl" else "br"
 	_refresh_mode_buttons()
@@ -602,7 +604,7 @@ func _refresh_mode_buttons() -> void:
 		20,
 		7
 	)
-	var can_pick: bool = _is_host and not _external_net_handled
+	var can_pick: bool = _is_host
 	_mode_br_btn.disabled = not can_pick
 	_mode_brawl_btn.disabled = not can_pick
 	if _mode_note != null:

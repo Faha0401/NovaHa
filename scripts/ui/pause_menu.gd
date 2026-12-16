@@ -160,4 +160,10 @@ func _show_controls() -> void:
 
 func _on_main_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# Leave the room (clean disconnect) before returning to the title screen;
+	# a bare scene change would keep NetSession attached to the old room.
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and is_instance_valid(gm) and gm.has_method("leave_to_title"):
+		gm.call("leave_to_title")
+		return
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
