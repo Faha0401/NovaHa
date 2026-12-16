@@ -22,16 +22,25 @@ var _elapsed: float = 0.0
 var _material: StandardMaterial3D
 var _ring_material: StandardMaterial3D
 
+## Meshes are big (64x24 hemisphere + 64x8 torus); building them per cast was a
+## noticeable spawn hitch on Web. Cache by size in this session.
+static var _dome_cache: Dictionary = {}
+static var _ring_cache: Dictionary = {}
+
 
 func _ready() -> void:
 	add_to_group("domain_zone")
 
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius
-	mesh.is_hemisphere = true
-	mesh.radial_segments = 64
-	mesh.rings = 24
+	var dome_key := "%.2f|%d|%d" % [radius, int(face_tiles_around), int(face_tiles_up)]
+	var mesh: SphereMesh = _dome_cache.get(dome_key, null)
+	if mesh == null:
+		mesh = SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = radius
+		mesh.is_hemisphere = true
+		mesh.radial_segments = 64
+		mesh.rings = 24
+		_dome_cache[dome_key] = mesh
 
 	_material = StandardMaterial3D.new()
 	_material.albedo_texture = FACE_TEXTURE
@@ -50,11 +59,15 @@ func _ready() -> void:
 
 	# A glowing rim on the ground marks where the wall is (the dome itself is
 	# see-through, so without this the limit is hard to judge from inside).
-	var ring := TorusMesh.new()
-	ring.inner_radius = radius - 0.16
-	ring.outer_radius = radius
-	ring.rings = 64
-	ring.ring_segments = 8
+	var ring_key := "%.2f" % radius
+	var ring: TorusMesh = _ring_cache.get(ring_key, null)
+	if ring == null:
+		ring = TorusMesh.new()
+		ring.inner_radius = radius - 0.16
+		ring.outer_radius = radius
+		ring.rings = 64
+		ring.ring_segments = 8
+		_ring_cache[ring_key] = ring
 	_ring_material = StandardMaterial3D.new()
 	_ring_material.albedo_color = Color(1.0, 0.82, 0.35, 0.9)
 	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

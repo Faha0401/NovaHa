@@ -144,3 +144,30 @@ Next round candidates: decimate the heavy car/prop fracture meshes or reuse inta
 low-poly source meshes for `IntactMesh`; merge static `Roads`/`Fill` tiles with a
 MultiMesh; cap debris rigid bodies; merge per-shard colliders into one trimesh per
 object (2,408 static bodies today).
+### Spawn-time hitch (projectile / effect spawning) — Perf round 1b
+
+User report: spawning projectiles (Yoga puddles, John's thrown cross, Kaho's robot
+lasers, Fulk jumps/ults) hitched, worst on Web. Causes + fixes:
+
+- **Damage scan**: every projectile called `call_group("destructible", "damage_at", ...)`
+  each physics frame. The group holds 328 destructibles / 2,204 shards, so one call
+  walked every shard. `fractured_building.gd` now caches the object's world-space
+  AABB (`_world_bounds`) once at setup and rejects hits outside `radius` first.
+  Measured (headless desktop): far-point group call 1.309 ms -> 0.142 ms (~9x).
+- **Yoga vomit** (`yoga_vomit.gd`): used to build a brand-new `Shader` +
+  `ShaderMaterial` + 9 `SphereMesh` per puddle (2 puddles per attack). On WebGL2 a
+  new Shader compiles a new GPU program on first draw, freezing the tab every spawn.
+  Now one static `Shader` + one shared low-poly `SphereMesh` per session; Web uses
+  a cheap single-noise shader (`LIQUID_SHADER_FAST`), 4 blobs, 10x4 sphere; desktop
+  keeps the 3-noise shader, 9 blobs, 16x6 sphere.
+- **Kaho laser** (`kaho_laser.gd`): cached the two unshaded materials + box meshes
+  statically (was 2 new StandardMaterial3D + 2 BoxMesh per beam).
+- **John cross shield** (`cross_shield.gd`): one shared wood material + cached box
+  meshes per height (was 5 new materials per cast).
+- **Kaho boom** (`player_controller.gd`): shared sphere mesh for the explosion flash.
+- **Cyt domain** (`domain_expansion.gd`): hemisphere + rim torus meshes cached per
+  size instead of rebuilt per cast.
+
+Verified: far hit breaks nothing, a real hit still breaks BuildingA 18 -> 0 shards;
+main scene 35-frame render clean. Still first-time-only per session: the first use of
+any new Shader variant compiles once on Web (cannot be avoided, only amortized).

@@ -1624,15 +1624,19 @@ func kaho_fire_laser(origin: Vector3, dir: Vector3) -> void:
 	laser.call("launch", dir)
 
 
+## Shared sphere mesh for robot explosion flashes (built once, not per boom).
+static var _kaho_boom_mesh: SphereMesh = null
+
 ## Expanding sphere flash for a robot explosion.
 func kaho_boom(center: Vector3, radius: float) -> void:
 	var mi := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.5
-	mesh.height = 1.0
-	mesh.radial_segments = 16
-	mesh.rings = 8
-	mi.mesh = mesh
+	if _kaho_boom_mesh == null:
+		_kaho_boom_mesh = SphereMesh.new()
+		_kaho_boom_mesh.radius = 0.5
+		_kaho_boom_mesh.height = 1.0
+		_kaho_boom_mesh.radial_segments = 16
+		_kaho_boom_mesh.rings = 8
+	mi.mesh = _kaho_boom_mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA

@@ -75,6 +75,90 @@ void fragment() {
 }
 """
 
+## Cheap variant for WebGL2 (single-threaded browser): one noise lookup instead
+## of three, plus a simpler wobble. The full shader is 12 sin() calls per pixel
+## right now, which is painful when a 2.4 m puddle covers half the screen.
+const LIQUID_SHADER_FAST := """
+shader_type spatial;
+
+uniform vec4 base_color : source_color = vec4(0.62, 0.76, 0.20, 1.0);
+uniform vec4 light_color : source_color = vec4(0.88, 0.93, 0.42, 1.0);
+uniform vec4 dark_color : source_color = vec4(0.40, 0.50, 0.11, 1.0);
+uniform float alpha = 0.88;
+uniform float wobble = 0.22;
+uniform float seed_offset = 0.0;
+
+varying vec3 wpos;
+
+float hash21(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float w = sin(TIME * 2.6 + VERTEX.x * 8.0 + VERTEX.z * 6.0 + seed_offset);
+	vec2 dir = normalize(VERTEX.xz + vec2(0.0001));
+	float edge = clamp(1.0 - VERTEX.y, 0.0, 1.0);
+	VERTEX.xz += dir * w * wobble * 0.5 * edge;
+	VERTEX.y += w * 0.03 * (0.5 + 0.5 * VERTEX.y);
+}
+
+void fragment() {
+	vec2 p = wpos.xz * 1.25 + vec2(seed_offset);
+	float n1 = vnoise(p + vec2(TIME * 0.35, TIME * 0.22));
+	vec3 col = mix(dark_color.rgb, base_color.rgb, smoothstep(0.18, 0.78, n1));
+	col = mix(col, light_color.rgb, smoothstep(0.55, 0.95, n1 * 0.7 + 0.15) * 0.5);
+	ALBEDO = col;
+	ROUGHNESS = 0.10;
+	SPECULAR = 0.65;
+	METALLIC = 0.0;
+	ALPHA = alpha;
+	EMISSION = col * 0.07;
+}
+"""
+
+## Shared across every puddle in the session. A brand new web Shader compiles
+## a new WebGL2 program on first draw, so creating one per puddle froze the
+## browser every spawn; instead the Shader (and the blob mesh) are built once
+## and only the lightweight ShaderMaterial is per-puddle.
+static var _shader_cache: Shader = null
+static var _sphere_cache: SphereMesh = null
+
+
+static func _get_shader() -> Shader:
+	if _shader_cache == null:
+		var s := Shader.new()
+		s.code = LIQUID_SHADER_FAST if OS.has_feature("web") else LIQUID_SHADER
+		_shader_cache = s
+	return _shader_cache
+
+
+static func _get_sphere() -> SphereMesh:
+	if _sphere_cache == null:
+		var sp := SphereMesh.new()
+		sp.radius = 1.0
+		sp.height = 2.0
+		if OS.has_feature("web"):
+			sp.radial_segments = 10
+			sp.rings = 4
+		else:
+			sp.radial_segments = 16
+			sp.rings = 6
+		_sphere_cache = sp
+	return _sphere_cache
+
+
 var caster: Node3D = null
 
 var _age: float = 0.0
@@ -84,10 +168,8 @@ var _mat: ShaderMaterial
 
 func _ready() -> void:
 	add_to_group("yoga_vomit")
-	var shader := Shader.new()
-	shader.code = LIQUID_SHADER
 	_mat = ShaderMaterial.new()
-	_mat.shader = shader
+	_mat.shader = _get_shader()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = randi()
 	_mat.set_shader_parameter("seed_offset", rng.randf_range(0.0, 100.0))
@@ -96,14 +178,12 @@ func _ready() -> void:
 	# A lumpy splash silhouette: one main blob and a handful of satellite
 	# blobs around the rim. Spheres are squashed into thin lenses; the lower
 	# half sinks under the ground plane so only the liquid top shows.
-	var blobs: int = 9
+	# Web: fewer blobs + shared low-poly sphere (spawning must not hitch).
+	var web: bool = OS.has_feature("web")
+	var blobs: int = 4 if web else 9
+	var sphere: SphereMesh = _get_sphere()
 	for i in blobs:
 		var mi := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 1.0
-		sphere.height = 2.0
-		sphere.radial_segments = 20
-		sphere.rings = 8
 		mi.mesh = sphere
 		mi.material_override = _mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

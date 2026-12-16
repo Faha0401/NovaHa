@@ -59,6 +59,10 @@ class Shard:
 
 var _shards: Array[Shard] = []
 var _ready_done: bool = false
+## World-space AABB of the whole object (union of every shard). Checked first in
+## `damage_at` so a projectile/beam only walks this object's shards when it can
+## actually hit it — the group scan touches 300+ destructibles every frame.
+var _world_bounds: AABB = AABB()
 
 ## Merged "as-authored" mesh shared between instances of the same scene, so
 ## the 18-24 shard meshes of an intact building/object cost one draw instead of
@@ -122,6 +126,13 @@ func _collect_shards() -> void:
 		shard.collider = body
 		_shards.append(shard)
 	_build_intact_visual(views, xfs, total_faces)
+	if not _shards.is_empty():
+		var union: AABB = _shards[0].bounds
+		for i in range(1, _shards.size()):
+			union = union.merge(_shards[i].bounds)
+		_world_bounds = global_transform * union
+	else:
+		_world_bounds = AABB()
 
 
 ## Merge every shard mesh into one ArrayMesh (one surface per material) and
@@ -179,6 +190,9 @@ func _show_shards() -> void:
 ## ignored for now: a hit inside the radius destroys the shard outright.
 func damage_at(center_world: Vector3, radius: float, _damage: float = 0.0) -> void:
 	if not _ready_done:
+		return
+	# Cheap reject first: most of the 300+ destructibles are far from this hit.
+	if _distance_to_aabb(center_world, _world_bounds) > radius:
 		return
 	var center := to_local(center_world)
 	var hit: Array[Shard] = []

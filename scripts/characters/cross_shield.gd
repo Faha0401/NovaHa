@@ -71,22 +71,34 @@ func _cut(pos: Vector3) -> void:
 				body.kick(dir, 1.2)
 
 
+## One wood material + one pair of box meshes for all crosses/shields in the
+## session. Creating 5 new materials per cast meant 5 new GPU resources on Web.
+static var _wood_mat: StandardMaterial3D = null
+static var _mesh_cache: Dictionary = {}
+
+
 func _make_cross(height: float) -> Node3D:
 	var root := Node3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = WOOD
-	mat.roughness = 0.9
+	if _wood_mat == null:
+		_wood_mat = StandardMaterial3D.new()
+		_wood_mat.albedo_color = WOOD
+		_wood_mat.roughness = 0.9
+	var key := "%.4f" % height
+	var meshes: Array = _mesh_cache.get(key, [])
+	if meshes.is_empty():
+		var bv := BoxMesh.new()
+		bv.size = Vector3(height * 0.085, height, maxf(height * 0.07, 0.045))
+		var bh := BoxMesh.new()
+		bh.size = Vector3(height * 0.44, height * 0.085, maxf(height * 0.07, 0.045))
+		meshes = [bv, bh]
+		_mesh_cache[key] = meshes
 	var vertical := MeshInstance3D.new()
-	var bv := BoxMesh.new()
-	bv.size = Vector3(height * 0.085, height, maxf(height * 0.07, 0.045))
-	vertical.mesh = bv
-	vertical.material_override = mat
+	vertical.mesh = meshes[0]
+	vertical.material_override = _wood_mat
 	root.add_child(vertical)
 	var horizontal := MeshInstance3D.new()
-	var bh := BoxMesh.new()
-	bh.size = Vector3(height * 0.44, height * 0.085, maxf(height * 0.07, 0.045))
-	horizontal.mesh = bh
+	horizontal.mesh = meshes[1]
 	horizontal.position = Vector3(0.0, height * 0.26, 0.0)
-	horizontal.material_override = mat
+	horizontal.material_override = _wood_mat
 	root.add_child(horizontal)
 	return root

@@ -16,6 +16,36 @@ var _dir: Vector3 = Vector3.FORWARD
 var _left: float = 0.0
 var _mesh_holder: Node3D = null
 
+## Shared between every beam: building new materials/meshes per shot made each
+## WebGL2 spawn create new GPU resources (the same hitch as the vomit puddles).
+static var _mat_cache: Dictionary = {}
+static var _mesh_cache: Dictionary = {}
+
+
+static func _cached_materials() -> Array:
+	if not _mat_cache.has("m"):
+		var core_mat := StandardMaterial3D.new()
+		core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		core_mat.albedo_color = Color(1.0, 0.95, 1.0, 1.0)
+		var glow_mat := StandardMaterial3D.new()
+		glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glow_mat.albedo_color = Color(1.0, 0.35, 0.75, 0.62)
+		glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat_cache["m"] = [core_mat, glow_mat]
+	return _mat_cache["m"]
+
+
+static func _cached_meshes(length: float, width: float) -> Array:
+	var key := "%f|%f" % [length, width]
+	if not _mesh_cache.has(key):
+		var glow_mesh := BoxMesh.new()
+		glow_mesh.size = Vector3(width * 2.2, width * 2.2, length)
+		var core_mesh := BoxMesh.new()
+		core_mesh.size = Vector3(width * 0.7, width * 0.7, length)
+		_mesh_cache[key] = [glow_mesh, core_mesh]
+	return _mesh_cache[key]
+
 
 func _ready() -> void:
 	_build_mesh()
@@ -25,27 +55,19 @@ func _ready() -> void:
 func _build_mesh() -> void:
 	_mesh_holder = Node3D.new()
 	add_child(_mesh_holder)
-	var core_mat := StandardMaterial3D.new()
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.albedo_color = Color(1.0, 0.95, 1.0, 1.0)
-	var glow_mat := StandardMaterial3D.new()
-	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glow_mat.albedo_color = Color(1.0, 0.35, 0.75, 0.62)
-	glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mats := _cached_materials()
+	var core_mat: StandardMaterial3D = mats[0]
+	var glow_mat: StandardMaterial3D = mats[1]
+	var meshes := _cached_meshes(beam_length, beam_width)
 
 	var glow := MeshInstance3D.new()
-	var glow_mesh := BoxMesh.new()
-	glow_mesh.size = Vector3(beam_width * 2.2, beam_width * 2.2, beam_length)
-	glow.mesh = glow_mesh
+	glow.mesh = meshes[0]
 	glow.material_override = glow_mat
 	glow.position = Vector3(0.0, 0.0, -beam_length * 0.5)
 	_mesh_holder.add_child(glow)
 
 	var core := MeshInstance3D.new()
-	var core_mesh := BoxMesh.new()
-	core_mesh.size = Vector3(beam_width * 0.7, beam_width * 0.7, beam_length)
-	core.mesh = core_mesh
+	core.mesh = meshes[1]
 	core.material_override = core_mat
 	core.position = Vector3(0.0, 0.0, -beam_length * 0.5)
 	_mesh_holder.add_child(core)
