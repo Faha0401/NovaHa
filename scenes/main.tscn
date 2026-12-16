@@ -19,12 +19,15 @@ sky_material = SubResource("SkyMat")
 background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
-ambient_light_color = Color(0.45, 0.5, 0.58, 1)
-ambient_light_energy = 0.30
+ambient_light_color = Color(0.43, 0.50, 0.60, 1)
+ambient_light_energy = 0.29
 tonemap_mode = 3
 fog_enabled = true
 fog_light_color = Color(0.62, 0.68, 0.74, 1)
-fog_density = 0.0025
+fog_density = 0.0018
+adjustment_enabled = true
+adjustment_contrast = 1.07
+adjustment_saturation = 1.22
 
 [node name="Main" type="Node3D" unique_id=1708278254]
 
@@ -33,6 +36,8 @@ environment = SubResource("Env")
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1151484570]
 transform = Transform3D(0.8253356, -0.45928895, 0.328443, 0, 0.5816831, 0.8134155, -0.5646425, -0.6713408, 0.4800838, 0, 0, 0)
+light_color = Color(1, 0.98, 0.94, 1)
+light_energy = 1.1
 shadow_enabled = true
 directional_shadow_max_distance = 60.0
 

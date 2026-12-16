@@ -171,3 +171,27 @@ lasers, Fulk jumps/ults) hitched, worst on Web. Causes + fixes:
 Verified: far hit breaks nothing, a real hit still breaks BuildingA 18 -> 0 shards;
 main scene 35-frame render clean. Still first-time-only per session: the first use of
 any new Shader variant compiles once on Web (cannot be avoided, only amortized).
+
+### Vivid light grade (2026-12-16) — "SDR looks pale / HDR?"
+- The Web export (and this project's renderer) is `gl_compatibility` (WebGL2): it
+  renders in 8-bit LDR, so there is **no HDR framebuffer, no glow/bloom** — setting
+  `Environment.glow_enabled` on Compatibility made no visible difference in a
+  render test (mean diff 1.7/255). True HDR/glow would need Forward+ or Mobile,
+  which the Web export cannot use (and would not be "lightweight").
+- What we CAN do for free: colour-grade inside the **existing ACES tonemap pass**
+  (`Environment.adjustment_*` — no extra pass, no extra draw calls). Applied to
+  `scenes/main.tscn` (WorldEnvironment + Sun):
+  - `adjustment_enabled = true`, `adjustment_saturation = 1.22`,
+    `adjustment_contrast = 1.07`
+  - `ambient_light_color = Color(0.43, 0.50, 0.60)`, `ambient_light_energy = 0.29`
+  - `fog_density = 0.0018` (less haze = deeper contrast at distance)
+  - Sun: `light_color = Color(1, 0.98, 0.94)` (slightly warm), `light_energy = 1.1`
+- Tested variants (screens in `%TEMP%` during the session): ACES + adjustments
+  (chosen, vivid & natural), Filmic + adjustments (flatter/orange), Linear (paler),
+  glow attempt (ignored), extra cool fill DirectionalLight (adds depth but one
+  more per-pixel light; skipped to stay light on Web).
+- Title screen has its own Environment in `scenes/ui/title_screen.tscn` (UI-owned);
+  the same values were posted to Antigravity as a `[REQUEST]` in `AGENT_SYNC.md`.
+- Web `Fast Web GFX` still renders 3D at `scaling_3d_scale = 0.78` (bilinear) +
+  MSAA off; keep in mind raising it to 0.85–1.0 on capable GPUs would also
+  sharpen textures (cost: more fill).
