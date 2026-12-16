@@ -283,3 +283,31 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   `WINNER: Host` / 2 rows; client: local throw + ult started, got host Cyt
   `act`, remote clip playing, end screen visible / `DEFEAT` / `WINNER: Host` / 2 rows.
   `tools/pvp_probe.gd` modes `br` and `brawl` still ALL PASS after the changes.
+
+## 11. Session lifecycle (2026-12-17)
+
+- **Loading barrier**: `_host_begin_match` sets `_waiting_for_loaders`; the
+  host waits until every roster player has sent `{"k":"rdy"}` for the current
+  `match_id` (15 s timeout) before the 3 s countdown begins. Clients send `rdy`
+  once per match id when they enter the countdown state.
+- **Match id**: the host stamps every broadcast with `mid`; a client resets its
+  local match state when the countdown tick carries a newer id and ignores
+  ticks / events with an older id.
+- **Roster sync**: `_on_room_updated` → `_sync_roster_from_room` removes
+  players missing from `room.players` (stats, hit cooldowns, owned puddles,
+  spectate target), and the host re-checks the end condition. `is_alive()`
+  returns false for removed players (their stats row is erased).
+- **BR sudden death**: the last zone hold is 12 s, then `_sudden_death` closes
+  the ring to radius 0 over 20 s and damages everyone (`zero_zone`).
+- **Rematch**: `host_rematch()` on the host resets stats and re-runs the
+  barrier/countdown with a new `match_id`; the end screen shows `REMATCH` for
+  the host and `WAITING FOR HOST...` for clients.
+- **Spectator**: `_update_spectate` re-picks a living target when the current
+  one dies or leaves.
+- **Host-local shield expiry**, protection on every damage source, host-only
+  client acceptance of match messages, host active-state gate on combat
+  requests, hidden dead remote avatars, pause menu `leave_to_title`.
+- Verified: `tools/pvp_probe.gd` br (host 11 / client 12), brawl (host 16 /
+  client 12), brzone (host 10 / client 8); `tools/fx_probe.gd` (19 + 15);
+  `tools/pvp2_probe.gd` (host 16 / client 12 incl. rematch + barrier);
+  `tools/desync_probe.gd` clean; headless main load clean.

@@ -104,6 +104,26 @@ orbits **every** player's camera around the winner once the match ends. The
 lobby overlay (`scripts/ui/lobby_overlay.gd`) gained a host-only **BATTLE
 ROYALE / BRAWL** picker (`mode_selected` → `NetSession.set_mode`).
 
+**PvP lifecycle hardening (2026-12-17)** — `scripts/net/game_mode.gd`:
+**loading barrier** — after START the host waits until every roster player's
+scene reports ready (`rdy` handshake, 15 s timeout) before the 3 s countdown
+starts; **match id** travels in every host message (`mid`), clients reset state
+and ignore stale packets; **roster sync** — a player who leaves / disconnects
+mid-match is removed from the stats, owned puddles / hit-cooldowns and the
+spectate target, then the host re-checks the end condition (a BR win or Brawl
+end can now be decided by a leave); **BR sudden death** — after the final zone
+hold (12 s) the ring keeps closing for 20 s down to zero and the whole map is
+out; **rematch** — the end screen has a `REMATCH` button for the host
+(`GameMode.host_rematch()`, clients see `WAITING FOR HOST...`), which resets
+stats and re-runs the barrier + countdown; **spectator** re-picks a living
+player when the currently spectated one dies; **host-local cross shield** now
+expires at its deadline, protection applies to every damage source (zone
+included), clients accept match messages only from the host, the host only
+accepts combat requests while active, dead remote avatars are hidden, and the
+pause menu leaves the room (`leave_to_title`) before the title screen. Probe:
+`tools/pvp_probe.gd` br / brawl / brzone + `tools/fx_probe.gd` +
+`tools/pvp2_probe.gd` (now including rematch) ALL PASS.
+
 **Remote actions & projectiles (2026-12-16)** — `scripts/net/net_game.gd` +
 `scripts/characters/remote_player.gd`: remote avatars used to mirror only
 position / yaw / speed, so other players looked idle while attacking. The acting

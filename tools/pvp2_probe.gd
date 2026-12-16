@@ -235,12 +235,25 @@ func _run() -> void:
 			_ok("ended", true)
 		await create_timer(0.25).timeout
 		var hud2 = _hud()
-		_ok("score_panel_visible_at_end", hud2 != null and bool(hud2.get("_score_panel").visible))
+		var end_ok: bool = hud2 != null and bool(hud2.get("_end_root").visible) and str((hud2.get("_end_title") as Label).text) == "VICTORY"
+		_ok("end_screen_victory", end_ok)
 		var c0 := _cam_pos()
 		await create_timer(0.7).timeout
 		var c1 := _cam_pos()
 		_ok("winner_camera_orbits", c0.distance_to(c1) > 0.25, "moved=%.2f" % c0.distance_to(c1))
+		# Rematch: host restarts the round, the barrier waits for every player's
+		# scene-ready signal, then a fresh countdown runs and stats reset.
+		var mid0 := int(_gm.get("_match_id"))
+		var rem_ok: bool = bool(_gm.call("host_rematch"))
+		_ok("rematch_accepted", rem_ok)
+		var restarted := await _wait_until(func() -> bool:
+			var st := str(_gm.call("get_state"))
+			return int(_gm.get("_match_id")) == mid0 + 1 and (st == "countdown" or st == "active"), 4000)
+		_ok("rematch_restarts", restarted, "mid=%d -> %d st=%s" % [mid0, int(_gm.get("_match_id")), str(_gm.call("get_state"))])
+		var active2 := await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "active", 9000)
+		_ok("rematch_active", active2 and is_equal_approx(float(_gm.call("get_hp", local_id)), 100.0) and is_equal_approx(float(_gm.call("get_hp", target)), 100.0), "st=%s hp0=%.0f hp1=%.0f" % [str(_gm.call("get_state")), float(_gm.call("get_hp", local_id)), float(_gm.call("get_hp", target))])
 	else:
+		var mid0_c := int(_gm.get("_match_id"))
 		# Just wait for match end on client.
 		if not await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "ended", 12000):
 			_ok("client_ended", false)
@@ -248,12 +261,19 @@ func _run() -> void:
 			_ok("client_ended", true)
 		await create_timer(0.3).timeout
 		var hudc = _hud()
-		_ok("client_score_panel_visible_at_end", hudc != null and bool(hudc.get("_score_panel").visible))
-		var title := str((hudc.get("_score_title") as Label).text) if hudc != null else ""
-		_ok("client_end_title_winner", title.begins_with("WINNER"), title)
+		var end_ok_c: bool = hudc != null and bool(hudc.get("_end_root").visible)
+		_ok("client_end_screen_visible", end_ok_c)
+		var title := str((hudc.get("_end_title") as Label).text) if hudc != null else ""
+		_ok("client_end_title_defeat", title == "DEFEAT", title)
 		var cc0 := _cam_pos()
 		await create_timer(0.6).timeout
 		var cc1 := _cam_pos()
 		_ok("client_spectate_camera_orbits", cc0.distance_to(cc1) > 0.25, "moved=%.2f" % cc0.distance_to(cc1))
+		var c_restarted := await _wait_until(func() -> bool:
+			var st := str(_gm.call("get_state"))
+			return int(_gm.get("_match_id")) == mid0_c + 1 and (st == "countdown" or st == "active"), 9000)
+		_ok("client_sees_rematch_countdown", c_restarted, "mid=%d -> %d st=%s" % [mid0_c, int(_gm.get("_match_id")), str(_gm.call("get_state"))])
+		var c_active := await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "active", 9000)
+		_ok("client_sees_rematch_active", c_active, str(_gm.call("get_state")))
 
 	await _finish()

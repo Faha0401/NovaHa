@@ -37,6 +37,12 @@ const STUN_REQUEST_MS := 120
 
 const MAX_HP := 100.0
 const COUNTDOWN_TIME := 3.0
+## Loading barrier: the host waits (up to this long) for every player's scene
+## to report ready before starting the 3 s countdown.
+const LOAD_BARRIER_TIMEOUT := 15.0
+## Sudden death: after the final zone hold the ring closes to zero and the
+## whole map becomes the outside zone (nobody can outrun it).
+const SUDDEN_DEATH_TIME := 20.0
 const BR_GRACE := 15.0
 const ZONE_TICK := 0.25
 const ZONE_DPS := 10.0
@@ -68,7 +74,7 @@ const ZONE_STEPS: Array[Dictionary] = [
 	{"kind": "shrink", "time": 20.0, "to": 0.18},
 	{"kind": "hold", "time": 8.0},
 	{"kind": "shrink", "time": 15.0, "abs": ZONE_MIN_RADIUS},
-	{"kind": "hold", "time": 999999.0},
+	{"kind": "hold", "time": 12.0},
 ]
 
 # Fixed spawn points on the road network (y is above the road surface so the
@@ -185,6 +191,17 @@ var _spawn_pack: Array = []
 var _spawn_done := false
 var _client_spawn_target := Vector3.ZERO
 
+# Lifecycle: match id (stale packet filter), loading barrier, sudden death.
+var _match_id := 0
+var _start_count := 0
+var _ready_peers := {}
+var _waiting_for_loaders := false
+var _barrier_time := 0.0
+var _client_rdy_sent := -1
+var _sudden_death := false
+var _sd_left := 0.0
+var _sd_from_radius := 0.0
+
 func _ready() -> void:
 	add_to_group("game_mode")
 	_rng.randomize()
@@ -248,7 +265,11 @@ func get_max_hp() -> float:
 
 
 func is_alive(peer_id: int) -> bool:
-	return bool(_alive.get(peer_id, true))
+	# A player who left the match has their stats erased: they are not alive.
+	# Roster members who have not taken damage yet default to alive.
+	if _alive.has(peer_id):
+		return bool(_alive[peer_id])
+	return _roster_has(peer_id)
 
 
 func get_kills(peer_id: int) -> int:
@@ -282,6 +303,8 @@ func get_zone_radius() -> float:
 func get_zone_shrink_left() -> float:
 	if not _active or _state != "active" or _mode != "br":
 		return 0.0
+	if _sudden_death:
+		return maxf(0.0, _sd_left)
 	if _zone_step < 0 or _zone_step >= ZONE_STEPS.size():
 		return 0.0
 	return maxf(0.0, float(ZONE_STEPS[_zone_step].get("time", 0.0)) - _zone_step_t)
@@ -459,13 +482,79 @@ func _on_room_left(_reason: String) -> void:
 
 
 func _on_room_updated(room: Dictionary) -> void:
-	if _mode != "br":
-		return
+	if _active and _state != "idle":
+		_sync_roster_from_room(room)
 	var m := str(room.get("mode", ""))
-	if m == "brawl":
+	if _state == "idle" and (m == "brawl" or m == "br"):
 		_mode = m
-	elif m == "br" and _mode != "br":
-		_mode = m
+
+
+## Track roster changes during a match: a player who leaves / disconnects is
+## removed from the stats, their world entities are dropped, and the host
+## re-checks the end condition (a BR win / brawl top score may now be decided).
+func _sync_roster_from_room(room: Dictionary) -> void:
+	var players: Array = room.get("players", [])
+	var incoming := {}
+	for p in players:
+		incoming[int(p.get("id", 0))] = true
+	var removed: Array = []
+	for p in _roster:
+		if not incoming.has(int(p.id)):
+			removed.append(int(p.id))
+	if removed.is_empty():
+		return
+	for id in removed:
+		_remove_player(id)
+	if _is_host and _state == "active":
+		_host_check_end()
+		_host_broadcast_tick()
+	_update_remote_visibilities()
+
+
+func _roster_has(id: int) -> bool:
+	for p in _roster:
+		if int(p.id) == id:
+			return true
+	return false
+
+
+func _remove_player(id: int) -> void:
+	# A player left mid-match: drop them from the roster, all per-player stats,
+	# owned puddles and hit cooldowns; NetGame removes their avatar itself.
+	var new_roster: Array = []
+	for p in _roster:
+		if int(p.id) != id:
+			new_roster.append(p)
+	_roster = new_roster
+	for dict in [_hp, _alive, _kills, _deaths, _stun_left, _prot_left, _respawn_left, _shield_left, _shield_expire, _names, _chars]:
+		dict.erase(id)
+	_death_order.erase(id)
+	var kept_puddles: Array = []
+	for pd in _puddles:
+		if int(pd.get("owner", 0)) == id:
+			continue
+		kept_puddles.append(pd)
+	_puddles = kept_puddles
+	var kept_cd := {}
+	for key in _hit_cd.keys():
+		var s := str(key)
+		if s.begins_with("%d:" % id) or s.contains(":%d:" % id):
+			continue
+		kept_cd[key] = _hit_cd[key]
+	_hit_cd = kept_cd
+	if _spectate_id == id:
+		_spectate_id = 0
+
+
+## Host only: start a fresh round with the same roster directly from the end
+## screen (no lobby round trip). Clients receive a new match id + countdown.
+func host_rematch() -> bool:
+	if not _active or not _is_host or _state != "ended":
+		return false
+	if _session_valid() and not NetSession.is_in_room():
+		return false
+	_host_begin_match()
+	return true
 
 
 func _go_title() -> void:
@@ -491,8 +580,17 @@ func _host_begin_match() -> void:
 	_death_order.clear()
 	_result = {}
 	_match_time = 0.0
+	_start_count = _roster.size()
+	_match_id += 1
+	_ready_peers.clear()
+	_ready_peers[_local_id] = true
+	_waiting_for_loaders = true
+	_barrier_time = 0.0
+	_sudden_death = false
+	_sd_left = 0.0
+	_sd_from_radius = 0.0
 	_state = "countdown"
-	_state_left = COUNTDOWN_TIME
+	_state_left = 0.0
 	_countdown_last = -1.0
 	for p in _roster:
 		_hp[p.id] = MAX_HP
@@ -576,8 +674,11 @@ func _build_state_packet() -> Dictionary:
 
 
 func _broadcast(data: Dictionary) -> void:
-	if _session_valid():
-		NetSession.send_game(data)
+	if not _session_valid():
+		return
+	if _match_id > 0:
+		data["mid"] = _match_id
+	NetSession.send_game(data)
 
 
 # ------------------------------------------------------------ host update
@@ -592,23 +693,41 @@ func _physics_process(delta: float) -> void:
 
 func _host_update(delta: float) -> void:
 	if _state == "countdown":
-		_state_left -= delta
-		if _state_left <= 0.0:
-			_state_left = 0.0
-			_state = "active"
-			_match_time = 0.0
-			_zone_step = 0
-			_zone_step_t = 0.0
-			_zone_tick_accum = 0.0
-			_start_active()
-			_countdown_push(0.0)
-			match_state_changed.emit("active")
-			_state = "active"
-			UpdateHudState()
-			_host_broadcast_tick()
-			_tick_accum = 0.0
+		if _waiting_for_loaders:
+			# Loading barrier: every player's scene must report ready before
+			# the 3 s countdown starts (timeout so a stuck client can't block).
+			_barrier_time += delta
+			var all_ready := true
+			for p in _roster:
+				if not _ready_peers.has(int(p.id)):
+					all_ready = false
+					break
+			if all_ready or _barrier_time >= LOAD_BARRIER_TIMEOUT:
+				_waiting_for_loaders = false
+				_state_left = COUNTDOWN_TIME
+				_countdown_last = -1.0
+				_countdown_push(COUNTDOWN_TIME)
+				_host_broadcast_tick()
+			else:
+				_countdown_push(0.0)
 		else:
-			_countdown_push(_state_left)
+			_state_left -= delta
+			if _state_left <= 0.0:
+				_state_left = 0.0
+				_state = "active"
+				_match_time = 0.0
+				_zone_step = 0
+				_zone_step_t = 0.0
+				_zone_tick_accum = 0.0
+				_start_active()
+				_countdown_push(0.0)
+				match_state_changed.emit("active")
+				_state = "active"
+				UpdateHudState()
+				_host_broadcast_tick()
+				_tick_accum = 0.0
+			else:
+				_countdown_push(_state_left)
 	elif _state == "active":
 		_match_time += delta
 		_host_update_zone(delta)
@@ -673,6 +792,15 @@ func _grant_kaho_robot() -> void:
 func _host_update_zone(delta: float) -> void:
 	if _mode != "br":
 		return
+	if _sudden_death:
+		# Sudden death: the ring keeps closing to zero, then the whole map is
+		# outside the zone so the round always ends.
+		_sd_left = maxf(0.0, _sd_left - delta)
+		_zone_radius = _sd_from_radius * (_sd_left / SUDDEN_DEATH_TIME)
+		if _sd_left <= 0.0:
+			_zone_radius = 0.0
+		_zone_damage(delta)
+		return
 	if _zone_step >= ZONE_STEPS.size():
 		return
 	var step: Dictionary = ZONE_STEPS[_zone_step]
@@ -683,26 +811,41 @@ func _host_update_zone(delta: float) -> void:
 		var u: float = clampf(_zone_step_t / maxf(dur, 0.001), 0.0, 1.0)
 		_zone_center = _zone_from_center.lerp(_zone_to_center, u)
 		_zone_radius = lerpf(_zone_from_radius, _zone_to_radius, u)
-	if _zone_step_t >= dur and _zone_step < ZONE_STEPS.size() - 1:
-		_zone_step += 1
-		_zone_step_t = 0.0
-		_enter_zone_step()
+	if _zone_step_t >= dur:
+		if _zone_step < ZONE_STEPS.size() - 1:
+			_zone_step += 1
+			_zone_step_t = 0.0
+			_enter_zone_step()
+		elif not _sudden_death:
+			# End of the final hold: enter sudden death.
+			_sudden_death = true
+			_sd_left = SUDDEN_DEATH_TIME
+			_sd_from_radius = _zone_radius
+			_zone_from_radius = _zone_radius
 	# Outside-zone damage after the grace hold.
 	if _match_time > BR_GRACE:
-		_zone_tick_accum += delta
-		if _zone_tick_accum >= ZONE_TICK:
-			_zone_tick_accum = 0.0
-			for id in _all_ids():
-				if not is_alive(id):
-					continue
-				var pos = _peer_position(id)
-				if pos == null:
-					continue
-				var p: Vector3 = pos
-				var dx: float = p.x - _zone_center.x
-				var dz: float = p.z - _zone_center.z
-				if dx * dx + dz * dz > _zone_radius * _zone_radius:
-					_host_player_damage(id, ZONE_DPS * ZONE_TICK, 0, "zone")
+		_zone_damage(delta)
+
+
+func _zone_damage(delta: float) -> void:
+	if _match_time <= BR_GRACE:
+		return
+	_zone_tick_accum += delta
+	if _zone_tick_accum < ZONE_TICK:
+		return
+	_zone_tick_accum = 0.0
+	var zero_zone: bool = _sudden_death and _zone_radius <= 0.05
+	for id in _all_ids():
+		if not is_alive(id):
+			continue
+		var pos = _peer_position(id)
+		if pos == null:
+			continue
+		var p: Vector3 = pos
+		var dx: float = p.x - _zone_center.x
+		var dz: float = p.z - _zone_center.z
+		if zero_zone or dx * dx + dz * dz > _zone_radius * _zone_radius:
+			_host_player_damage(id, ZONE_DPS * ZONE_TICK, 0, "zone")
 
 
 func _enter_zone_step() -> void:
@@ -1019,7 +1162,9 @@ func _host_check_end() -> void:
 		for id in _all_ids():
 			if is_alive(id):
 				alive_count += 1
-		if alive_count <= 1 and _roster.size() >= 2:
+		# A player who leaves mid-round also ends the round (roster drops);
+		# a match that started with a single player keeps going.
+		if alive_count <= 1 and (_roster.size() >= 2 or _start_count >= 2):
 			_host_finish()
 	elif _mode == "brawl":
 		var top: int = 0
@@ -1107,11 +1252,17 @@ func _on_local_killed() -> void:
 	# Dead in both modes: hide the body and spectate the first alive player.
 	# (BR: dead for the round; brawl: dead until the 3 s respawn.)
 	_set_local_dead(true)
+	_spectate_id = _pick_spectate_target()
+	_spectate_angle = 0.0
+
+
+## Spectator target: first alive player that is neither us nor `exclude`.
+func _pick_spectate_target(exclude: int = 0) -> int:
 	for id in _all_ids():
-		if id != _local_id and is_alive(id):
-			_spectate_id = id
-			_spectate_angle = 0.0
-			break
+		if id == _local_id or id == exclude or not is_alive(id):
+			continue
+		return id
+	return 0
 
 
 func _apply_local_respawn(pos: Vector3) -> void:
@@ -1174,6 +1325,11 @@ var _last_local_alive := true
 func _on_game_message(from_id: int, data: Dictionary) -> void:
 	var kind := str(data.get("k", ""))
 	if _is_host:
+		# Loading barrier: clients report when their scene is ready. Accepted
+		# during the countdown (before "active").
+		if kind == "rdy":
+			_ready_peers[from_id] = true
+			return
 		# Only accept combat requests while the round is actually running.
 		if _state != "active":
 			return
@@ -1226,6 +1382,18 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 	# Clients: only the host is authoritative for match state and events.
 	if from_id != _host_id:
 		return
+	# Match id: ignore packets from a previous match; a newer match starts
+	# with a countdown state packet.
+	var mid := int(data.get("mid", 0))
+	if mid != 0:
+		var new_match: bool = kind == "gm" and str(data.get("st", "")) == "countdown" and mid > _match_id
+		if _match_id == 0 or new_match:
+			if mid != _match_id:
+				_match_id = mid
+				if _state != "idle":
+					_reset_client_match_state()
+		elif mid != _match_id:
+			return
 	match kind:
 		"gm":
 			_client_apply_state(data)
@@ -1339,12 +1507,19 @@ func _client_apply_state(data: Dictionary) -> void:
 		if _state == "countdown":
 			_lock_local(true)
 			_spawn_done = false
+			_client_spawn_target = Vector3.ZERO
+			_local_dead = false
+			_spectate_id = 0
 		elif _state == "active":
 			_apply_countdown_end()
 		match_state_changed.emit(_state)
 		_last_local_alive = bool(_alive.get(_local_id, true))
 	if _state == "countdown":
 		_countdown_push(_state_left)
+		# Tell the host our scene is loaded (loading barrier) once per match.
+		if _client_rdy_sent != _match_id:
+			_client_rdy_sent = _match_id
+			_broadcast({"k": "rdy"})
 		# The host sends one spawn row per player; remember ours so a late
 		# NetSession placement (legacy roster offset) cannot pull us back while
 		# the countdown is running.
@@ -1367,6 +1542,21 @@ func _client_apply_state(data: Dictionary) -> void:
 var _last_local_prot := -1.0
 
 
+## Client: clear per-match local state when a new match (host rematch) starts.
+func _reset_client_match_state() -> void:
+	_local_dead = false
+	_result = {}
+	_spectate_id = 0
+	_spawn_done = false
+	_client_spawn_target = Vector3.ZERO
+	_last_local_alive = true
+	_last_local_prot = -1.0
+	_puddles.clear()
+	_death_order.clear()
+	_hit_cd.clear()
+	_stun_seen.clear()
+
+
 func _apply_countdown_end() -> void:
 	_lock_local(false)
 	if _local_kaho():
@@ -1387,11 +1577,21 @@ func _process(delta: float) -> void:
 
 
 func _update_spectate(delta: float) -> void:
-	if _spectate_id == 0:
-		return
 	if not _local_dead and _state != "ended":
 		return
 	if _player == null:
+		return
+	# Re-pick when we have no target, the target left the match, or (during
+	# the round) the player we were following just died — keep following
+	# somebody alive instead of freezing on a corpse.
+	if _spectate_id == 0 or not _roster_has(_spectate_id) or (_state == "active" and not is_alive(_spectate_id)):
+		var next_id := _pick_spectate_target(_spectate_id)
+		if next_id != 0:
+			_spectate_id = next_id
+			_spectate_angle = 0.0
+		elif _state == "active" or _spectate_id == 0:
+			return
+	if _spectate_id == 0:
 		return
 	# The orbit camera is used while dead, for spectators, and after the match
 	# ends for *everyone* including the local winner (their own character).
