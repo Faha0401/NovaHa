@@ -58,6 +58,20 @@ The client picks its server from `NOVAHA_SERVER` (desktop) or the page query
 page needs a `wss://` server. In-game player/combat sync is the next phase —
 protocol and details in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.
 
+**"Could not connect to server"** when you click CREATE ROOM just means no room
+server is running at the default address (`ws://127.0.0.1:7777`) — the web page
+is static, it cannot start a server. To play on several devices on the same
+Wi-Fi, run the one-command host on this laptop (starts the room server + serves
+`export/web`, prints the LAN URL with `?server=...`):
+
+```
+powershell -ExecutionPolicy Bypass -File tools\host_multiplayer.ps1
+```
+
+Then open the printed `http://<LAN-IP>:8800/?server=ws://<LAN-IP>:7777` on the
+other devices (desktop clients: set `NOVAHA_SERVER=ws://<LAN-IP>:7777`).
+Details in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.
+
 ## Folder map
 
 ```

@@ -161,3 +161,26 @@ Local test recipe (2 bots / 2 tabs):
 - Desktop: run server + 2 game instances (`--path .` twice).
 - Web build: serve `export/web` (`python -m http.server 8800 -d export/web`), run server, open `http://127.0.0.1:8800/` (and `?server=ws://127.0.0.1:7777` optional) in 2 browser tabs.
 - Hosted https page: needs `?server=wss://...` pointing to a TLS-exposed room server.
+
+### 7.1 Testing on several devices (same Wi-Fi) — one command
+
+`"Could not connect to server"` on CREATE ROOM is expected when no room server is
+running at the target URL (`ws://127.0.0.1:7777` by default): the GitHub Pages
+build is static and cannot host a server. Start the helper on the laptop that
+will be the host machine:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\host_multiplayer.ps1
+```
+
+It starts `room_server.tscn` (binds `0.0.0.0:7777`) and `python -m http.server`
+for `export/web` (binds `0.0.0.0:8800`), detects the LAN IPv4 and prints:
+- this laptop (browser): `http://127.0.0.1:8800/?server=ws://127.0.0.1:7777`
+- other devices (browser, same Wi-Fi): `http://<LAN-IP>:8800/?server=ws://<LAN-IP>:7777`
+- desktop clients: `NOVAHA_SERVER=ws://<LAN-IP>:7777` in the environment before launching.
+Options: `-Port 7777 -WebPort 8800 -NoWeb -Godot <exe path>`; Ctrl+C stops both servers.
+Notes: the room server listens on all interfaces (`--bind=` to restrict); Windows
+Firewall may need to allow Godot and Python (private network) on first run; the
+page must be loaded over `http://` for LAN `ws://` (an https page blocks plain
+`ws://` — use a `wss://` tunnel there). The served page picks the server from
+`?server=` (`WebSocket` in the browser), so no rebuild is needed to switch hosts.
