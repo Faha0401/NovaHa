@@ -9,7 +9,6 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| docs/pvp-design-fill-in.md | DeepSeek | 2026-12-16 15:02 | PvP design questionnaire for user |
 
 > **DeepSeek:** no locks held (released 2026-12-16 14:55 after vivid light grade in `scenes/main.tscn`; README / docs touched and released).
 
