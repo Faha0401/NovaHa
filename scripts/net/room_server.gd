@@ -28,6 +28,7 @@ extends Node
 ##   {t:"left", reason}                -> you are out of the room (stay connected)
 ##   {t:"error", message}              -> request was rejected
 ##   {t:"game", from, d}               -> relayed packet
+##   {t:"rtc", from, d}                -> Plan A signaling relay, only to {to}
 ##
 
 const MAX_PLAYERS := 6
@@ -205,6 +206,8 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 			_start_room(id)
 		"game":
 			_relay_game(id, msg)
+		"rtc":
+			_relay_rtc(id, msg)
 		_:
 			_send_error(id, "Unknown message type: " + t)
 
@@ -338,6 +341,17 @@ func _relay_game(id: int, msg: Dictionary) -> void:
 		if int(pid) == id:
 			continue
 		_send(int(pid), {"t": "game", "from": id, "d": data})
+
+
+func _relay_rtc(id: int, msg: Dictionary) -> void:
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code) or not bool(_rooms[code].started):
+		return
+	var to := int(msg.get("to", 0))
+	if to <= 0 or to == id or not _rooms[code].players.has(to) or not _clients.has(to):
+		return
+	_send(to, {"t": "rtc", "from": id, "d": msg.get("d", {})})
 
 
 func _room_wire(code: String) -> Dictionary:

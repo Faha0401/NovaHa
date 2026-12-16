@@ -188,7 +188,22 @@ func _show_shards() -> void:
 ## Called through the "destructible" group (slam, police car, tests).
 ## `center_world` is a world-space position, `radius` in metres. `damage` is
 ## ignored for now: a hit inside the radius destroys the shard outright.
-func damage_at(center_world: Vector3, radius: float, _damage: float = 0.0) -> void:
+##
+## Desync prevention: while a networked match is running, the hit is routed
+## through the host's NetGame authority instead of being applied locally. The
+## host applies every hit once and broadcasts a single "dmg" event, so every
+## peer breaks the exact same shards (returns true = handled by the network).
+func damage_at(center_world: Vector3, radius: float, damage: float = 0.0) -> void:
+	var net_game := get_tree().get_first_node_in_group("net_game")
+	if net_game != null and bool(net_game.call("submit_world_damage", center_world, radius, damage)):
+		return
+	apply_damage(center_world, radius, damage)
+
+
+## Applies a destructible hit locally (no network routing). Used by
+## damage_at in single-player and by NetGame when the host's "dmg" event is
+## replayed on every peer.
+func apply_damage(center_world: Vector3, radius: float, _damage: float = 0.0) -> void:
 	if not _ready_done:
 		return
 	# Cheap reject first: most of the 300+ destructibles are far from this hit.

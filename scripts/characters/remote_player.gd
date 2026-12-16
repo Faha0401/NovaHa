@@ -132,6 +132,18 @@ func _resolve_clip() -> String:
 	return fallback
 
 
+## Called by NetGame for an authoritative snapshot from the host: snaps
+## straight to the host position (no smoothing — desync prevention first,
+## smoothness comes later).
+func apply_authoritative(pos: Vector3, yaw: float, speed: float) -> void:
+	_has_target = true
+	_target_pos = pos
+	_target_yaw = yaw
+	_speed = maxf(speed, 0.0)
+	global_position = pos
+	rotation.y = yaw
+
+
 ## Called by NetGame when a state packet arrives.
 func apply_state(pos: Vector3, yaw: float, speed: float) -> void:
 	if not _has_target:

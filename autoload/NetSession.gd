@@ -11,7 +11,8 @@ extends Node
 ##   1. `?server=ws(s)://host:port` query parameter on the page (web) / env
 ##      NOVAHA_SERVER (desktop)
 ##   2. project setting `network/server_url` (if set)
-##   3. default ws://127.0.0.1:7777
+##   3. web builds: the deployed Cloudflare Worker relay
+##      `wss://novaha-room-server.novaha.workers.dev`; desktop: ws://127.0.0.1:7777
 ##
 ## It drives the existing lobby UI by hooking `title_screen.get_lobby_overlay()`
 ## (signals: create_room_requested / join_room_requested / leave_room_requested
@@ -37,8 +38,10 @@ signal error_occurred(message: String)
 signal room_left(reason: String)
 signal game_started(room: Dictionary)
 signal game_message(from_id: int, data: Dictionary)
+signal rtc_message(from_id: int, data: Dictionary)
 
 const DEFAULT_SERVER_URL := "ws://127.0.0.1:7777"
+const WEB_DEFAULT_SERVER_URL := "wss://novaha-room-server.novaha.workers.dev"
 const PROTOCOL_VERSION := 1
 const CONNECT_TIMEOUT_MS := 8000
 const MAIN_SCENE := "res://scenes/main.tscn"
@@ -91,6 +94,8 @@ func default_server_url() -> String:
 		var s := str(ProjectSettings.get_setting("network/server_url")).strip_edges()
 		if s != "":
 			return _normalize_url(s)
+	if OS.has_feature("web"):
+		return WEB_DEFAULT_SERVER_URL
 	return DEFAULT_SERVER_URL
 
 
@@ -106,6 +111,16 @@ func join_room(target: String, player_name: String, char_id: String) -> void:
 	_local_char = _clean_char(char_id)
 	var resolved := resolve_target(target)
 	_send_when_connected(str(resolved.url), {"t": "join", "code": str(resolved.code), "name": _local_name, "char": _local_char})
+
+
+## Plan A (WebRTC): relay a signaling message to one player in the started
+## room (via the room server, or the Cloudflare Worker relay on web). The
+## payload is opaque to the server; the browser routes it to the right peer.
+func send_rtc(to_id: int, data: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_send({"t": "rtc", "to": int(to_id), "d": data})
+	else:
+		_send_when_connected(default_server_url(), {"t": "rtc", "to": int(to_id), "d": data})
 
 
 func leave_room() -> void:
@@ -340,6 +355,8 @@ func _handle_message(msg: Dictionary) -> void:
 			_error(str(msg.get("message", "Server error")))
 		"game":
 			game_message.emit(int(msg.get("from", 0)), msg.get("d", {}))
+		"rtc":
+			rtc_message.emit(int(msg.get("from", 0)), msg.get("d", {}))
 		"pong":
 			pass
 		_:

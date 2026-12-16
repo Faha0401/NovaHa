@@ -1,25 +1,40 @@
 extends Node
 ##
-## In-game multiplayer sync (Phase 1). Child of scenes/main.tscn.
+## In-game multiplayer sync — desync-prevention prototype (authoritative host).
 ##
-## Does nothing in single-player or in the lobby. While a started room is active:
-##   - spawns a RemotePlayer avatar for every other room member (roster order
-##     gives the same spawn spread NetSession uses for the local player),
-##   - broadcasts the local player's position / facing / horizontal speed at
-##     15 Hz through NetSession.send_game() (relayed by room_server to the
-##     other members),
-##   - feeds incoming state packets into the matching avatar, which
-##     interpolates between packets.
+## Child of scenes/main.tscn, group "net_game". Does nothing in single-player
+## or in the lobby. While a started room is active:
 ##
-## Packet: {"k":"p", "p":[x,y,z], "y": facing yaw, "s": horizontal speed, "c": char id}
+##   - The HOST is the single source of truth for player state and world
+##     damage. It publishes a snapshot at 20 Hz:
+##       {k:"s", t:tick, p:[{i:id, p:[x,y,z], y:yaw, s:speed, c:char}, ...]}
+##     and applies destructive hits once, in order, broadcasting each hit:
+##       {k:"dmg", c:[x,y,z], r:radius, d:damage}
+##   - CLIENTS report their local state to the host only (targeted "rtc"
+##     relay, 20 Hz, monotonic seq):
+##       {k:"r", q:seq, p:[x,y,z], y:yaw, s:speed, c:char}
+##     Destructible hits are NOT applied locally: the client asks the host
+##       {k:"dreq", c:[x,y,z], r:radius, d:damage}
+##     and replays the host's "dmg" broadcast on its own copy of the city.
+##   - Every peer applies snapshots: remote avatars snap straight to the host
+##     position (no interpolation), and the local player reconciles towards
+##     the host copy when the drift exceeds RECONCILE_DISTANCE.
+##   - Stale / out-of-order packets (tick <= last tick, seq <= last seq,
+##     impossible jumps) are dropped.
+##
+## Smoothness (interpolation, prediction, lag compensation) is intentionally
+## absent: this prototype prioritises every peer agreeing on the same state.
 ##
 
 signal remote_avatar_spawned(peer_id: int, avatar: Node3D)
 
 const RemotePlayerScript := preload("res://scripts/characters/remote_player.gd")
-const SEND_INTERVAL := 1.0 / 15.0
+const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
+const RECONCILE_DISTANCE := 1.5     # local-player snap threshold (m)
+const MAX_REPORT_STEP := 60.0       # reject impossible teleports per report (m)
+const MAX_CONSECUTIVE_REJECTS := 5  # then accept as a legitimate teleport
 
 ## Overridable for probes (instances of NetSession created outside /root).
 var net_session_override: Node = null
@@ -29,10 +44,30 @@ var _player: Node3D = null
 var _container: Node3D = null
 var _avatars: Dictionary = {}   # peer id -> RemotePlayer
 var _running: bool = false
+var _host: bool = false
+var _my_id: int = 0
+var _host_id: int = 0
+
 var _send_accum: float = 0.0
+var _report_seq: int = 0
+var _tick: int = 0
+var _last_tick_seen: int = -1
+
+# Host only: authoritative state, id -> {p: Vector3, y: float, s: float, c: String}
+var _auth: Dictionary = {}
+# Host only: last accepted report seq per client id
+var _client_seq: Dictionary = {}
+# Host only: consecutive rejected reports per client id
+var _rejects: Dictionary = {}
+
+# Desync diagnostics (probes / debug HUD).
+var _reconciles: int = 0
+var _last_reconcile_error: float = 0.0
+var _dropped_packets: int = 0
 
 
 func _ready() -> void:
+	add_to_group("net_game")
 	_session = net_session_override if net_session_override != null else get_node_or_null("/root/NetSession")
 	_player = get_parent().get_node_or_null("Player") as Node3D
 	_container = Node3D.new()
@@ -40,6 +75,7 @@ func _ready() -> void:
 	add_child(_container)
 	if _session != null:
 		_hook("game_message", _on_game_message)
+		_hook("rtc_message", _on_rtc_message)
 		_hook("room_updated", _on_room_updated)
 		_hook("room_left", _on_room_left)
 	_start_if_needed()
@@ -65,24 +101,13 @@ func _physics_process(delta: float) -> void:
 	_send_accum = 0.0
 	if _player == null or not is_instance_valid(_player):
 		return
-	var pos := _player.global_position
-	var visual := _player.get_node_or_null("Visual") as Node3D
-	var yaw := 0.0
-	if visual != null:
-		yaw = visual.rotation.y
-	var speed := 0.0
-	var v: Variant = _player.get("velocity")
-	if v is Vector3:
-		speed = Vector2((v as Vector3).x, (v as Vector3).z).length()
-	var cid := str(_player.get("_char_id"))
-	_session.call("send_game", {
-		"k": "p",
-		"p": [pos.x, pos.y, pos.z],
-		"y": yaw,
-		"s": speed,
-		"c": cid,
-	})
+	if _host:
+		_host_publish()
+	else:
+		_client_report()
 
+
+# --- role / lifecycle -------------------------------------------------------
 
 func _start_if_needed() -> void:
 	if _running or _session == null or _player == null:
@@ -93,8 +118,279 @@ func _start_if_needed() -> void:
 	if not bool(room.get("started", false)):
 		return
 	_running = true
+	_my_id = int(_session.call("my_id"))
+	_host = bool(_session.call("is_host"))
+	_host_id = int(room.get("host", _my_id))
+	_tick = 0
+	_last_tick_seen = -1
+	_report_seq = 0
+	_send_accum = 0.0
+	_reconciles = 0
+	_last_reconcile_error = 0.0
+	_dropped_packets = 0
+	_auth.clear()
+	_client_seq.clear()
+	_rejects.clear()
 	_sync_roster(room)
 
+
+func _on_room_updated(room: Dictionary) -> void:
+	if not _running:
+		_start_if_needed()
+		return
+	if _session != null:
+		_my_id = int(_session.call("my_id"))
+	_host_id = int(room.get("host", _host_id))
+	_sync_roster(room)
+
+
+func _on_room_left(_reason: String) -> void:
+	_running = false
+	_host = false
+	_auth.clear()
+	_client_seq.clear()
+	_rejects.clear()
+	_clear_avatars()
+
+
+# --- state sampling ---------------------------------------------------------
+
+func _sample_local() -> Dictionary:
+	var pos := _player.global_position
+	var visual := _player.get_node_or_null("Visual") as Node3D
+	var yaw := 0.0
+	if visual != null:
+		yaw = visual.rotation.y
+	var speed := 0.0
+	var v: Variant = _player.get("velocity")
+	if v is Vector3:
+		speed = Vector2((v as Vector3).x, (v as Vector3).z).length()
+	var cid := str(_player.get("_char_id"))
+	return {"p": pos, "y": yaw, "s": speed, "c": cid}
+
+
+func _client_report() -> void:
+	_report_seq += 1
+	var st := _sample_local()
+	var p: Vector3 = st["p"]
+	_session.call("send_rtc", _host_id, {
+		"k": "r",
+		"q": _report_seq,
+		"p": [p.x, p.y, p.z],
+		"y": st["y"],
+		"s": st["s"],
+		"c": st["c"],
+	})
+
+
+func _host_publish() -> void:
+	var st := _sample_local()
+	_auth[_my_id] = {"p": st["p"], "y": st["y"], "s": st["s"], "c": st["c"]}
+	_tick += 1
+	var entries: Array = []
+	for pid in _auth.keys():
+		var a: Dictionary = _auth[pid]
+		var p: Vector3 = a["p"]
+		entries.append({
+			"i": int(pid),
+			"p": [p.x, p.y, p.z],
+			"y": a["y"],
+			"s": a["s"],
+			"c": a["c"],
+		})
+	_session.call("send_game", {"k": "s", "t": _tick, "p": entries})
+	# Host view: apply the same authoritative state to its remote avatars.
+	for pid in _auth.keys():
+		if int(pid) == _my_id:
+			continue
+		var a: Dictionary = _auth[pid]
+		_apply_remote_state(int(pid), a["p"], float(a["y"]), float(a["s"]), str(a["c"]))
+
+
+# --- incoming network packets ------------------------------------------------
+
+func _on_game_message(from_id: int, data: Dictionary) -> void:
+	if not _running:
+		_start_if_needed()
+	if not _running or _session == null:
+		return
+	match str(data.get("k", "")):
+		"s":
+			if _host:
+				return
+			_on_snapshot(from_id, data)
+		"dmg":
+			if from_id != _host_id:
+				return
+			_apply_world_damage_dict(data)
+		_:
+			pass
+
+
+func _on_rtc_message(from_id: int, data: Dictionary) -> void:
+	if not _running or not _host or _session == null:
+		return
+	if from_id == _my_id:
+		return
+	match str(data.get("k", "")):
+		"r":
+			_on_client_report(from_id, data)
+		"dreq":
+			_host_apply_damage_dict(data)
+
+
+func _on_client_report(from_id: int, data: Dictionary) -> void:
+	var q := int(data.get("q", -1))
+	var last := int(_client_seq.get(from_id, -1))
+	if q <= last:
+		_dropped_packets += 1
+		return
+	var pv: Variant = data.get("p", null)
+	if not (pv is Array) or (pv as Array).size() != 3:
+		return
+	var arr: Array = pv
+	var pos := Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+	if _auth.has(from_id):
+		var old: Vector3 = _auth[from_id]["p"]
+		if pos.distance_to(old) > MAX_REPORT_STEP:
+			var n := int(_rejects.get(from_id, 0)) + 1
+			if n < MAX_CONSECUTIVE_REJECTS:
+				# Ignore a teleport-sized jump; wait for the next report.
+				_rejects[from_id] = n
+				_dropped_packets += 1
+				return
+			# Legit teleport repeated in several reports -> accept.
+			_rejects[from_id] = 0
+		else:
+			_rejects[from_id] = 0
+	_client_seq[from_id] = q
+	_auth[from_id] = {
+		"p": pos,
+		"y": float(data.get("y", 0.0)),
+		"s": float(data.get("s", 0.0)),
+		"c": str(data.get("c", "cyt")),
+	}
+
+
+func _on_snapshot(from_id: int, data: Dictionary) -> void:
+	if from_id != _host_id:
+		return
+	var tick := int(data.get("t", 0))
+	if tick <= _last_tick_seen:
+		_dropped_packets += 1
+		return
+	_last_tick_seen = tick
+	var entries: Variant = data.get("p", [])
+	if not (entries is Array):
+		return
+	for e in entries:
+		if not (e is Dictionary):
+			continue
+		var d: Dictionary = e
+		var pid := int(d.get("i", -1))
+		var pv: Variant = d.get("p", null)
+		if pid <= 0 or not (pv is Array) or (pv as Array).size() != 3:
+			continue
+		var arr: Array = pv
+		var pos := Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+		var yaw := float(d.get("y", 0.0))
+		var speed := float(d.get("s", 0.0))
+		var cid := str(d.get("c", "cyt"))
+		if pid == _my_id:
+			_reconcile_local(pos)
+		else:
+			_apply_remote_state(pid, pos, yaw, speed, cid)
+
+
+# --- snapshot application ----------------------------------------------------
+
+func _reconcile_local(host_pos: Vector3) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	var err := _player.global_position.distance_to(host_pos)
+	if err <= RECONCILE_DISTANCE:
+		return
+	_reconciles += 1
+	_last_reconcile_error = err
+	_player.global_position = host_pos
+	var v: Variant = _player.get("velocity")
+	if v is Vector3:
+		_player.set("velocity", Vector3.ZERO)
+
+
+func _apply_remote_state(pid: int, pos: Vector3, yaw: float, speed: float, cid: String) -> void:
+	var av: Node3D = _avatars.get(pid)
+	if av == null:
+		var room: Dictionary = _session.call("get_room") if _session != null else {}
+		var players: Array = room.get("players", [])
+		var idx := 0
+		var pname := "Player"
+		for i in players.size():
+			var p: Dictionary = players[i]
+			if int(p.get("id", -1)) == pid:
+				idx = i
+				pname = str(p.get("name", "Player"))
+				break
+		av = _spawn_avatar(pid, cid, pname, pos)
+	elif str(av.get("char_id")) != cid:
+		av.call("setup", pid, cid)
+	if is_instance_valid(av):
+		av.call("apply_authoritative", pos, yaw, speed)
+
+
+# --- world damage authority --------------------------------------------------
+
+## Called by destructible nodes (via fractured_building.damage_at) before they
+## apply a hit. Returns true when the network handled it (no local apply).
+func submit_world_damage(center: Vector3, radius: float, damage: float) -> bool:
+	if not _running or _session == null:
+		return false
+	if _host:
+		_host_apply_damage(center, radius, damage)
+		return true
+	_session.call("send_rtc", _host_id, {
+		"k": "dreq",
+		"c": [center.x, center.y, center.z],
+		"r": radius,
+		"d": damage,
+	})
+	return true
+
+
+func _host_apply_damage(center: Vector3, radius: float, damage: float) -> void:
+	_apply_world_damage(center, radius, damage)
+	if _session != null:
+		_session.call("send_game", {
+			"k": "dmg",
+			"c": [center.x, center.y, center.z],
+			"r": radius,
+			"d": damage,
+		})
+
+
+func _host_apply_damage_dict(data: Dictionary) -> void:
+	var cv: Variant = data.get("c", null)
+	if not (cv is Array) or (cv as Array).size() != 3:
+		return
+	var c: Array = cv
+	_host_apply_damage(Vector3(float(c[0]), float(c[1]), float(c[2])), float(data.get("r", 0.0)), float(data.get("d", 0.0)))
+
+
+func _apply_world_damage_dict(data: Dictionary) -> void:
+	var cv: Variant = data.get("c", null)
+	if not (cv is Array) or (cv as Array).size() != 3:
+		return
+	var c: Array = cv
+	_apply_world_damage(Vector3(float(c[0]), float(c[1]), float(c[2])), float(data.get("r", 0.0)), float(data.get("d", 0.0)))
+
+
+func _apply_world_damage(center: Vector3, radius: float, damage: float) -> void:
+	for node in get_tree().get_nodes_in_group("destructible"):
+		if node.has_method("apply_damage"):
+			node.call("apply_damage", center, radius, damage)
+
+
+# --- roster / avatars ---------------------------------------------------------
 
 func _sync_roster(room: Dictionary) -> void:
 	var my_id := int(_session.call("my_id"))
@@ -141,50 +437,6 @@ func _spawn_avatar(pid: int, cid: String, pname: String, pos: Vector3) -> Node3D
 	return av
 
 
-func _on_game_message(from_id: int, data: Dictionary) -> void:
-	if not _running:
-		_start_if_needed()
-	if not _running or _session == null:
-		return
-	if str(data.get("k", "")) != "p":
-		return
-	var pv: Variant = data.get("p", null)
-	if not (pv is Array) or (pv as Array).size() != 3:
-		return
-	var arr: Array = pv
-	var cid := str(data.get("c", "cyt"))
-	var av: Node3D = _avatars.get(from_id)
-	if av == null:
-		var room: Dictionary = _session.call("get_room")
-		var players: Array = room.get("players", [])
-		var idx := 0
-		var pname := "Player"
-		for i in players.size():
-			var p: Dictionary = players[i]
-			if int(p.get("id", -1)) == from_id:
-				idx = i
-				pname = str(p.get("name", "Player"))
-				break
-		av = _spawn_avatar(from_id, cid, pname, _spawn_position(idx))
-	elif str(av.get("char_id")) != cid:
-		av.call("setup", from_id, cid)
-	if is_instance_valid(av):
-		av.call("apply_state",
-			Vector3(float(arr[0]), float(arr[1]), float(arr[2])),
-			float(data.get("y", 0.0)),
-			float(data.get("s", 0.0)))
-
-
-func _on_room_updated(room: Dictionary) -> void:
-	if _running:
-		_sync_roster(room)
-
-
-func _on_room_left(_reason: String) -> void:
-	_running = false
-	_clear_avatars()
-
-
 func _clear_avatars() -> void:
 	for pid in _avatars.keys():
 		var av: Variant = _avatars[pid]
@@ -204,3 +456,16 @@ func avatar_count() -> int:
 
 func is_running() -> bool:
 	return _running
+
+
+func is_host_authority() -> bool:
+	return _host
+
+
+func desync_stats() -> Dictionary:
+	return {
+		"reconciles": _reconciles,
+		"last_error": _last_reconcile_error,
+		"dropped": _dropped_packets,
+		"tick": _tick if _host else _last_tick_seen,
+	}

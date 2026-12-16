@@ -13,8 +13,7 @@ buildings in two compact rows ahead of the spawn (front row z=14: A, C, H, B, D;
 back row z=6: E, F, G; 4.2 m spacing), boundary blocks at the map ends, some
 crates to jump on. Each building instance is scaled to 1/3 of the 5× scene
 (A/B ≈2.6 m, C–G ≈3.8 m, H ≈4.9 m tall). Six playable characters with abilities;
-the lobby room layer (WebSocket room server + `NetSession` autoload) is wired —
-see "Multiplayer room layer" below and [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7. In-game player sync / combat authority are not in yet.
+the lobby room layer (WebSocket room server + `NetSession` autoload) and an **authoritative-host in-game sync prototype** (`NetGame`, host-validated positions + world-damage routing) are wired — see "Multiplayer room layer" below and [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7–§9. Combat/HP/score sync is not in yet.
 
 The block is a regular static scene, `scenes/world/city.tscn` (instanced under
 `Main/Level/City`), so buildings and boxes are visible and editable in the Godot
@@ -54,9 +53,18 @@ godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777
 ```
 
 The client picks its server from `NOVAHA_SERVER` (desktop) or the page query
-`?server=ws(s)://host:port` (web); default `ws://127.0.0.1:7777`. A hosted https
-page needs a `wss://` server. In-game player/combat sync is the next phase —
-protocol and details in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.
+`?server=ws(s)://host:port` (web). Web builds default to the deployed Cloudflare
+Worker relay `wss://novaha-room-server.novaha.workers.dev` (a hosted https page
+needs a `wss://` server); desktop defaults to `ws://127.0.0.1:7777`.
+
+**In-game sync (desync-prevention prototype, 2026-12-16)** — `scripts/net/net_game.gd`
+(node `NetGame` in `scenes/main.tscn`): the room HOST is authoritative. It publishes
+a 20 Hz state snapshot, accepts 20 Hz client reports through the targeted `rtc`
+relay (out-of-order / impossible jumps rejected), remote avatars snap to host state,
+the local player reconciles above 1.5 m drift, and destructive hits are applied ONCE
+by the host (`submit_world_damage` → `dmg` broadcast) instead of independently on
+every peer. No interpolation/prediction yet — correctness first. Details, protocol
+and the two-process test recipe are in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §9.
 
 **"Could not connect to server"** when you click CREATE ROOM just means no room
 server is running at the default address (`ws://127.0.0.1:7777`) — the web page

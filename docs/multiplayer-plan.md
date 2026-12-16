@@ -245,3 +245,50 @@ players as moving, character-swapping avatars. Single-player play is unchanged
   instances and two fake `Main` root scenes — checked room start gating, spawn
   offsets, 15 Hz position/yaw/speed following (0.00 error after settle), mid-game
   character switch, and leave cleanup. Re-run when the protocol changes.
+
+## 9. Desync-prevention prototype (authoritative host) — 2026-12-16
+
+Smoothness (interpolation, prediction, lag compensation) is intentionally absent:
+this prototype prioritises every peer agreeing on the same state.
+
+- **`scripts/net/net_game.gd`** serves as the authority (it adds itself to
+  group `net_game`). While a started room is active:
+  - **Host → all** (20 Hz, `send_game`):
+    `{k:"s", t:tick, p:[{i:id, p:[x,y,z], y:yaw, s:speed, c:char}, ...]}`.
+    The host copies its own player and each client's last accepted report into
+    `_auth` (id → `{p,y,s,c}`), bumps `tick`, and re-applies the authoritative
+    state to its own remote avatars.
+  - **Client → host** (20 Hz, targeted `rtc` relay, monotonic seq):
+    `{k:"r", q:seq, p:[x,y,z], y:yaw, s:speed, c:char}`.
+  - **World damage is host-authoritative**: `scripts/world/fractured_building.gd`
+    `damage_at()` calls `NetGame.submit_world_damage(center, radius, damage)` via
+    `get_tree().get_first_node_in_group("net_game")`; if it returns true the
+    local apply is skipped. Host: applies once (`apply_damage` on every
+    `destructible`) and broadcasts `{k:"dmg", c:[x,y,z], r:radius, d:damage}`.
+    Client: sends `{k:"dreq", c, r, d}` and only applies the host's `dmg`
+    broadcast, so every replica breaks the same shards in the same order.
+  - **Consistency rules**: snapshots with `tick <= last tick` are dropped; reports
+    with `seq <= last seq` are dropped; a report that jumps more than
+    `MAX_REPORT_STEP` (60 m) from the last accepted position is rejected up to
+    `MAX_CONSECUTIVE_REJECTS` (5) times before being accepted as a legitimate
+    teleport; remote avatars snap straight to the host position
+    (`RemotePlayer.apply_authoritative`); the local player snaps back when the
+    host copy is more than `RECONCILE_DISTANCE` (1.5 m) away.
+  - Diagnostics: `desync_stats() -> {reconciles, last_error, dropped, tick}`.
+  - Not yet: smooth interpolation/prediction, combat/HP/score, projectile relay,
+    shard state sync for late joiners (shards broken before joining), ping/clock
+    sync, hit validation (host trusts `dreq` positions).
+- **Relay**: both `scripts/net/room_server.gd` and the Cloudflare Worker
+  (`server/worker/src/index.js`) forward `rtc` messages only between two
+  connected members of a STARTED room (clients use it for reports/drequests;
+  the Worker/room server also powers WebRTC signaling for Plan A later).
+- **Two-process probe**: `tools/desync_probe.gd` run once per peer against a
+  local room server (`godot --headless --path . res://scenes/net/room_server.tscn`):
+  - host: `godot --headless --path . --script tools/desync_probe.gd -- --role=host --out=%TEMP%\ds\host.json --code=%TEMP%\ds\code.txt`
+  - client: same with `--role=client` and the same `--code` path.
+  - Each process instantiates a real `building_A.tscn` + fake player + NetGame.
+  - Checked: host sees client at the last reported position; client sees host at
+    the last snapshot; a 100 m local teleport snaps the client back with
+    `reconciles >= 1` (`last_error ≈ 115`); one host hit + one client dreq leave
+    both replicas equal (18 → 0 shards); zero stderr. Re-run after protocol
+    changes.
