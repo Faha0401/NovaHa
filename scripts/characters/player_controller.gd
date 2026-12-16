@@ -891,7 +891,7 @@ func _physics_fulk_dash(delta: float) -> void:
 
 
 func _damage_and_kick(center: Vector3, radius: float, damage: float, dir: Vector3) -> void:
-	get_tree().call_group("destructible", "damage_at", center, radius, damage)
+	WorldDamage.hit(self, center, radius, damage)
 	var flat := Vector3(dir.x, 0.0, dir.z)
 	if flat.length() < 0.01:
 		flat = _facing()
@@ -1066,7 +1066,7 @@ func _land_slam() -> void:
 	if not is_inside_tree():
 		return
 	var slam_center: Vector3 = global_position + _facing()
-	get_tree().call_group("destructible", "damage_at", slam_center, slam_radius, slam_damage)
+	WorldDamage.hit(self, slam_center, slam_radius, slam_damage)
 	# The wheel slam also punts any kickable (basketball) in reach.
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body.has_method("kick") and body is Node3D:

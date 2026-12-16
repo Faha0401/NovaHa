@@ -58,7 +58,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _cut(pos: Vector3) -> void:
-	get_tree().call_group("destructible", "damage_at", pos, hit_radius, damage)
+	WorldDamage.hit(self, pos, hit_radius, damage)
 	var dir := Vector3(pos.x - global_position.x, 0.0, pos.z - global_position.z)
 	if dir.length() < 0.01:
 		dir = Vector3.FORWARD

@@ -39,10 +39,16 @@ var _anim: AnimationPlayer = null
 var _run_clip: String = ""
 var _has_idle: bool = false
 
+## Render remote avatar INTERP_DELAY behind the newest snapshot so 20 Hz host
+## snapshots still produce smooth 60 fps motion. A jump longer than
+## SNAP_DISTANCE (respawn/teleport) resets the buffer and snaps immediately.
+const INTERP_DELAY := 0.10
+const MAX_SNAPSHOTS := 24
+const SNAP_DISTANCE := 4.0
+
 var _speed: float = 0.0
-var _target_pos: Vector3 = Vector3.ZERO
-var _target_yaw: float = 0.0
-var _has_target: bool = false
+var _snaps: Array = []       # [{t: float, p: Vector3, y: float, s: float}]
+var _clock: float = 0.0
 
 
 func setup(id: int, cid: String, pname: String = "") -> void:
@@ -132,33 +138,61 @@ func _resolve_clip() -> String:
 	return fallback
 
 
-## Called by NetGame for an authoritative snapshot from the host: snaps
-## straight to the host position (no smoothing — desync prevention first,
-## smoothness comes later).
+## Called by NetGame for an authoritative snapshot from the host. Snapshots are
+## buffered and rendered INTERP_DELAY seconds behind so movement is smooth even
+## though snapshots only arrive at 20 Hz.
 func apply_authoritative(pos: Vector3, yaw: float, speed: float) -> void:
-	_has_target = true
-	_target_pos = pos
-	_target_yaw = yaw
-	_speed = maxf(speed, 0.0)
-	global_position = pos
-	rotation.y = yaw
+	_push_snapshot(pos, yaw, speed)
 
 
 ## Called by NetGame when a state packet arrives.
 func apply_state(pos: Vector3, yaw: float, speed: float) -> void:
-	if not _has_target:
+	_push_snapshot(pos, yaw, speed)
+
+
+func _push_snapshot(pos: Vector3, yaw: float, speed: float) -> void:
+	if _snaps.is_empty():
 		global_position = pos
 		rotation.y = yaw
-		_has_target = true
-	_target_pos = pos
-	_target_yaw = yaw
+	elif pos.distance_to(_snaps[_snaps.size() - 1]["p"]) > SNAP_DISTANCE:
+		# Teleport / respawn: do not interpolate across the map.
+		_snaps.clear()
+		global_position = pos
+		rotation.y = yaw
+	_snaps.append({"t": _clock, "p": pos, "y": yaw, "s": maxf(speed, 0.0)})
+	if _snaps.size() > MAX_SNAPSHOTS:
+		_snaps.pop_front()
 	_speed = maxf(speed, 0.0)
 
 
+func _interpolate() -> void:
+	if _snaps.is_empty():
+		return
+	var render_t: float = _clock - INTERP_DELAY
+	var last_idx: int = _snaps.size() - 1
+	if render_t <= float(_snaps[0]["t"]):
+		global_position = _snaps[0]["p"]
+		rotation.y = _snaps[0]["y"]
+		return
+	if render_t >= float(_snaps[last_idx]["t"]):
+		global_position = _snaps[last_idx]["p"]
+		rotation.y = _snaps[last_idx]["y"]
+		return
+	for i in range(last_idx):
+		var t0: float = _snaps[i]["t"]
+		var t1: float = _snaps[i + 1]["t"]
+		if render_t <= t1:
+			var u: float = clampf((render_t - t0) / maxf(t1 - t0, 0.0001), 0.0, 1.0)
+			var p0: Vector3 = _snaps[i]["p"]
+			var p1: Vector3 = _snaps[i + 1]["p"]
+			global_position = p0.lerp(p1, u)
+			rotation.y = lerp_angle(float(_snaps[i]["y"]), float(_snaps[i + 1]["y"]), u)
+			return
+
+
 func _process(delta: float) -> void:
-	if _has_target:
-		global_position = global_position.lerp(_target_pos, 1.0 - exp(-14.0 * delta))
-		rotation.y = lerp_angle(rotation.y, _target_yaw, 1.0 - exp(-16.0 * delta))
+	_clock += delta
+	_interpolate()
 	if _rig != null:
 		if _rig.has_method("set_speed"):
 			_rig.call("set_speed", _speed)

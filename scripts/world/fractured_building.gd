@@ -185,30 +185,25 @@ func _show_shards() -> void:
 		_intact_view = null
 
 
-## Called through the "destructible" group (slam, police car, tests).
+## Local hit entry point (probes and old callers): destroys shards in range
+## without any network routing. Multiplayer callers must go through
+## `WorldDamage.hit(...)` instead so a hit travels the network only once
+## instead of once per destructible.
 ## `center_world` is a world-space position, `radius` in metres. `damage` is
 ## ignored for now: a hit inside the radius destroys the shard outright.
-##
-## Desync prevention: while a networked match is running, the hit is routed
-## through the host's NetGame authority instead of being applied locally. The
-## host applies every hit once and broadcasts a single "dmg" event, so every
-## peer breaks the exact same shards (returns true = handled by the network).
 func damage_at(center_world: Vector3, radius: float, damage: float = 0.0) -> void:
-	var net_game := get_tree().get_first_node_in_group("net_game")
-	if net_game != null and bool(net_game.call("submit_world_damage", center_world, radius, damage)):
-		return
 	apply_damage(center_world, radius, damage)
 
 
-## Applies a destructible hit locally (no network routing). Used by
-## damage_at in single-player and by NetGame when the host's "dmg" event is
-## replayed on every peer.
-func apply_damage(center_world: Vector3, radius: float, _damage: float = 0.0) -> void:
+## Applies a destructible hit locally (no network routing). Returns how many
+## shards broke. Called by WorldDamage.apply on every peer (single-player,
+## host, and clients replaying the host's "dmg" event).
+func apply_damage(center_world: Vector3, radius: float, _damage: float = 0.0) -> int:
 	if not _ready_done:
-		return
+		return 0
 	# Cheap reject first: most of the 300+ destructibles are far from this hit.
 	if _distance_to_aabb(center_world, _world_bounds) > radius:
-		return
+		return 0
 	var center := to_local(center_world)
 	var hit: Array[Shard] = []
 	for s in _shards:
@@ -218,6 +213,7 @@ func apply_damage(center_world: Vector3, radius: float, _damage: float = 0.0) ->
 			hit.append(s)
 	for s in hit:
 		_break(s, center_world, 0)
+	return hit.size()
 
 
 func _break(shard: Shard, impact_world: Vector3, depth: int = 0) -> void:
@@ -255,18 +251,20 @@ func _spawn_debris(shard: Shard, impact_world: Vector3) -> void:
 	var mesh_inst := MeshInstance3D.new()
 	mesh_inst.mesh = shard.mesh
 	mesh_inst.transform = Transform3D(rot.inverse() * world_xf.basis, Vector3.ZERO)
+	# Debris pieces are tiny and fly away within a few seconds: skipping their
+	# shadow keeps breaking a wall from flooding the shadow atlas render.
+	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mesh_inst)
 
 	var col := CollisionShape3D.new()
-	var hull: Shape3D = shard.mesh.create_convex_shape()
-	if hull == null:
-		hull = shard.mesh.create_trimesh_shape()
-	elif hull is ConvexPolygonShape3D:
-		var points := PackedVector3Array()
-		for p in (hull as ConvexPolygonShape3D).points:
-			points.append(p * scale)
-		(hull as ConvexPolygonShape3D).points = points
-	col.shape = hull
+	# A BoxShape3D from the shard's local AABB is orders of magnitude cheaper to
+	# build than create_convex_shape() (which scans every triangle) and is all
+	# the debris needs for tumbling on the ground.
+	var box := BoxShape3D.new()
+	var aabb := shard.mesh.get_aabb()
+	box.size = aabb.size * scale
+	col.shape = box
+	col.position = aabb.get_center() * scale
 	body.add_child(col)
 
 	var host := get_parent()

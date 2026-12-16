@@ -60,11 +60,14 @@ needs a `wss://` server); desktop defaults to `ws://127.0.0.1:7777`.
 **In-game sync (desync-prevention prototype, 2026-12-16)** — `scripts/net/net_game.gd`
 (node `NetGame` in `scenes/main.tscn`): the room HOST is authoritative. It publishes
 a 20 Hz state snapshot, accepts 20 Hz client reports through the targeted `rtc`
-relay (out-of-order / impossible jumps rejected), remote avatars snap to host state,
-the local player reconciles above 1.5 m drift, and destructive hits are applied ONCE
-by the host (`submit_world_damage` → `dmg` broadcast) instead of independently on
-every peer. No interpolation/prediction yet — correctness first. Details, protocol
-and the two-process test recipe are in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §9.
+relay (out-of-order / impossible jumps rejected), remote avatars render interpolated
+(0.10 s delay between snapshots, teleport snap), the local player reconciles only
+on real divergence above 1.5 m against the acknowledged report (host echoes never
+snap), and destructive hits are routed through `WorldDamage.hit()` — ONE network
+message per logical hit (`dreq` throttled to 40 ms per client, host broadcasts
+`dmg` only when a shard actually breaks) instead of independently on every peer.
+Details, protocol and the two-process test recipe are in
+[docs/multiplayer-plan.md](docs/multiplayer-plan.md) §9.
 
 **"Could not connect to server"** when you click CREATE ROOM just means no room
 server is running at the default address (`ws://127.0.0.1:7777`) — the web page

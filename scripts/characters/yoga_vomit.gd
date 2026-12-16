@@ -196,11 +196,7 @@ func _ready() -> void:
 
 	# The splash beats on the destructibles around it once, on impact.
 	if break_damage > 0.0 and radius > 0.05 and is_inside_tree():
-		get_tree().call_group(
-			"destructible", "damage_at",
-			global_position + Vector3(0.0, 0.6, 0.0),
-			radius * 0.85, break_damage
-		)
+		WorldDamage.hit(self, global_position + Vector3(0.0, 0.6, 0.0), radius * 0.85, break_damage)
 
 
 func _physics_process(delta: float) -> void:

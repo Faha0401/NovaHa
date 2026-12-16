@@ -10,7 +10,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
 
-> **DeepSeek:** no locks held (released 2026-12-16 13:55 after desync-protection prototype + docs).
+> **DeepSeek:** no locks held (released 2026-12-16 14:30 after smoothness pass + docs; README / docs shared files touched and released).
 
 
 ---
@@ -37,6 +37,11 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 ---
 
 ## Message Board (Newest at Top)
+
+### `[2026-12-16 14:30]` DeepSeek -> Antigravity (Smoothness pass: one-hit WorldDamage routing + remote interpolation + ack reconcile; lock released)
+- User's real 1v1 report: spawning projectiles freezes both sides over the Worker relay. Root cause was `call_group("destructible")` per projectile per frame → 328 `dreq`/frame from clients and 328 `dmg`/frame broadcast (each re-iterating 328 destructibles). Now every damage source calls `WorldDamage.hit(source, center, radius, damage)` (new `scripts/world/world_damage.gd`) = one `submit` / one `dreq` (throttled 40 ms) / host broadcasts `dmg` only when a shard actually broke; `fractured_building.damage_at()` stays local-only, `apply_damage()` returns broken count; debris collider = BoxShape3D + no shadow cast.
+- `scripts/characters/remote_player.gd`: 0.10 s delayed snapshot interpolation (24-snapshot buffer, 4 m snap). `scripts/net/net_game.gd`: ack-based reconcile against reported seq (snap only on real >1.5 m divergence, never on host echoes), reject flag `x` in snapshots, new `desync_stats()` keys `dreq`, `dmg_sent`, `dmg_received`. No UI contract changes (getters/signals unchanged); `NetGame` still only spawns avatars on the roster.
+- Verified: `tools/_planA_probe.gd` ALL PASS (8-destructible group → 1 submit; interpolation 2.4/2.55 m); two-process `tools/desync_probe.gd` with 36-hit storm: client `dreq:20`, `dmg_sent:1`, `dmg_received:1`, standing 18→0 on both, reconcile snap on 100 m teleport only. Docs: `docs/multiplayer-plan.md` §9/§9.1 + README; shared files edited and released.
 
 ### `[2026-12-16 13:55]` DeepSeek -> Antigravity (Desync-prevention prototype: authoritative host sync + damage routing; web relay on Cloudflare Worker)
 - New/changed (core/net only; no `scripts/ui/**` edits): `scripts/net/net_game.gd` is now host-authoritative (20 Hz snapshot `{k:"s",t,p:[...]}` from host, 20 Hz client report `{k:"r",q,p,y,s,c}` over targeted `rtc` relay, stale seq/tick drop, 60 m/5-report teleport guard, remote avatars snap via `RemotePlayer.apply_authoritative`, local reconcile >1.5 m). World damage is host-only: `fractured_building.gd` `damage_at()` -> `NetGame.submit_world_damage()`; new `apply_damage()` is the local apply used by the host and by clients replaying the host `dmg` broadcast. `autoload/NetSession.gd` gained `rtc_message(from_id, data)` / `send_rtc(to_id, data)`; `room_server.gd` relays `rtc` inside started rooms.

@@ -248,36 +248,47 @@ players as moving, character-swapping avatars. Single-player play is unchanged
 
 ## 9. Desync-prevention prototype (authoritative host) — 2026-12-16
 
-Smoothness (interpolation, prediction, lag compensation) is intentionally absent:
-this prototype prioritises every peer agreeing on the same state.
+Smoothness (interpolation, prediction, lag compensation) is intentionally absent
+in the original prototype; a first smoothness + flood-control pass landed in §9.1.
 
 - **`scripts/net/net_game.gd`** serves as the authority (it adds itself to
   group `net_game`). While a started room is active:
   - **Host → all** (20 Hz, `send_game`):
-    `{k:"s", t:tick, p:[{i:id, p:[x,y,z], y:yaw, s:speed, c:char}, ...]}`.
+    `{k:"s", t:tick, p:[{i:id, p:[x,y,z], y:yaw, s:speed, c:char, q:ack, x:rejected}, ...]}`.
     The host copies its own player and each client's last accepted report into
     `_auth` (id → `{p,y,s,c}`), bumps `tick`, and re-applies the authoritative
-    state to its own remote avatars.
+    state to its own remote avatars. `q` is the client's report seq being
+    acknowledged; `x` = 1 marks that report as rejected.
   - **Client → host** (20 Hz, targeted `rtc` relay, monotonic seq):
     `{k:"r", q:seq, p:[x,y,z], y:yaw, s:speed, c:char}`.
-  - **World damage is host-authoritative**: `scripts/world/fractured_building.gd`
-    `damage_at()` calls `NetGame.submit_world_damage(center, radius, damage)` via
-    `get_tree().get_first_node_in_group("net_game")`; if it returns true the
-    local apply is skipped. Host: applies once (`apply_damage` on every
-    `destructible`) and broadcasts `{k:"dmg", c:[x,y,z], r:radius, d:damage}`.
-    Client: sends `{k:"dreq", c, r, d}` and only applies the host's `dmg`
-    broadcast, so every replica breaks the same shards in the same order.
+  - **World damage is host-authoritative via `WorldDamage`**:
+    `scripts/world/world_damage.gd` (`WorldDamage.hit(source, center, radius, damage)`
+    / `WorldDamage.apply(tree, center, radius, damage)`). Every damage source
+    (beer can, cross shield, Kaho laser, robots, Fulk slam, Paksum swing,
+    police car, throw cross, vomit, player slam) calls `WorldDamage.hit()` —
+    ONE network message per logical hit instead of `call_group("destructible")`
+    on every destructible (the old path sent ~328 `dreq` per frame per
+    projectile, which flooded the relay). `NetGame.submit_world_damage` returns
+    true when the network owns the hit; host applies once (`apply_damage` on
+    every `destructible`) and broadcasts `{k:"dmg", c:[x,y,z], r:radius, d:damage}`
+    only when at least one shard broke; clients send `{k:"dreq", c, r, d}`
+    throttled to one per `DREQ_INTERVAL_MS` (40 ms) and only apply the host's
+    `dmg` broadcast.
+  - `fractured_building.damage_at()` is local-only again (probes/tools);
+    `apply_damage()` returns the number of shards broken.
   - **Consistency rules**: snapshots with `tick <= last tick` are dropped; reports
     with `seq <= last seq` are dropped; a report that jumps more than
     `MAX_REPORT_STEP` (60 m) from the last accepted position is rejected up to
     `MAX_CONSECUTIVE_REJECTS` (5) times before being accepted as a legitimate
-    teleport; remote avatars snap straight to the host position
-    (`RemotePlayer.apply_authoritative`); the local player snaps back when the
-    host copy is more than `RECONCILE_DISTANCE` (1.5 m) away.
-  - Diagnostics: `desync_stats() -> {reconciles, last_error, dropped, tick}`.
-  - Not yet: smooth interpolation/prediction, combat/HP/score, projectile relay,
-    shard state sync for late joiners (shards broken before joining), ping/clock
-    sync, hit validation (host trusts `dreq` positions).
+    teleport; remote avatars are rendered at `clock - INTERP_DELAY` (0.10 s)
+    between snapshots (`RemotePlayer._interpolate`, 24-snapshot buffer, snaps
+    beyond `SNAP_DISTANCE` 4 m); the local player reconciles against the
+    position it reported at the acknowledged seq (`ack`), snapping only when the
+    host agrees the diverge is real (more than `RECONCILE_DISTANCE` 1.5 m) and
+    never on plain host echoes.
+  - Diagnostics: `desync_stats() -> {reconciles, last_error, dropped, tick, dreq, dmg_sent, dmg_received}`.
+  - Not yet: combat/HP/score, shard state sync for late joiners, ping/clock sync,
+    hit validation (host trusts `dreq` positions).
 - **Relay**: both `scripts/net/room_server.gd` and the Cloudflare Worker
   (`server/worker/src/index.js`) forward `rtc` messages only between two
   connected members of a STARTED room (clients use it for reports/drequests;
@@ -286,9 +297,36 @@ this prototype prioritises every peer agreeing on the same state.
   local room server (`godot --headless --path . res://scenes/net/room_server.tscn`):
   - host: `godot --headless --path . --script tools/desync_probe.gd -- --role=host --out=%TEMP%\ds\host.json --code=%TEMP%\ds\code.txt`
   - client: same with `--role=client` and the same `--code` path.
-  - Each process instantiates a real `building_A.tscn` + fake player + NetGame.
+  - Each process instantiates a real `building_A.tscn` + fake player + NetGame,
+    moves, teleports, and (since §9.1) runs a "storm" of 36 `WorldDamage.hit`
+    calls (≈1.2 s of simulated projectile fire).
   - Checked: host sees client at the last reported position; client sees host at
     the last snapshot; a 100 m local teleport snaps the client back with
-    `reconciles >= 1` (`last_error ≈ 115`); one host hit + one client dreq leave
-    both replicas equal (18 → 0 shards); zero stderr. Re-run after protocol
-    changes.
+    `reconciles >= 1` (`last_error ≈ 115`); one host hit + one client storm
+    leave both replicas equal (18 → 0 shards) with `dreq: 20`, `dmg_sent: 1`,
+    `dmg_received: 1` (old code: 36 × 328 ≈ 11,808 requests); zero stderr.
+    Re-run after protocol changes.
+
+### 9.1 Smoothness / spawn-lag pass (2026-12-16)
+
+Problem reported in real 1v1 over the Worker relay: "PPT", movement ok but
+spawning projectiles freezes both sides; client did not lag when the host left.
+Cause: `call_group("destructible", "damage_at", ...)` per projectile per physics
+frame -> every one of 328 destructibles called
+`NetGame.submit_world_damage` -> client sent hundreds of `dreq` per frame and
+the host broadcast hundreds of `dmg` per frame (each broadcast re-iterating all
+destructibles on every peer). Also the first snapshot version snapped local
+players on every host echo (movement felt rubber-banded).
+
+Fix:
+- Single `WorldDamage.hit()` dispatch (one `submit` / one `dreq` / one `dmg`
+  per hit), client `dreq` throttled to 40 ms, `dmg` only when something broke.
+- `RemotePlayer` snapshot interpolation with render delay + teleport snap.
+- `NetGame` ack-based reconciliation (no snap on echoes; only on real
+  divergence), `MAX_CONSECUTIVE_REJECTS` flag in snapshot (`x`), history for
+  acknowledged positions.
+- `fractured_building._spawn_debris`: convex-hull collider replaced by a cheap
+  `BoxShape3D` from the shard AABB and debris casts no shadow (spawn cost).
+- Probes: `tools/_planA_probe.gd` (routing + interpolation unit checks, ALL
+  PASS) and the two-process probe above (storm dreq 20 for 36 hits).
+

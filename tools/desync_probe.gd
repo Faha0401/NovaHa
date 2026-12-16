@@ -98,16 +98,18 @@ func _run() -> void:
 		await _move_over(player, Vector3(5.0, 0.5, 20.0), 0.9)
 		await _move_over(player, Vector3(-4.0, 0.5, 22.0), 0.9)
 		await create_timer(0.2).timeout
-		building.call("damage_at", Vector3(0.0, 1.0, 0.0), 4.0, 100.0)
+		WorldDamage.hit(building, Vector3(0.0, 1.0, 0.0), 4.0, 100.0)
 		await create_timer(0.5).timeout
+		await _storm(building)
 		await _move_over(player, Vector3(1.0, 0.5, 18.0), 0.5)
 		await create_timer(0.5).timeout
 	else:
 		await _move_over(player, Vector3(9.0, 0.5, 25.0), 0.9)
 		await _move_over(player, Vector3(11.0, 0.5, 27.0), 0.9)
 		await create_timer(0.2).timeout
-		building.call("damage_at", Vector3(0.0, 1.0, 0.0), 4.0, 100.0)
+		WorldDamage.hit(building, Vector3(0.0, 1.0, 0.0), 4.0, 100.0)
 		await create_timer(0.5).timeout
+		await _storm(building)
 		# Local desync: teleport 100+ m ahead; the host snapshot must snap us back.
 		player.global_position = Vector3(100.0, 0.5, 100.0)
 		await create_timer(0.3).timeout
@@ -133,11 +135,23 @@ func _run() -> void:
 		"last_error": float(stats.get("last_error", 0.0)),
 		"dropped": int(stats.get("dropped", 0)),
 		"tick": int(stats.get("tick", 0)),
+		"dreq": int(stats.get("dreq", 0)),
+		"dmg_sent": int(stats.get("dmg_sent", 0)),
+		"dmg_received": int(stats.get("dmg_received", 0)),
 	}
 	print("[dp] ", JSON.stringify(out))
 	_write_text(_out_path, JSON.stringify(out))
 	await create_timer(0.1).timeout
 	quit(0)
+
+
+## Simulates a projectile calling WorldDamage.hit every physics frame for about
+## 1.2 s (36 calls). The network layer must throttle this to at most one "dreq"
+## per client per DREQ_INTERVAL_MS and a single "dmg" broadcast.
+func _storm(building: Node3D) -> void:
+	for i in 36:
+		WorldDamage.hit(building, Vector3(0.0, 1.0, 0.0), 4.0, 100.0)
+		await create_timer(0.033).timeout
 
 
 func _other_player_id(room: Dictionary, my_id: int) -> int:

@@ -16,14 +16,18 @@ extends Node
 ##     Destructible hits are NOT applied locally: the client asks the host
 ##       {k:"dreq", c:[x,y,z], r:radius, d:damage}
 ##     and replays the host's "dmg" broadcast on its own copy of the city.
-##   - Every peer applies snapshots: remote avatars snap straight to the host
-##     position (no interpolation), and the local player reconciles towards
-##     the host copy when the drift exceeds RECONCILE_DISTANCE.
+##   - Every peer applies snapshots: remote avatars buffer the host positions
+##     and interpolate ~0.1 s behind the latest snapshot (RemotePlayer), so
+##     motion is smooth at any render fps even at 20 Hz snapshots.
+##   - The local player is NEVER pulled to the host position when the host
+##     merely echoes our own report back (ack `q`): we compare the host's copy
+##     against our recorded local position for that seq and only snap when the
+##     host overruled it (teleport guard / respawn), i.e. when the two diverge.
 ##   - Stale / out-of-order packets (tick <= last tick, seq <= last seq,
 ##     impossible jumps) are dropped.
-##
-## Smoothness (interpolation, prediction, lag compensation) is intentionally
-## absent: this prototype prioritises every peer agreeing on the same state.
+##   - World damage arrives through WorldDamage.hit(...) once per logical hit
+##     (not once per destructible): host applies + broadcasts one "dmg";
+##     clients send one throttled "dreq".
 ##
 
 signal remote_avatar_spawned(peer_id: int, avatar: Node3D)
@@ -32,9 +36,11 @@ const RemotePlayerScript := preload("res://scripts/characters/remote_player.gd")
 const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
-const RECONCILE_DISTANCE := 1.5     # local-player snap threshold (m)
+const RECONCILE_DISTANCE := 1.5     # only snap when the host overruled us (m)
 const MAX_REPORT_STEP := 60.0       # reject impossible teleports per report (m)
 const MAX_CONSECUTIVE_REJECTS := 5  # then accept as a legitimate teleport
+const HISTORY_LIMIT := 64           # local report positions kept for ack checks
+const DREQ_INTERVAL_MS := 40        # per-client damage request throttle (ms)
 
 ## Overridable for probes (instances of NetSession created outside /root).
 var net_session_override: Node = null
@@ -59,11 +65,20 @@ var _auth: Dictionary = {}
 var _client_seq: Dictionary = {}
 # Host only: consecutive rejected reports per client id
 var _rejects: Dictionary = {}
+# Host only: client ids whose latest report was rejected (client must snap back)
+var _client_rejected: Dictionary = {}
+
+# Client only: report seq -> local position, to compare against the host's ack.
+var _local_history: Dictionary = {}
+var _last_dreq_ms: int = -100000
 
 # Desync diagnostics (probes / debug HUD).
 var _reconciles: int = 0
 var _last_reconcile_error: float = 0.0
 var _dropped_packets: int = 0
+var _dreq_sent: int = 0
+var _dmg_sent: int = 0
+var _dmg_received: int = 0
 
 
 func _ready() -> void:
@@ -128,9 +143,15 @@ func _start_if_needed() -> void:
 	_reconciles = 0
 	_last_reconcile_error = 0.0
 	_dropped_packets = 0
+	_dreq_sent = 0
+	_dmg_sent = 0
+	_dmg_received = 0
 	_auth.clear()
 	_client_seq.clear()
 	_rejects.clear()
+	_client_rejected.clear()
+	_local_history.clear()
+	_last_dreq_ms = -100000
 	_sync_roster(room)
 
 
@@ -150,6 +171,8 @@ func _on_room_left(_reason: String) -> void:
 	_auth.clear()
 	_client_seq.clear()
 	_rejects.clear()
+	_client_rejected.clear()
+	_local_history.clear()
 	_clear_avatars()
 
 
@@ -173,6 +196,13 @@ func _client_report() -> void:
 	_report_seq += 1
 	var st := _sample_local()
 	var p: Vector3 = st["p"]
+	# Remember what we reported so the host's ack (q) can be checked against
+	# the position we generated locally: an echo that matches is not a correction.
+	_local_history[_report_seq] = p
+	var cutoff := _report_seq - HISTORY_LIMIT
+	for key in _local_history.keys():
+		if int(key) < cutoff:
+			_local_history.erase(key)
 	_session.call("send_rtc", _host_id, {
 		"k": "r",
 		"q": _report_seq,
@@ -191,12 +221,17 @@ func _host_publish() -> void:
 	for pid in _auth.keys():
 		var a: Dictionary = _auth[pid]
 		var p: Vector3 = a["p"]
+		var is_other := int(pid) != _my_id
+		var ack := int(_client_seq.get(int(pid), 0)) if is_other else 0
+		var rejected := 1 if is_other and bool(_client_rejected.get(int(pid), false)) else 0
 		entries.append({
 			"i": int(pid),
 			"p": [p.x, p.y, p.z],
 			"y": a["y"],
 			"s": a["s"],
 			"c": a["c"],
+			"q": ack,
+			"x": rejected,
 		})
 	_session.call("send_game", {"k": "s", "t": _tick, "p": entries})
 	# Host view: apply the same authoritative state to its remote avatars.
@@ -222,6 +257,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 		"dmg":
 			if from_id != _host_id:
 				return
+			_dmg_received += 1
 			_apply_world_damage_dict(data)
 		_:
 			pass
@@ -255,14 +291,17 @@ func _on_client_report(from_id: int, data: Dictionary) -> void:
 		if pos.distance_to(old) > MAX_REPORT_STEP:
 			var n := int(_rejects.get(from_id, 0)) + 1
 			if n < MAX_CONSECUTIVE_REJECTS:
-				# Ignore a teleport-sized jump; wait for the next report.
+				# Ignore a teleport-sized jump; wait for the next report. Tell the
+				# client so it snaps back to our authoritative position.
 				_rejects[from_id] = n
+				_client_rejected[from_id] = true
 				_dropped_packets += 1
 				return
 			# Legit teleport repeated in several reports -> accept.
 			_rejects[from_id] = 0
 		else:
 			_rejects[from_id] = 0
+	_client_rejected.erase(from_id)
 	_client_seq[from_id] = q
 	_auth[from_id] = {
 		"p": pos,
@@ -297,18 +336,48 @@ func _on_snapshot(from_id: int, data: Dictionary) -> void:
 		var speed := float(d.get("s", 0.0))
 		var cid := str(d.get("c", "cyt"))
 		if pid == _my_id:
-			_reconcile_local(pos)
+			if int(d.get("x", 0)) != 0:
+				_snap_local_back(pos)
+			else:
+				_reconcile_local(pos, int(d.get("q", 0)))
 		else:
 			_apply_remote_state(pid, pos, yaw, speed, cid)
 
 
 # --- snapshot application ----------------------------------------------------
 
-func _reconcile_local(host_pos: Vector3) -> void:
+## Reconciles the local player against the host's copy. The host usually just
+## echoes the position we reported for seq `ack`; comparing against the
+## position we actually had at that seq means a plain echo never snaps (it
+## would otherwise pull us back by our own movement latency every 50 ms). Only
+## a real override — teleport guard, respawn, server-side correction — is
+## applied.
+func _reconcile_local(host_pos: Vector3, ack: int) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	if ack <= 0:
+		return
+	var hist: Variant = _local_history.get(ack, null)
+	if not (hist is Vector3):
+		return
+	var predicted: Vector3 = hist
+	var err := predicted.distance_to(host_pos)
+	if err <= RECONCILE_DISTANCE:
+		return
+	_reconciles += 1
+	_last_reconcile_error = err
+	_player.global_position = host_pos
+	var v: Variant = _player.get("velocity")
+	if v is Vector3:
+		_player.set("velocity", Vector3.ZERO)
+
+
+## The host rejected our last report (impossible teleport): snap to its copy.
+func _snap_local_back(host_pos: Vector3) -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 	var err := _player.global_position.distance_to(host_pos)
-	if err <= RECONCILE_DISTANCE:
+	if err <= 0.05:
 		return
 	_reconciles += 1
 	_last_reconcile_error = err
@@ -340,14 +409,21 @@ func _apply_remote_state(pid: int, pos: Vector3, yaw: float, speed: float, cid: 
 
 # --- world damage authority --------------------------------------------------
 
-## Called by destructible nodes (via fractured_building.damage_at) before they
-## apply a hit. Returns true when the network handled it (no local apply).
+## Called by WorldDamage.hit(...) once per logical hit when a networked room is
+## running. Returns true when the network owns the hit (no local apply).
+## Host: apply immediately and broadcast one "dmg" (only if something broke).
+## Client: send ONE throttled "dreq"; the host's "dmg" broadcast comes back.
 func submit_world_damage(center: Vector3, radius: float, damage: float) -> bool:
 	if not _running or _session == null:
 		return false
 	if _host:
 		_host_apply_damage(center, radius, damage)
 		return true
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_dreq_ms < DREQ_INTERVAL_MS:
+		return true
+	_last_dreq_ms = now_ms
+	_dreq_sent += 1
 	_session.call("send_rtc", _host_id, {
 		"k": "dreq",
 		"c": [center.x, center.y, center.z],
@@ -358,8 +434,9 @@ func submit_world_damage(center: Vector3, radius: float, damage: float) -> bool:
 
 
 func _host_apply_damage(center: Vector3, radius: float, damage: float) -> void:
-	_apply_world_damage(center, radius, damage)
-	if _session != null:
+	var broke := _apply_world_damage(center, radius, damage)
+	if broke > 0 and _session != null:
+		_dmg_sent += 1
 		_session.call("send_game", {
 			"k": "dmg",
 			"c": [center.x, center.y, center.z],
@@ -384,10 +461,12 @@ func _apply_world_damage_dict(data: Dictionary) -> void:
 	_apply_world_damage(Vector3(float(c[0]), float(c[1]), float(c[2])), float(data.get("r", 0.0)), float(data.get("d", 0.0)))
 
 
-func _apply_world_damage(center: Vector3, radius: float, damage: float) -> void:
+func _apply_world_damage(center: Vector3, radius: float, damage: float) -> int:
+	var broke := 0
 	for node in get_tree().get_nodes_in_group("destructible"):
 		if node.has_method("apply_damage"):
-			node.call("apply_damage", center, radius, damage)
+			broke += int(node.call("apply_damage", center, radius, damage))
+	return broke
 
 
 # --- roster / avatars ---------------------------------------------------------
@@ -468,4 +547,7 @@ func desync_stats() -> Dictionary:
 		"last_error": _last_reconcile_error,
 		"dropped": _dropped_packets,
 		"tick": _tick if _host else _last_tick_seen,
+		"dreq": _dreq_sent,
+		"dmg_sent": _dmg_sent,
+		"dmg_received": _dmg_received,
 	}

@@ -151,7 +151,7 @@ func _physics_dash(delta: float) -> void:
 	if controller != null and controller.has_method("_damage_and_kick"):
 		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir)
 	else:
-		get_tree().call_group("destructible", "damage_at", center, dash_hit_radius, dash_damage)
+		WorldDamage.hit(self, center, dash_hit_radius, dash_damage)
 	if _dash_left <= 0.0 or _dash_travel >= dash_range:
 		_explode()
 
@@ -165,7 +165,7 @@ func _explode() -> void:
 	if controller != null and controller.has_method("_damage_and_kick"):
 		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir)
 	else:
-		get_tree().call_group("destructible", "damage_at", center, explode_radius, explode_damage)
+		WorldDamage.hit(self, center, explode_radius, explode_damage)
 	if controller != null and controller.has_method("kaho_boom"):
 		controller.kaho_boom(center, explode_radius)
 	finished.emit(self)
