@@ -72,6 +72,21 @@ Then open the printed `http://<LAN-IP>:8800/?server=ws://<LAN-IP>:7777` on the
 other devices (desktop clients: set `NOVAHA_SERVER=ws://<LAN-IP>:7777`).
 Details in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.
 
+**Internet play (any network, hosted GitHub Pages page)** — run the public host
+on the host machine instead (starts the room server + a Cloudflare Quick Tunnel
+and prints ONE shareable link `https://faha0401.github.io/NovaHa/?server=wss://<random>.trycloudflare.com`):
+
+```
+powershell -ExecutionPolicy Bypass -File tools\host_multiplayer_public.ps1
+```
+
+No account or router port-forwarding is needed; the host also opens the same
+link and clicks CREATE ROOM, friends on any network open it and JOIN ROOM. The
+Quick Tunnel URL changes each run and only works while the host window is open
+(Cloudflare may rate-limit tunnel creation; the script retries). If `tools\bin\cloudflared.exe`
+is missing it is downloaded once automatically (binary is gitignored). Details in
+[docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.2.
+
 ## Folder map
 
 ```

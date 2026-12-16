@@ -185,6 +185,33 @@ page must be loaded over `http://` for LAN `ws://` (an https page blocks plain
 `ws://` — use a `wss://` tunnel there). The served page picks the server from
 `?server=` (`WebSocket` in the browser), so no rebuild is needed to switch hosts.
 
+### 7.2 Internet play (any network, GitHub Pages page) — Cloudflare Quick Tunnel
+
+`tools\host_multiplayer_public.ps1` is the hosted-page test path (Phase A):
+it reuses/starts the same room server on `127.0.0.1:7777`, opens a free
+Cloudflare Quick Tunnel to `http://127.0.0.1:7777` (no account, no router
+port-forwarding), waits for the tunnel to register, and prints one shareable
+link:
+
+```
+https://faha0401.github.io/NovaHa/?server=wss://<random>.trycloudflare.com
+```
+
+The host opens the same link and picks CREATE ROOM; friends on any network
+open it and JOIN ROOM (room list or 6-char code), READY, host START. Same
+Wi-Fi also works; no LAN URL needed. Requirements/notes:
+- `tools\bin\cloudflared.exe` (downloaded once on first run; gitignored).
+  Override with `-Tunnel <path>` or `-Godot <exe>`.
+- Quick Tunnel hostnames change every run and the tunnel lives only while the
+  host script window is open (Ctrl+C stops tunnel + room server if it started it).
+- Cloudflare rate-limits Quick Tunnel creation from shared IPs (HTTP 429);
+  the script retries up to 3 times with a 15 s pause, then asks you to wait.
+- Verified: probe created a room over `wss://*.trycloudflare.com` through the
+  script (`ALL PASS`, 0 stderr).
+- Permanent alternative (later): a Cloudflare account + named tunnel or a
+  Worker/Durable-Object relay on a custom domain gives a stable `wss://` URL
+  without a host machine terminal.
+
 ## 8. In-game avatar sync (v1 — landed 2026-12-16)
 
 Scope: when a room starts (`NetSession.game_started`), every client shows the *other*

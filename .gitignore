@@ -21,3 +21,6 @@ dev-notes/
 # Python bytecode caches
 __pycache__/
 *.pyc
+
+# Downloaded helper binaries (cloudflared)
+/tools/bin/
