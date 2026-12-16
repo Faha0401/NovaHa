@@ -164,6 +164,8 @@ var caster: Node3D = null
 var _age: float = 0.0
 var _hit: Array[int] = []
 var _mat: ShaderMaterial
+var _pvp_uid: int = randi()
+var _pvp_reported: bool = false
 
 
 func _ready() -> void:
@@ -196,7 +198,7 @@ func _ready() -> void:
 
 	# The splash beats on the destructibles around it once, on impact.
 	if break_damage > 0.0 and radius > 0.05 and is_inside_tree():
-		WorldDamage.hit(self, global_position + Vector3(0.0, 0.6, 0.0), radius * 0.85, break_damage)
+		WorldDamage.hit(self, global_position + Vector3(0.0, 0.6, 0.0), radius * 0.85, break_damage, "yoga_vomit")
 
 
 func _physics_process(delta: float) -> void:
@@ -215,6 +217,13 @@ func _physics_process(delta: float) -> void:
 
 func _check_stun() -> void:
 	if _age < FADE_IN or _age > lifetime - FADE_OUT:
+		return
+	# PvP: the host decides who is stunned (clients report the puddle once).
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and bool(gm.call("is_active")):
+		if not _pvp_reported and gm.has_method("local_puddle_stun"):
+			_pvp_reported = true
+			gm.call("local_puddle_stun", global_position, radius * 0.9, stun_time, _pvp_uid)
 		return
 	var limit: float = radius * 0.9
 	for node in get_tree().get_nodes_in_group("playable"):

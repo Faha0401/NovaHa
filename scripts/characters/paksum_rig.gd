@@ -216,7 +216,7 @@ func _attack_hit() -> void:
 	var origin: Vector3 = global_position
 	var facing: Vector3 = -_visual.global_basis.z
 	var center: Vector3 = origin + facing * 1.0 + Vector3(0.0, 0.9, 0.0)
-	WorldDamage.hit(self, center, ATTACK_RADIUS, ATTACK_DAMAGE)
+	WorldDamage.hit(self, center, ATTACK_RADIUS, ATTACK_DAMAGE, "paksum_envelope")
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body is Node3D and body.has_method("kick"):
 			var off: Vector3 = (body as Node3D).global_position - center

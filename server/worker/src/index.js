@@ -6,7 +6,7 @@
 // sleep between messages; per-connection state lives in ws.serializeAttachment
 // and rooms are rebuilt from those attachments whenever the DO wakes.
 //
-// Client -> server: create, join, leave, ready, char, start, list, ping, game
+// Client -> server: create, join, leave, ready, char, mode, start, list, ping, game
 //   (+ "rtc": signaling relay for WebRTC — {t:"rtc", to, d} -> {t:"rtc", from, d})
 // Server -> client: welcome, room, rooms, started, left, error, game, pong, rtc
 
@@ -27,6 +27,10 @@ function cleanName(raw) {
 function cleanChar(raw) {
   const c = String(raw ?? "cyt").trim().toLowerCase();
   return CHARS.includes(c) ? c : "cyt";
+}
+
+function cleanMode(raw) {
+  return String(raw ?? "br") === "brawl" ? "brawl" : "br";
 }
 
 function newCode() {
@@ -72,6 +76,7 @@ export class RoomHub extends DurableObject {
             code: rec.room,
             host: Number(a.host) || 0,
             started: !!a.started,
+            mode: cleanMode(a.mode),
             players: [],
           };
           rooms.set(rec.room, r);
@@ -94,6 +99,7 @@ export class RoomHub extends DurableObject {
       room: rec.room,
       host: room ? Number(room.host) : 0,
       started: room ? !!room.started : false,
+      mode: room ? cleanMode(room.mode) : "br",
     });
   }
 
@@ -139,6 +145,7 @@ export class RoomHub extends DurableObject {
       code,
       host: room.host,
       started: !!room.started,
+      mode: cleanMode(room.mode),
       max: MAX_PLAYERS,
       players,
     };
@@ -203,7 +210,7 @@ export class RoomHub extends DurableObject {
         c.char = cleanChar(msg.char ?? "cyt");
         c.ready = true;
         this._save(c);
-        this._createRoom(id);
+        this._createRoom(id, cleanMode(msg.mode ?? "br"));
         break;
       case "join":
         if (c.room !== "") {
@@ -233,6 +240,9 @@ export class RoomHub extends DurableObject {
         this._save(c);
         if (c.room !== "") this._broadcastRoom(c.room);
         break;
+      case "mode":
+        this._setRoomMode(id, cleanMode(msg.mode ?? "br"));
+        break;
       case "start":
         this._startRoom(id);
         break;
@@ -257,17 +267,29 @@ export class RoomHub extends DurableObject {
     return "ROOM" + String(Date.now() % 100).padStart(2, "0");
   }
 
-  _createRoom(hostId) {
+  _createRoom(hostId, mode = "br") {
     const code = this._newCode();
     this.rooms.set(code, {
       code,
       host: hostId,
       started: false,
+      mode: cleanMode(mode),
       players: [hostId],
     });
     this.clients.get(hostId).room = code;
     this._saveRoom(code);
     this._broadcastRoom(code);
+    this._broadcastRooms();
+  }
+
+  _setRoomMode(id, mode) {
+    const c = this.clients.get(id);
+    if (!c || c.room === "") return;
+    const room = this.rooms.get(c.room);
+    if (!room || room.host !== id || room.started) return;
+    room.mode = cleanMode(mode);
+    this._saveRoom(c.room);
+    this._broadcastRoom(c.room);
     this._broadcastRooms();
   }
 

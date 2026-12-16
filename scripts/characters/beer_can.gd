@@ -42,7 +42,7 @@ func _physics_process(delta: float) -> void:
 	_time_left -= delta
 	global_position += _velocity * delta
 	rotate_object_local(Vector3.RIGHT, tumble_speed * delta)
-	WorldDamage.hit(self, global_position, _hit_radius, damage)
+	WorldDamage.hit(self, global_position, _hit_radius, damage, "yoga_beer")
 	var dir := _velocity.normalized()
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body is Node3D and body.has_method("kick"):

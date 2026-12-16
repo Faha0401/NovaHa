@@ -533,6 +533,19 @@ func avatar_count() -> int:
 	return _avatars.size()
 
 
+## PvP: authoritative position of a peer (host: last accepted report; client:
+## remote avatar position) for hit/zone tests. Null when unknown.
+func pvp_peer_position(pid: int) -> Variant:
+	if _host and _auth.has(pid):
+		var a: Variant = _auth[pid]
+		if a is Dictionary:
+			return (a as Dictionary).get("p", null)
+	var av: Variant = _avatars.get(pid)
+	if av != null and is_instance_valid(av) and av is Node3D:
+		return (av as Node3D).global_position
+	return null
+
+
 func is_running() -> bool:
 	return _running
 

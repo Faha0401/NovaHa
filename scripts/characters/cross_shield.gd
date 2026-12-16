@@ -22,6 +22,14 @@ const FADE_TIME := 0.3
 
 var _time: float = 0.0
 var _crosses: Array[Node3D] = []
+## PvP: every blocked attack consumes one cross (spec answer 3). Consumed
+## crosses are hidden from the end of the ring.
+var _consumed: int = 0
+
+
+## Called by GameMode when this shield blocks an incoming attack.
+func consume_one() -> void:
+	_consumed = mini(_consumed + 1, _crosses.size())
 
 
 func _ready() -> void:
@@ -45,10 +53,14 @@ func _physics_process(delta: float) -> void:
 	var grow: float = clampf(_time / GROW_TIME, 0.0, 1.0)
 	var fade: float = clampf((duration - _time) / FADE_TIME, 0.0, 1.0)
 	var size_factor: float = 0.55 + 0.45 * minf(grow, fade)
+	var alive_crosses := _crosses.size() - _consumed
 	for i in _crosses.size():
-		var ang: float = yaw0 + TAU * float(i) / float(cross_count)
-		var pos := base + Vector3(cos(ang) * radius, 0.95 + 0.10 * sin(_time * 2.6 + float(i)), sin(ang) * radius)
 		var c: Node3D = _crosses[i]
+		if i >= alive_crosses:
+			c.visible = false
+			continue
+		var ang: float = yaw0 + TAU * float(i) / float(maxi(1, alive_crosses))
+		var pos := base + Vector3(cos(ang) * radius, 0.95 + 0.10 * sin(_time * 2.6 + float(i)), sin(ang) * radius)
 		c.global_position = pos
 		c.rotation = Vector3(0.22 * sin(_time * 1.8 + float(i)), ang + PI * 0.5, 0.0)
 		c.scale = Vector3.ONE * size_factor
@@ -58,7 +70,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _cut(pos: Vector3) -> void:
-	WorldDamage.hit(self, pos, hit_radius, damage)
+	WorldDamage.hit(self, pos, hit_radius, damage, "john_shield")
 	var dir := Vector3(pos.x - global_position.x, 0.0, pos.z - global_position.z)
 	if dir.length() < 0.01:
 		dir = Vector3.FORWARD

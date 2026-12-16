@@ -67,6 +67,10 @@ var _apply_char_pending: bool = false
 var _overlay: Control = null
 var _overlay_hooked: bool = false
 var _last_list_ms: int = 0
+## PvP mode selection: the host picks "br" (Battle Royale) or "brawl"
+## (deathmatch) in the lobby; it travels with `create`/`mode` and comes back
+## in the room wire as `room.mode`.
+var selected_mode: String = "br"
 
 
 func _ready() -> void:
@@ -103,7 +107,26 @@ func create_room(player_name: String, char_id: String) -> void:
 	_local_name = _clean_name(player_name)
 	_local_char = _clean_char(char_id)
 	var url := default_server_url()
-	_send_when_connected(url, {"t": "create", "name": _local_name, "char": _local_char})
+	_send_when_connected(url, {"t": "create", "name": _local_name, "char": _local_char, "mode": selected_mode})
+
+
+## Host only: choose the room's PvP mode (before START). Ignored by the server
+## for clients or after the room started.
+func set_mode(mode: String) -> void:
+	selected_mode = "brawl" if mode == "brawl" else "br"
+	if is_in_room() and is_host() and not bool(_room.get("started", false)):
+		_send({"t": "mode", "mode": selected_mode})
+
+
+## Current room's mode ("br" | "brawl"); falls back to the local selection if
+## the server is an older build that does not echo `mode` yet.
+func room_mode() -> String:
+	var m := str(_room.get("mode", ""))
+	if m == "brawl":
+		return "brawl"
+	if m == "br":
+		return "br"
+	return selected_mode
 
 
 func join_room(target: String, player_name: String, char_id: String) -> void:

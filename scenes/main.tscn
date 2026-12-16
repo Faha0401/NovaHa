@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="3_pause"]
 [ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
 [ext_resource type="Script" path="res://scripts/net/net_game.gd" id="5_netgame"]
+[ext_resource type="Script" path="res://scripts/net/game_mode.gd" id="6_gamemode"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -61,3 +62,6 @@ far = 180.0
 
 [node name="NetGame" type="Node" parent="."]
 script = ExtResource("5_netgame")
+
+[node name="GameMode" type="Node" parent="."]
+script = ExtResource("6_gamemode")

@@ -11,7 +11,8 @@ extends Node
 ## (see docs/multiplayer-plan.md). JSON messages, one object per WebSocket text.
 ##
 ## Client -> server
-##   {t:"create", name, char}          -> creates a room (code returned in "room")
+##   {t:"create", name, char, mode}    -> creates a room (code returned in "room")
+##   {t:"mode",   mode}                -> host only, before start: "br" | "brawl"
 ##   {t:"join",   code, name, char}    -> join by code; empty code = the only open room
 ##   {t:"leave"}                       -> leave current room (stay connected)
 ##   {t:"ready",  ready}               -> set ready flag
@@ -179,7 +180,7 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 			c.name = _clean_name(str(msg.get("name", "Player")))
 			c.char = _clean_char(str(msg.get("char", "cyt")))
 			c.ready = true
-			_create_room(id)
+			_create_room(id, _clean_mode(str(msg.get("mode", "br"))))
 		"join":
 			if str(c.room) != "":
 				_send_error(id, "Already in a room")
@@ -204,6 +205,8 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 				_broadcast_room(str(c.room))
 		"start":
 			_start_room(id)
+		"mode":
+			_set_room_mode(id, _clean_mode(str(msg.get("mode", "br"))))
 		"game":
 			_relay_game(id, msg)
 		"rtc":
@@ -224,12 +227,30 @@ func _new_code() -> String:
 	return "ROOM%02d" % (Time.get_ticks_msec() % 100)
 
 
-func _create_room(host_id: int) -> void:
+func _clean_mode(raw: String) -> String:
+	return "brawl" if raw == "brawl" else "br"
+
+
+func _set_room_mode(id: int, mode: String) -> void:
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if int(room.host) != id or bool(room.started):
+		return
+	room["mode"] = mode
+	_broadcast_room(code)
+	_broadcast_rooms()
+
+
+func _create_room(host_id: int, mode: String = "br") -> void:
 	var code := _new_code()
 	_rooms[code] = {
 		"code": code,
 		"host": host_id,
 		"started": false,
+		"mode": _clean_mode(mode),
 		"players": [host_id],
 	}
 	_clients[host_id].room = code
@@ -372,6 +393,7 @@ func _room_wire(code: String) -> Dictionary:
 		"code": code,
 		"host": int(room.host),
 		"started": bool(room.started),
+		"mode": str(room.get("mode", "br")),
 		"max": MAX_PLAYERS,
 		"players": players,
 	}

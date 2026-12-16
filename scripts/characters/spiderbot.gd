@@ -149,7 +149,7 @@ func _physics_dash(delta: float) -> void:
 		_model.position.y = absf(sin(_hop_clock)) * hop_height
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
 	if controller != null and controller.has_method("_damage_and_kick"):
-		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir)
+		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir, "kaho_robot_dash")
 	else:
 		WorldDamage.hit(self, center, dash_hit_radius, dash_damage)
 	if _dash_left <= 0.0 or _dash_travel >= dash_range:
@@ -163,7 +163,7 @@ func _explode() -> void:
 	dashing = false
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
 	if controller != null and controller.has_method("_damage_and_kick"):
-		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir)
+		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir, "kaho_robot_boom")
 	else:
 		WorldDamage.hit(self, center, explode_radius, explode_damage)
 	if controller != null and controller.has_method("kaho_boom"):

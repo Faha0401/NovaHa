@@ -93,7 +93,7 @@ func _physics_process(delta: float) -> void:
 	# The beam extends from `global_position` forward along `_dir`; test the
 	# middle of its length.
 	var center: Vector3 = global_position + _dir * (beam_length * 0.5)
-	WorldDamage.hit(self, center, hit_radius, damage)
+	WorldDamage.hit(self, center, hit_radius, damage, "kaho_laser")
 	for body in get_tree().get_nodes_in_group("kickable"):
 		var body3d: Node3D = body as Node3D
 		if body3d != null and body3d.has_method("kick"):

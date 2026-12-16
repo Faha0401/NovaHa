@@ -13,16 +13,21 @@ extends RefCounted
 
 ## Applies an area hit: routed through the host when a networked room is
 ## running, otherwise applied locally right away.
-static func hit(source: Node, center: Vector3, radius: float, damage: float) -> void:
+## `weapon` (optional) names the PvP attack; when a GameMode match is running
+## the same call also submits the player-damage request (host validated).
+static func hit(source: Node, center: Vector3, radius: float, damage: float, weapon: String = "") -> void:
 	if source == null or not source.is_inside_tree():
 		return
 	var tree := source.get_tree()
 	if tree == null:
 		return
 	var net_game := tree.get_first_node_in_group("net_game")
-	if net_game != null and bool(net_game.call("submit_world_damage", center, radius, damage)):
-		return
-	apply(tree, center, radius, damage)
+	if net_game == null or not bool(net_game.call("submit_world_damage", center, radius, damage)):
+		apply(tree, center, radius, damage)
+	if weapon != "":
+		var game_mode := tree.get_first_node_in_group("game_mode")
+		if game_mode != null and game_mode.has_method("local_attack_hit"):
+			game_mode.call("local_attack_hit", center, radius, damage, weapon)
 
 
 ## Local-only apply (no network routing): used in single-player and by the

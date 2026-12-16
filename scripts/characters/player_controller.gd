@@ -26,9 +26,9 @@ extends CharacterBody3D
 
 @export_group("Movement")
 ## Walking / jogging speed, metres per second.
-@export var walk_speed: float = 3.5
+@export var walk_speed: float = 3.2
 ## Speed while Shift is held.
-@export var sprint_speed: float = 6.5
+@export var sprint_speed: float = 6.0
 ## How hard the body accelerates toward the wish direction on the ground.
 @export var ground_acceleration: float = 40.0
 ## How hard it slows down when there is no input (higher = less slide).
@@ -146,7 +146,7 @@ extends CharacterBody3D
 ## throw-up attack), stun seconds, destructible damage and the minimum time
 ## between two throw-up attacks while the ultimate is active.
 @export var yoga_vomit_radius: float = 2.4
-@export var yoga_vomit_stun: float = 5.0
+@export var yoga_vomit_stun: float = 3.0
 @export var yoga_vomit_damage: float = 200.0
 @export var yoga_vomit_attack_cooldown: float = 0.4
 
@@ -226,6 +226,12 @@ var _drunk_angle: float = 0.0
 var _yoga_ult_left: float = 0.0
 var _yoga_vomit_cd: float = 0.0
 var _stun_left: float = 0.0
+# PvP match state (driven by scripts/net/game_mode.gd).
+var _pvp_locked: bool = false
+var _pvp_dead: bool = false
+var _pvp_follow: bool = false
+var _pvp_follow_eye: Vector3 = Vector3.ZERO
+var _pvp_follow_target: Vector3 = Vector3.ZERO
 var _hud: CanvasLayer = null
 var _skill_hud: CanvasLayer = null
 var _skill_cd: Dictionary = {}
@@ -290,6 +296,11 @@ func _ensure_descend_action() -> void:
 
 func _process(delta: float) -> void:
 	_update_camera_shake(delta)
+	if _pvp_follow:
+		var dir: Vector3 = _pvp_follow_target - _pvp_follow_eye
+		if dir.length() < 0.05:
+			dir = Vector3(0.0, -0.05, 0.0)
+		_camera.look_at_from_position(_pvp_follow_eye, _pvp_follow_eye + dir, Vector3.UP)
 
 
 ## Camera shake requested by world events (e.g. Fulk's ground slam). Every
@@ -692,20 +703,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			limits.y,
 		)
 		_apply_camera_rotation()
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode < KEY_1 + CHARACTER_ORDER.size():
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode < KEY_1 + CHARACTER_ORDER.size() and not _pvp_lock_switching():
 		select_character(CHARACTER_ORDER[event.physical_keycode - KEY_1])
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
 		set_first_person(not _first_person)
 	elif event is InputEventKey and event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed("attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if _stun_left <= 0.0:
+		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 			play_attack()
 	elif event.is_action_pressed("special"):
-		if _stun_left <= 0.0:
+		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 			play_special()
 	elif event.is_action_pressed("ultimate"):
-		if _stun_left <= 0.0:
+		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 			play_ult()
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -745,7 +756,7 @@ func _physics_process(delta: float) -> void:
 	# A gesture roots the character: no input, no jump, and the deceleration
 	# below brings him to a stop within ~0.1 s. Action clips started with
 	# root=false keep playing while the body stays free to move.
-	var rooted := _acting and _action_rooted
+	var rooted := (_acting and _action_rooted) or _pvp_locked or _pvp_dead
 	if Input.is_action_just_pressed("jump") and is_on_floor() and not rooted and not flying and _stun_left <= 0.0:
 		var jump_v: float = jump_velocity
 		if _fulk != null and bool(_fulk.in_ult):
@@ -768,6 +779,9 @@ func _physics_process(delta: float) -> void:
 		input_dir = Vector2.ZERO
 	var wish := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, _yaw)
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	# Fulk moves faster while Hulk mode is on (PvP spec: x1.25).
+	if _char_id == "fulk" and _fulk != null and bool(_fulk.in_ult):
+		speed *= 1.25
 	var has_input := wish.length_squared() > 0.01
 	# Yoga's special leaves him drunk for a while: when he walks, the direction
 	# wanders inside a 90-degree cone in front of where he is facing.
@@ -837,13 +851,13 @@ func _physics_paksum_dash(delta: float) -> void:
 		velocity = Vector3(strafe_vel.x, 0.0, strafe_vel.z) + Vector3(0.0, vy, 0.0)
 		_paksum.face_dir(strafe_vel)
 		move_and_slide()
-		_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), paksum_ult_hit_radius, paksum_ult_damage, strafe_vel)
+		_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), paksum_ult_hit_radius, paksum_ult_damage, strafe_vel, "paksum_strafe")
 		_drive_animation(paksum_ult_speed)
 		return
 	velocity = Vector3(_dash_dir.x, 0.0, _dash_dir.z) * paksum_dash_speed + Vector3(0.0, vy, 0.0)
 	_visual.rotation.y = atan2(-_dash_dir.x, -_dash_dir.z)
 	move_and_slide()
-	_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), 1.0, 80.0, _dash_dir)
+	_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), 1.0, 80.0, _dash_dir, "paksum_dash")
 	_drive_animation(paksum_dash_speed)
 
 
@@ -890,8 +904,8 @@ func _physics_fulk_dash(delta: float) -> void:
 	_drive_animation(fulk_dash_speed)
 
 
-func _damage_and_kick(center: Vector3, radius: float, damage: float, dir: Vector3) -> void:
-	WorldDamage.hit(self, center, radius, damage)
+func _damage_and_kick(center: Vector3, radius: float, damage: float, dir: Vector3, weapon: String = "") -> void:
+	WorldDamage.hit(self, center, radius, damage, weapon)
 	var flat := Vector3(dir.x, 0.0, dir.z)
 	if flat.length() < 0.01:
 		flat = _facing()
@@ -1006,6 +1020,8 @@ func _play_clip(clip: String) -> void:
 ## Plays the hand-authored wheel slam. Public so a test driver can trigger it
 ## without faking input. See scripts/characters/attack_wheel.gd.
 func play_attack() -> void:
+	if _pvp_locked or _pvp_dead:
+		return
 	if _char_id == "john":
 		if _john == null:
 			return
@@ -1066,7 +1082,7 @@ func _land_slam() -> void:
 	if not is_inside_tree():
 		return
 	var slam_center: Vector3 = global_position + _facing()
-	WorldDamage.hit(self, slam_center, slam_radius, slam_damage)
+	WorldDamage.hit(self, slam_center, slam_radius, slam_damage, "cyt_slam")
 	# The wheel slam also punts any kickable (basketball) in reach.
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body.has_method("kick") and body is Node3D:
@@ -1078,6 +1094,8 @@ func _land_slam() -> void:
 ## Call the police: the gesture first, then the car drives in from behind Cyt
 ## along the direction Cyt is facing. See scripts/vehicles/police_car.gd.
 func play_special() -> void:
+	if _pvp_locked or _pvp_dead:
+		return
 	if not _skill_ready("q"):
 		return
 	if _char_id == "john":
@@ -1123,6 +1141,8 @@ func play_special() -> void:
 ## Cyt: right hand raised in front of the face, then an 8 s domain expansion.
 ## John: 10 s static ultimate (book, cross, halo) with flight and free throws.
 func play_ult() -> void:
+	if _pvp_locked or _pvp_dead:
+		return
 	if not _skill_ready("r"):
 		return
 	if _char_id == "john":
@@ -1187,6 +1207,9 @@ func _start_cross_shield() -> bool:
 	get_parent().add_child(shield)
 	shield.global_position = global_position
 	_shield = shield
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_shield_started"):
+		gm.call("local_shield_started", john_shield_duration, int(shield.cross_count))
 	return true
 
 
@@ -1651,3 +1674,61 @@ func kaho_boom(center: Vector3, radius: float) -> void:
 	tw.tween_property(mi, "scale", Vector3(s, s, s), 0.22).from(Vector3(0.2, 0.2, 0.2)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.28).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
+
+
+# --- PvP hooks (called by scripts/net/game_mode.gd) -------------------------
+
+## Locks movement and abilities (countdown / dead / match end) while still
+## allowing mouse-look.
+func pvp_set_controls_locked(locked: bool) -> void:
+	_pvp_locked = locked
+
+
+## Dead state: hide the model; input is blocked while dead.
+func pvp_set_dead(dead: bool) -> void:
+	_pvp_dead = dead
+	if _visual != null:
+		_visual.visible = not dead
+	if dead:
+		velocity = Vector3.ZERO
+		_pvp_follow = false
+
+
+## Respawn at `pos` with a clean state.
+func pvp_respawn(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_pvp_dead = false
+	_pvp_locked = false
+	_pvp_follow = false
+	_stun_left = 0.0
+	if _visual != null:
+		_visual.visible = true
+	_apply_camera_rotation()
+
+
+## Spectate camera: point the player's camera at `target` from `eye` (used while
+## dead or after the match ended). Pass the player position as `eye`? no:
+## GameMode calls this every frame with world positions.
+func pvp_camera_follow(eye: Vector3, target: Vector3) -> void:
+	_pvp_follow = true
+	_pvp_follow_eye = eye
+	_pvp_follow_target = target
+
+
+## Kaho starts every PvP match with one robot.
+func pvp_grant_kaho_robot() -> void:
+	if _char_id == "kaho" and _kaho_robots.is_empty():
+		_spawn_kaho_robot()
+		_reindex_kaho_robots()
+		_update_skill_hud()
+
+
+## True while a PvP match is running: character switching is disabled.
+func _pvp_lock_switching() -> bool:
+	if not is_inside_tree():
+		return false
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm == null:
+		return false
+	return bool(gm.call("is_active"))

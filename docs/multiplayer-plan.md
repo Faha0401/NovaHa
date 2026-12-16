@@ -330,3 +330,41 @@ Fix:
 - Probes: `tools/_planA_probe.gd` (routing + interpolation unit checks, ALL
   PASS) and the two-process probe above (storm dreq 20 for 36 hits).
 
+---
+
+## 10. PvP match layer (Phase 2, 2026-12-16)
+
+`scripts/net/game_mode.gd` (node `GameMode` in `main.tscn`, group `game_mode`)
+runs host-authoritatively over the existing room relay (`send_game`). Protocol
+(`k` field of the game message):
+
+- host → all `gm`: periodic (10 Hz) state `{k:"gm", st, l, md, t, z:[cx,cy,cz,r,shrink_left], p:[[id,hp,alive,kills,deaths,stun_left,prot_left,respawn_left]...], pk:[0/1...]}` (`l` = local sender id, `md` = mode, `t` = match time).
+- client → host `hreq` (hit request: center, radius, damage, weapon), `lreq` (laser), `sreq` (stun puddle), `shreq` (shield block report).
+- host → all: `kf` (kill feed), `sp` (respawn `{id,pos,prot}`), `sh` (`{id,n}` crosses left), `pk` (pickup taken `{i,by}`), `end` (result).
+
+Modes: `br` (15 s grace, shrink schedule in `ZONE_STEPS`, 10 HP/s outside, one
+life, last alive wins) and `brawl` (15 kills or 300 s, 3 s respawn + 2 s
+protection; tie-break kills desc, deaths asc). All players start at 100 HP; 6
+health packs (+30, 20 s respawn); normal attacks deal 5 PvP damage, specials and
+ults use `PVP_DAMAGE` (see `docs/pvp-spec.md`). John shield blocks player hits
+and loses one cross (`cross_shield.consume_one`); Fulk slams shake every
+player's camera via `add_camera_shake` group call; Paksum ZONE strafe does not
+hit players. Countdown locks controls and abilities (not look). Dead local
+player hides + spectates the first alive peer via `pvp_camera_follow`; in brawl
+the "sp" message respawns at a random safe spawn point.
+
+Room mode: `NetSession.set_mode("br"|"brawl")` (host, before START) sends
+`{t:"mode"}`; the room wire carries `mode` (room_server + Worker, both updated
+and the Worker redeployed 2026-12-16). `room_mode()` falls back to
+`selected_mode` with older relays.
+
+Tests: `tools/pvp_probe.gd` (run two copies with `--role=host|client
+--mode=br|brawl|brzone --code=<file> --out=<json>`; start a local room server
+`godot --headless --path . res://scenes/net/room_server.tscn -- --port=17777`
+and set `NOVAHA_SERVER=ws://127.0.0.1:17777`). All checks pass locally and for
+brawl through `wss://novaha-room-server.novaha.workers.dev`.
+
+Known gaps: UI (HP bar, kill feed, timer, zone indicator, death overlay,
+scoreboard, match-end screen, lobby mode picker) is Antigravity's to wire from
+the GameMode signals; rematch flow not built yet; a disconnected/dead peer is
+left dead in BR (no artificial kill credit).

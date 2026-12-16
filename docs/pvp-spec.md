@@ -186,14 +186,32 @@ New for Phase 2:
 ## 8. Audio / polish
 - Implement later (Phase 5). Nothing in v1.
 
-## 9. Open confirmations (tell me yes/no)
-1. Brawl limits: **15 kills / 5:00** OK? (or another number)
-2. Brawl respawn protection **2 s** OK?
-3. John shield "blocks attack": block enemy **projectiles and bodies**? Or
-   only no damage, no blocking?
-4. Paksum ult snake strafe: **yes damages** players? (only dash was said no)
-5. Pickups: +30 HP, 6 on map, respawn 20 s OK?
-6. Move speed: lower global walk/sprint slightly (3.2 / 6.0) and Fulk ×1.25 in
-   ult OK?
-7. Mode picked by host in lobby, auto-start when all READY (≥2) — OK?
-8. BR zone schedule (15 s grace, then 30/25/20/15 s shrinks) OK?
+## 9. Answers from the form (2026-12-16) — resolved
+
+User answers (m13636): 1 OK, 2 OK, 3 block attacks — each blocked attack takes
+out 1 cross, 4 no (Paksum ult snake strafe does NOT damage players); normal
+attacks do 5 damage, 6 yes (3.2 / 6.0 speeds + Fulk ×1.25), 7 all players
+READY + host presses START, 8 OK. (5 pickups was left blank — defaults kept:
++30 HP, 6 on map, 20 s respawn.)
+
+## 10. Implementation status (2026-12-16) — Phase 2 done
+
+Implemented in `scripts/net/game_mode.gd` (node `GameMode` under `scenes/main.tscn`),
+`autoload/NetSession.gd` (`selected_mode`, `set_mode()`, `room_mode()`),
+`scripts/net/room_server.gd` + `server/worker/src/index.js` (`mode` on create /
+`mode` change by host before start / in the room wire), and PvP hooks in
+`scripts/characters/player_controller.gd` + every attack script via
+`scripts/world/world_damage.gd` (`weapon` label). PvP damage table is
+`GameMode.PVP_DAMAGE` (normal attacks 5; john_cross 60, yoga_beer 60,
+fulk_punch 110, fulk_slam 140, fulk_ult_slam 230, kaho_laser 45,
+kaho_robot_dash 80, kaho_robot_boom 150, paksum_envelope 90, cyt_slam 60,
+police_car 150). Damage while stunned still applies; respawn protection blocks
+it. Spectating: camera follows the first alive other player. HUD signals are
+listed in README “PvP match layer” / §7.
+
+Verified with the two-process probe `tools/pvp_probe.gd` (modes br / brawl /
+brzone): countdown lock + unlock, normal 5 dmg, special kill, BR end + winner,
+brawl respawn (3 s, 100 HP, 2 s protection), shield block + one cross consumed
+(both peers see 4), zone damage (100 → 80 HP, ring radius shrinks). Brawl run
+also passed through the live Cloudflare Worker. Live Worker redeployed with
+`mode` support (Version 64057a5e).

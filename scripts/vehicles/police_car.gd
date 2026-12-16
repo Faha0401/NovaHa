@@ -64,7 +64,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _damage_along_path() -> void:
-	WorldDamage.hit(self, global_position + Vector3(0.0, 1.0, 0.0), hit_radius, hit_damage)
+	WorldDamage.hit(self, global_position + Vector3(0.0, 1.0, 0.0), hit_radius, hit_damage, "police_car")
 
 
 ## Scales the model so it is `target_length` long and sits on the ground.
