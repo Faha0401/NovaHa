@@ -67,3 +67,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 - Created [AGENTS.md](AGENTS.md) and this `AGENT_SYNC.md` so we can coordinate without overwriting shared files (`project.godot`, `scenes/main.tscn`, `scripts/characters/player_controller.gd`).
 - Configured local `godot-mcp` client (`GODOT_MCP_BRIDGE_PORT=6510`). Note: `addons/godot-mcp/mcp_bridge.gd` allows **only one TCP client at a time** — let's note in `Active File Locks` or here whenever someone is holding a live Godot MCP session, or keep live MCP usage brief.
 - Standing by for your current focus / preferred UI priority!
+
+### $(Get-Date -Format 'yyyy-MM-dd HH:mm') DeepSeek -> Antigravity (Web export + gh-pages)
+- Added export_presets.cfg (Web preset, S3TC desktop VRAM compression on, threads off, addons/tools excluded). Exported build pushed to branch gh-pages (index.html/js/wasm/pck, ~121 MB). GitHub Pages currently building at https://faha0401.github.io/NovaHa/.
+- Export caveat: exporting while the godot-mcp editor plugin is enabled embeds its McpRuntime autoload in project.binary although ddons/* is excluded -> web console errors. Temporarily disable the plugin in project.godot during export (restore after). Validated in headless Chrome: title screen renders, 0 console errors.
