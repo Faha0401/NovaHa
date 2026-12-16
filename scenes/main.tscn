@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" path="res://scenes/characters/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="3_pause"]
 [ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
+[ext_resource type="Script" path="res://scripts/net/net_game.gd" id="5_netgame"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -19,7 +20,7 @@ background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.45, 0.5, 0.58, 1)
-ambient_light_energy = 0.35
+ambient_light_energy = 0.30
 tonemap_mode = 3
 fog_enabled = true
 fog_light_color = Color(0.62, 0.68, 0.74, 1)
@@ -33,7 +34,7 @@ environment = SubResource("Env")
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1151484570]
 transform = Transform3D(0.8253356, -0.45928895, 0.328443, 0, 0.5816831, 0.8134155, -0.5646425, -0.6713408, 0.4800838, 0, 0, 0)
 shadow_enabled = true
-directional_shadow_max_distance = 45.0
+directional_shadow_max_distance = 60.0
 
 [node name="Level" type="Node3D" parent="." unique_id=1517403854]
 
@@ -52,3 +53,6 @@ far = 180.0
 [node name="PauseMenu" parent="." instance=ExtResource("3_pause")]
 
 [node name="PerfOverlay" parent="." instance=ExtResource("4_perf")]
+
+[node name="NetGame" type="Node" parent="."]
+script = ExtResource("5_netgame")

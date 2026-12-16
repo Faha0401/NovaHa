@@ -33,7 +33,9 @@ static func apply_saved_graphics(tree: SceneTree) -> void:
 	var scene := tree.current_scene
 	if scene != null:
 		for light in scene.find_children("*", "DirectionalLight3D", true, false):
-			(light as DirectionalLight3D).shadow_enabled = not low
+			# Low quality (the Web default) keeps the sun shadow on: turning it
+			# off made the whole world look flat and pale.
+			(light as DirectionalLight3D).shadow_enabled = true
 
 
 func _ready() -> void:

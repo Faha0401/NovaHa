@@ -184,3 +184,37 @@ Firewall may need to allow Godot and Python (private network) on first run; the
 page must be loaded over `http://` for LAN `ws://` (an https page blocks plain
 `ws://` — use a `wss://` tunnel there). The served page picks the server from
 `?server=` (`WebSocket` in the browser), so no rebuild is needed to switch hosts.
+
+## 8. In-game avatar sync (v1 — landed 2026-12-16)
+
+Scope: when a room starts (`NetSession.game_started`), every client shows the *other*
+players as moving, character-swapping avatars. Single-player play is unchanged
+(`NetGame` stays idle outside a started room).
+
+- **`scripts/net/net_game.gd`** (node `NetGame` under the `Main` root of
+  `scenes/main.tscn`): binds to the `NetSession` autoload.
+  - Sends at 15 Hz: `send_game({"k": "p", "p": [x, y, z], "y": yaw, "s": horizontal speed, "c": character_id})`
+    from the local `Player` (`_char_id`, `Visual.rotation.y`).
+  - Reads incoming `game_message(from_id, data)`: creates the avatar on first packet
+    (or from the room roster when `room_updated` arrives) and feeds `apply_state`.
+  - Roster sync: avatars spawn at `SPAWN_ORIGIN + ±SPAWN_OFFSET_X * slot` (same
+    layout as `NetSession`'s local spawn offsets), are named after the roster,
+    are rebuilt when a player switches character, and are removed when a player
+    leaves the room or the local client leaves.
+  - Signals/getters for UI: `remote_avatar_spawned(peer_id, node)`,
+    `remote_avatar_removed(peer_id)`, `get_avatar(peer_id)`, `avatar_count()`,
+    `is_running()`.
+- **`scripts/characters/remote_player.gd`**: non-playable avatar node. Builds the same
+  model pipeline as the local player (glb under `Visual/Model`, scale 1.75, yaw π,
+  character rigs `JohnRig/PaksumRig/FulkRig/KahoRig/YogaRig`, or Cyt's
+  `AnimationPlayer` with the run clip + generated idle). Position/yaw are smoothed
+  with an exponential lerp (`1 - exp(-14*dt)` / `1 - exp(-16*dt)`); rigs get the
+  remote speed through `set_speed` when they support it (Cyt animation speed_scale).
+- **Not yet in v1**: combat/health/score sync, projectile relay, server-side
+  authority/validation (server still purely relays), interpolation buffer /
+  tick clock, animation playback of remote attacks/ults, name tags. Those are the
+  next steps from §4–§6.
+- **Verification**: headless probe with a local `room_server` + two `NetSession`
+  instances and two fake `Main` root scenes — checked room start gating, spawn
+  offsets, 15 Hz position/yaw/speed following (0.00 error after settle), mid-game
+  character switch, and leave cleanup. Re-run when the protocol changes.
