@@ -212,6 +212,7 @@ const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
 const SkillHudScript := preload("res://scripts/ui/skill_hud.gd")
+const PvpHudScript := preload("res://scripts/ui/pvp_hud.gd")
 
 var _char_id: String = "cyt"
 var _john: Node3D = null
@@ -234,6 +235,7 @@ var _pvp_follow_eye: Vector3 = Vector3.ZERO
 var _pvp_follow_target: Vector3 = Vector3.ZERO
 var _hud: CanvasLayer = null
 var _skill_hud: CanvasLayer = null
+var _pvp_hud: CanvasLayer = null
 var _skill_cd: Dictionary = {}
 var _skill_total: Dictionary = {}
 var _skill_dur: Dictionary = {}
@@ -271,6 +273,8 @@ func _ready() -> void:
 	add_child(_hud)
 	_skill_hud = SkillHudScript.new()
 	add_child(_skill_hud)
+	_pvp_hud = PvpHudScript.new()
+	add_child(_pvp_hud)
 	_drunk_overlay = DrunkOverlayScript.new()
 	add_child(_drunk_overlay)
 	_build_crosshair()

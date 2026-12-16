@@ -25,6 +25,7 @@ signal leave_room_requested()
 signal ready_toggled(is_ready: bool)
 signal character_selected(char_id: String)
 signal start_match_requested()
+signal mode_selected(mode: String)
 signal closed()
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
@@ -78,6 +79,11 @@ var _players_box: VBoxContainer
 var _char_buttons: Dictionary = {}
 var _ready_btn: Button
 var _start_btn: Button
+var _mode_row: HBoxContainer
+var _mode_br_btn: Button
+var _mode_brawl_btn: Button
+var _mode_note: Label
+var _mode: String = "br"
 
 # Local / preview state (overridden when NetSession calls set_room_state)
 var _player_name: String = "Player"
@@ -123,15 +129,24 @@ func close_overlay() -> void:
 ## Called by NetSession / GameMode to drive the waiting list with live peers.
 ## Each entry in `players` is a Dictionary:
 ##   { "name": String, "char_id": String, "is_host": bool, "ready": bool }
-func set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "") -> void:
+func set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "", mode: String = "") -> void:
 	_external_net_handled = true
 	_room_code = room_code
 	_is_host = is_host
+	if mode != "":
+		_mode = "brawl" if mode == "brawl" else "br"
 	_show_waiting_room()
 	_room_code_lbl.text = "ROOM: %s" % room_code
 	_room_status_lbl.text = status_text if status_text != "" else ("HOSTING • %d/6 PLAYERS" % players.size())
 	_populate_player_slots(players)
 	_update_room_buttons()
+
+
+## Host picks the PvP mode in the waiting room (Battle Royale / Brawl).
+func set_room_mode(mode: String) -> void:
+	_mode = "brawl" if mode == "brawl" else "br"
+	if _mode_row != null:
+		_refresh_mode_buttons()
 
 
 ## Called by NetSession / discovery to show joinable rooms in the Join Room list.
@@ -313,6 +328,37 @@ func _build_room_panel() -> void:
 	_room_status_lbl.text = "HOSTING • 1/6 PLAYERS"
 	UiStyle.style_label(_room_status_lbl, 20, Color(1.0, 0.86, 0.38), 7)
 	root.add_child(_room_status_lbl)
+
+	# PvP mode picker (host only; clients just see which mode the host chose).
+	_mode_row = HBoxContainer.new()
+	_mode_row.add_theme_constant_override("separation", 10)
+	root.add_child(_mode_row)
+
+	var mode_hdr := Label.new()
+	mode_hdr.text = "MODE:"
+	UiStyle.style_label(mode_hdr, 20, Color(0.85, 0.90, 1.0), 6)
+	_mode_row.add_child(mode_hdr)
+
+	_mode_br_btn = Button.new()
+	_mode_br_btn.text = "BATTLE ROYALE"
+	_mode_br_btn.custom_minimum_size = Vector2(200, 46)
+	_mode_br_btn.add_theme_font_size_override("font_size", 20)
+	_mode_br_btn.pressed.connect(func() -> void: _on_pick_mode("br"))
+	_mode_row.add_child(_mode_br_btn)
+
+	_mode_brawl_btn = Button.new()
+	_mode_brawl_btn.text = "BRAWL"
+	_mode_brawl_btn.custom_minimum_size = Vector2(160, 46)
+	_mode_brawl_btn.add_theme_font_size_override("font_size", 20)
+	_mode_brawl_btn.pressed.connect(func() -> void: _on_pick_mode("brawl"))
+	_mode_row.add_child(_mode_brawl_btn)
+
+	_mode_note = Label.new()
+	_mode_note.text = ""
+	_mode_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiStyle.style_label(_mode_note, 16, Color(0.75, 0.82, 0.94), 5)
+	_mode_row.add_child(_mode_note)
+	_refresh_mode_buttons()
 
 	# Body: left waiting list + right character picker
 	var body := HBoxContainer.new()
@@ -530,6 +576,41 @@ func _update_room_buttons() -> void:
 	)
 	_start_btn.disabled = not _is_host
 	_start_btn.text = "START GAME" if _is_host else "WAIT HOST"
+	_refresh_mode_buttons()
+
+
+func _on_pick_mode(mode: String) -> void:
+	if not _is_host or _external_net_handled:
+		return
+	_mode = "brawl" if mode == "brawl" else "br"
+	_refresh_mode_buttons()
+	mode_selected.emit(_mode)
+
+
+func _refresh_mode_buttons() -> void:
+	if _mode_br_btn == null or _mode_brawl_btn == null:
+		return
+	UiStyle.style_button(
+		_mode_br_btn,
+		Color(0.95, 0.62, 0.14) if _mode == "br" else Color(0.20, 0.26, 0.38),
+		20,
+		7
+	)
+	UiStyle.style_button(
+		_mode_brawl_btn,
+		Color(0.95, 0.62, 0.14) if _mode == "brawl" else Color(0.20, 0.26, 0.38),
+		20,
+		7
+	)
+	var can_pick: bool = _is_host and not _external_net_handled
+	_mode_br_btn.disabled = not can_pick
+	_mode_brawl_btn.disabled = not can_pick
+	if _mode_note != null:
+		if can_pick:
+			_mode_note.text = "BATTLE ROYALE: last one standing, shrinking zone" if _mode == "br" else "BRAWL: deathmatch, first to 15 kills"
+		else:
+			_mode_note.text = "Host chooses the mode"
+		_mode_note.visible = true
 
 
 func _generate_room_code() -> String:

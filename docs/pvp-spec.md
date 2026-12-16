@@ -215,3 +215,30 @@ brawl respawn (3 s, 100 HP, 2 s protection), shield block + one cross consumed
 (both peers see 4), zone damage (100 → 80 HP, ring radius shrinks). Brawl run
 also passed through the live Cloudflare Worker. Live Worker redeployed with
 `mode` support (Version 64057a5e).
+
+### 10.1 Phase 2b — HUD, spawn spread, countdown, hit feedback (2026-12-16)
+
+- `scripts/ui/pvp_hud.gd` (CanvasLayer 11, created in `player_controller._ready`):
+  countdown `3-2-1-GO`, info line (`BATTLE ROYALE | ALIVE n/m | NEXT ZONE Xs` or
+  `BRAWL | m:ss | KILLS k | FIRST TO 15`), kill feed, HP bar + status line,
+  death/spectate overlay, Tab scoreboard, match-end `WINNER - name` panel, red
+  damage vignette (grows as HP drops, pulses below 30%, flashes on hits) and a
+  crosshair hit marker.
+- Spawns: `GameMode._assign_spawns()` shuffles the 7 road spawn points per match
+  (distinct per player) and sends them in the countdown state tick (`s`); clients
+  apply their own row and re-pin while the countdown runs (fixes the legacy
+  NetSession roster offset overwriting the spawn). No more everyone at the same
+  spot.
+- New signals: `local_hit_confirmed(victim_id, damage, weapon, killed)`
+  (attacker marker, host-local + relayed `hc` packet), `local_damaged(amount,
+  hp, max_hp)` (client HP drop), `shield_blocked()`.
+- End camera: `_update_spectate` runs for **all** players when `_state ==
+  "ended"`, including the local winner (orbit around the winner 5.5 m radius).
+- Lobby: `scripts/ui/lobby_overlay.gd` has a host-only `BATTLE ROYALE / BRAWL`
+  picker (signal `mode_selected`, `set_room_state(..., mode)`); `NetSession`
+  exposes `selected_mode`, `set_mode()`, `room_mode()`.
+- Verified: `tools/pvp2_probe.gd` two-process (all pass): countdown label + "3",
+  spawn distinct (7.0 m apart) and applied on host & client, hit confirm 5 dmg,
+  ended score panel, host winner camera moved 1.73 m, client spectate camera
+  moved 1.48 m, client end title `WINNER - Host`. `tools/pvp_probe.gd` br still
+  ALL PASS after the changes.

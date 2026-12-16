@@ -1,0 +1,546 @@
+extends CanvasLayer
+##
+## PvP match HUD (Battle Royale + Brawl).
+##
+## Polls the GameMode node every frame for state (countdown / HP / zone / kills
+## / deaths / respawn) and listens to its signals for one-shot feedback (kill
+## feed, hit marker, damage flash). Also draws the red damage vignette whose
+## base strength grows as the local player's health drops.
+##
+
+const UiStyle := preload("res://scripts/ui/ui_style.gd")
+
+const HP_BAR_W := 520.0
+const HP_BAR_H := 40.0
+const HP_PAD := 4.0
+const FEED_LIFE := 4.5
+
+const RED_SHADER := """
+shader_type canvas_item;
+uniform float vignette : hint_range(0.0, 1.0) = 0.0;
+uniform float flash : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+	vec2 uv = UV - vec2(0.5);
+	float r = length(uv * vec2(1.12, 1.32));
+	float v = smoothstep(0.26, 0.84, r);
+	float a = v * 0.86 * vignette + flash * (0.22 + 0.36 * v);
+	COLOR = vec4(0.78, 0.03, 0.03, clamp(a, 0.0, 0.95));
+}
+"""
+
+var _gm: Node = null
+var _gm_connected := false
+var _player: Node = null
+
+var _root: Control = null
+var _red_rect: ColorRect = null
+var _red_mat: ShaderMaterial = null
+
+var _top_box: VBoxContainer = null
+var _countdown_lbl: Label = null
+var _info_lbl: Label = null
+
+var _center_lbl: Label = null
+var _sub_lbl: Label = null
+
+var _status_lbl: Label = null
+var _hp_bar: Control = null
+var _hp_fill: ColorRect = null
+var _hp_lbl: Label = null
+
+var _feed: VBoxContainer = null
+var _feed_entries: Array = []          # [{label: Label, t: float}]
+
+var _hit_root: Control = null
+var _hit_lines: Array = []             # [ColorRect]
+
+var _score_panel: PanelContainer = null
+var _score_title: Label = null
+var _score_rows: Array = []            # [Label]
+var _score_cols: Label = null
+var _score_cols2: Label = null
+
+var _time := 0.0
+var _last_state := ""
+var _go_left := 0.0
+var _flash := 0.0
+var _hit_alpha := 0.0
+var _hit_kill := false
+
+
+func _ready() -> void:
+	layer = 11
+	_player = get_parent()
+	_build()
+
+
+# ------------------------------------------------------------------ layout
+
+func _full_rect(c: Control) -> void:
+	c.anchor_left = 0.0
+	c.anchor_top = 0.0
+	c.anchor_right = 1.0
+	c.anchor_bottom = 1.0
+	c.offset_left = 0.0
+	c.offset_top = 0.0
+	c.offset_right = 0.0
+	c.offset_bottom = 0.0
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _centered_label(font_size: int, color: Color = Color.WHITE, outline: int = 10) -> Label:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiStyle.style_label(l, font_size, color, outline)
+	return l
+
+
+func _build() -> void:
+	_root = Control.new()
+	_root.name = "PvpRoot"
+	_full_rect(_root)
+	_root.visible = false
+	add_child(_root)
+
+	# Red damage vignette (drawn behind all HUD text).
+	_red_rect = ColorRect.new()
+	_red_rect.name = "DamageVignette"
+	_full_rect(_red_rect)
+	_red_rect.color = Color.WHITE
+	_red_mat = ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = RED_SHADER
+	_red_mat.shader = sh
+	_red_rect.material = _red_mat
+	_root.add_child(_red_rect)
+
+	# Top center: giant countdown + mode/zone line.
+	_top_box = VBoxContainer.new()
+	_top_box.name = "TopBox"
+	_top_box.anchor_left = 0.5
+	_top_box.anchor_right = 0.5
+	_top_box.anchor_top = 0.0
+	_top_box.anchor_bottom = 0.0
+	_top_box.offset_left = -380.0
+	_top_box.offset_right = 380.0
+	_top_box.offset_top = 14.0
+	_top_box.offset_bottom = 14.0
+	_top_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_box.add_theme_constant_override("separation", 2)
+	_root.add_child(_top_box)
+
+	_countdown_lbl = _centered_label(110, Color(1.0, 0.86, 0.32), 18)
+	_countdown_lbl.text = "3"
+	_countdown_lbl.visible = false
+	_top_box.add_child(_countdown_lbl)
+
+	_info_lbl = _centered_label(20, Color(0.94, 0.96, 1.0), 7)
+	_info_lbl.text = ""
+	_top_box.add_child(_info_lbl)
+
+	# Kill feed (top-left).
+	_feed = VBoxContainer.new()
+	_feed.name = "KillFeed"
+	_feed.anchor_left = 0.0
+	_feed.anchor_right = 0.0
+	_feed.anchor_top = 0.0
+	_feed.anchor_bottom = 0.0
+	_feed.offset_left = 18.0
+	_feed.offset_top = 18.0
+	_feed.offset_right = 470.0
+	_feed.offset_bottom = 18.0
+	_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_feed.add_theme_constant_override("separation", 6)
+	_root.add_child(_feed)
+
+	# Big centre message (eliminated / respawn / spectate).
+	_center_lbl = _centered_label(58, Color(1.0, 0.42, 0.38), 14)
+	_center_lbl.anchor_left = 0.0
+	_center_lbl.anchor_right = 1.0
+	_center_lbl.anchor_top = 0.30
+	_center_lbl.anchor_bottom = 0.30
+	_center_lbl.offset_top = 0.0
+	_center_lbl.offset_bottom = 78.0
+	_center_lbl.text = ""
+	_root.add_child(_center_lbl)
+
+	_sub_lbl = _centered_label(26, Color(1.0, 0.94, 0.78), 9)
+	_sub_lbl.anchor_left = 0.0
+	_sub_lbl.anchor_right = 1.0
+	_sub_lbl.anchor_top = 0.30
+	_sub_lbl.anchor_bottom = 0.30
+	_sub_lbl.offset_top = 80.0
+	_sub_lbl.offset_bottom = 120.0
+	_sub_lbl.text = ""
+	_root.add_child(_sub_lbl)
+
+	# Bottom center: status line above the HP bar.
+	_status_lbl = _centered_label(22, Color(1.0, 0.86, 0.38), 8)
+	_status_lbl.anchor_left = 0.5
+	_status_lbl.anchor_right = 0.5
+	_status_lbl.anchor_top = 1.0
+	_status_lbl.anchor_bottom = 1.0
+	_status_lbl.offset_left = -300.0
+	_status_lbl.offset_right = 300.0
+	_status_lbl.offset_top = -146.0
+	_status_lbl.offset_bottom = -108.0
+	_status_lbl.text = ""
+	_root.add_child(_status_lbl)
+
+	_hp_bar = Control.new()
+	_hp_bar.name = "HpBar"
+	_hp_bar.anchor_left = 0.5
+	_hp_bar.anchor_right = 0.5
+	_hp_bar.anchor_top = 1.0
+	_hp_bar.anchor_bottom = 1.0
+	_hp_bar.offset_left = -HP_BAR_W * 0.5
+	_hp_bar.offset_right = HP_BAR_W * 0.5
+	_hp_bar.offset_top = -100.0
+	_hp_bar.offset_bottom = -100.0 + HP_BAR_H
+	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_hp_bar)
+
+	var bar_bg := Panel.new()
+	bar_bg.name = "Bg"
+	_full_rect(bar_bg)
+	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.06, 0.08, 0.12, 0.82)
+	bg_style.border_color = Color(0.05, 0.06, 0.09, 1.0)
+	bg_style.set_border_width_all(4)
+	bg_style.set_corner_radius_all(10)
+	bar_bg.add_theme_stylebox_override("panel", bg_style)
+	_hp_bar.add_child(bar_bg)
+
+	_hp_fill = ColorRect.new()
+	_hp_fill.name = "Fill"
+	_hp_fill.position = Vector2(HP_PAD, HP_PAD)
+	_hp_fill.size = Vector2(HP_BAR_W - HP_PAD * 2.0, HP_BAR_H - HP_PAD * 2.0)
+	_hp_fill.color = Color(0.28, 0.82, 0.36)
+	_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_bar.add_child(_hp_fill)
+
+	_hp_lbl = _centered_label(24, Color.WHITE, 9)
+	_hp_lbl.name = "HpText"
+	_full_rect(_hp_lbl)
+	_hp_lbl.text = "100 / 100"
+	_hp_bar.add_child(_hp_lbl)
+
+	# Hit marker (four little ticks around the crosshair).
+	_hit_root = Control.new()
+	_hit_root.name = "HitMarker"
+	_hit_root.anchor_left = 0.5
+	_hit_root.anchor_right = 0.5
+	_hit_root.anchor_top = 0.5
+	_hit_root.anchor_bottom = 0.5
+	_hit_root.offset_left = -30.0
+	_hit_root.offset_right = 30.0
+	_hit_root.offset_top = -30.0
+	_hit_root.offset_bottom = 30.0
+	_hit_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hit_root.modulate = Color(1, 1, 1, 0)
+	_root.add_child(_hit_root)
+	for sy in [-1.0, 1.0]:
+		for sx in [-1.0, 1.0]:
+			var tick := ColorRect.new()
+			tick.size = Vector2(14.0, 3.0)
+			tick.pivot_offset = Vector2(7.0, 1.5)
+			tick.position = Vector2(30.0 + float(sx) * 15.0 - 7.0, 30.0 + float(sy) * 15.0 - 1.5)
+			tick.rotation = PI * 0.25 if (sx == sy) else -PI * 0.25
+			tick.color = Color(1.0, 1.0, 1.0)
+			tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_hit_root.add_child(tick)
+			_hit_lines.append(tick)
+
+	# Scoreboard / result panel.
+	_score_panel = PanelContainer.new()
+	_score_panel.name = "ScorePanel"
+	_score_panel.anchor_left = 0.5
+	_score_panel.anchor_right = 0.5
+	_score_panel.anchor_top = 0.5
+	_score_panel.anchor_bottom = 0.5
+	_score_panel.offset_left = -380.0
+	_score_panel.offset_right = 380.0
+	_score_panel.offset_top = -210.0
+	_score_panel.offset_bottom = -210.0
+	_score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_score_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.08, 0.10, 0.16, 0.88), 18, 4, 6))
+	_score_panel.visible = false
+	_root.add_child(_score_panel)
+
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 6)
+	_score_panel.add_child(sv)
+
+	_score_title = _centered_label(32, Color(1.0, 0.88, 0.35), 10)
+	_score_title.text = "SCOREBOARD"
+	sv.add_child(_score_title)
+
+	_score_cols = Label.new()
+	_score_cols.text = "#   NAME            CHAR       K   D    HP     STATUS"
+	_score_cols.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UiStyle.style_label(_score_cols, 17, Color(0.66, 0.74, 0.86), 5)
+	sv.add_child(_score_cols)
+
+	for i in range(8):
+		var row := Label.new()
+		row.text = ""
+		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		UiStyle.style_label(row, 20, Color(0.94, 0.96, 1.0), 6)
+		row.visible = false
+		sv.add_child(row)
+		_score_rows.append(row)
+
+	_score_cols2 = Label.new()
+	_score_cols2.text = "TAB - SCOREBOARD     ESC - MENU"
+	_score_cols2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(_score_cols2, 16, Color(0.70, 0.77, 0.88), 5)
+	sv.add_child(_score_cols2)
+
+
+# ------------------------------------------------------------- signals
+
+func _ensure_gm() -> bool:
+	if _gm != null and is_instance_valid(_gm):
+		return true
+	_gm = get_tree().get_first_node_in_group("game_mode")
+	if _gm == null:
+		return false
+	if not _gm_connected:
+		_gm_connected = true
+		if _gm.has_signal("kill_feed_event"):
+			_gm.connect("kill_feed_event", Callable(self, "_on_kill_feed"))
+		if _gm.has_signal("local_damaged"):
+			_gm.connect("local_damaged", Callable(self, "_on_local_damaged"))
+		if _gm.has_signal("local_hit_confirmed"):
+			_gm.connect("local_hit_confirmed", Callable(self, "_on_local_hit_confirmed"))
+		if _gm.has_signal("shield_blocked"):
+			_gm.connect("shield_blocked", Callable(self, "_on_shield_blocked"))
+	return true
+
+
+func _on_local_damaged(amount: float, _hp: float, _max_hp: float) -> void:
+	_flash = clampf(_flash + 0.35 + amount * 0.012, 0.0, 1.0)
+	if _player != null and is_instance_valid(_player) and _player.has_method("add_camera_shake"):
+		_player.call("add_camera_shake", clampf(0.16 + amount * 0.007, 0.16, 0.6), 0.32)
+
+
+func _on_local_hit_confirmed(_victim_id: int, _damage: float, _weapon: String, killed: bool) -> void:
+	_hit_alpha = 1.0
+	_hit_kill = killed
+
+
+func _on_shield_blocked() -> void:
+	_hit_alpha = maxf(_hit_alpha, 0.7)
+	_hit_kill = false
+
+
+func _on_kill_feed(killer: Dictionary, victim: Dictionary, _weapon: String) -> void:
+	var kn := str(killer.get("name", ""))
+	var vn := str(victim.get("name", "?"))
+	var text := ""
+	if kn != "":
+		text = "%s  eliminated  %s" % [kn, vn]
+	else:
+		text = "%s  was eliminated" % vn
+	var lbl := Label.new()
+	lbl.text = text
+	UiStyle.style_label(lbl, 19, Color(1.0, 0.92, 0.82), 6)
+	lbl.modulate = Color(1, 1, 1, 1)
+	_feed.add_child(lbl)
+	_feed_entries.append({"label": lbl, "t": _time})
+
+
+# --------------------------------------------------------------- update
+
+func _process(delta: float) -> void:
+	_time += delta
+	var active := false
+	if _ensure_gm():
+		active = bool(_gm.call("is_active"))
+	if not active:
+		_root.visible = false
+		_flash = 0.0
+		_hit_alpha = 0.0
+		_go_left = 0.0
+		_last_state = ""
+		return
+	_root.visible = true
+	_update(delta)
+
+
+func _update(delta: float) -> void:
+	var state := str(_gm.call("get_state"))
+	var mode := str(_gm.call("get_mode"))
+	var local_id := int(_gm.call("get_local_id"))
+	var left: float = 0.0
+	if _gm.has_method("get_state_left"):
+		left = float(_gm.call("get_state_left"))
+
+	if state == "active" and _last_state == "countdown":
+		_go_left = 0.9
+	if state != _last_state:
+		_last_state = state
+
+	var hp: float = float(_gm.call("get_hp", local_id))
+	var max_hp: float = float(_gm.call("get_max_hp"))
+	var frac: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+
+	# --- countdown -------------------------------------------------------
+	if state == "countdown":
+		_countdown_lbl.visible = true
+		_countdown_lbl.text = str(maxi(1, int(ceil(left))))
+	elif _go_left > 0.0:
+		_go_left = maxf(0.0, _go_left - delta)
+		_countdown_lbl.visible = true
+		_countdown_lbl.text = "GO!"
+	else:
+		_countdown_lbl.visible = false
+
+	# --- top info line ---------------------------------------------------
+	var roster: Array = _gm.call("get_roster")
+	var alive_n := 0
+	for p in roster:
+		if bool(_gm.call("is_alive", int(p.get("id", 0)))):
+			alive_n += 1
+	if mode == "br":
+		var zone_left: float = float(_gm.call("get_zone_shrink_left"))
+		_info_lbl.text = "BATTLE ROYALE   |   ALIVE %d/%d   |   NEXT ZONE %ds" % [alive_n, roster.size(), int(ceil(zone_left))]
+	else:
+		var t: float = float(_gm.call("get_match_time"))
+		var mins := int(t) / 60
+		var secs := int(t) % 60
+		_info_lbl.text = "BRAWL   |   %d:%02d   |   KILLS %d   |   FIRST TO 15" % [mins, secs, int(_gm.call("get_kills", local_id))]
+
+	# --- HP bar ----------------------------------------------------------
+	var inner_w: float = HP_BAR_W - HP_PAD * 2.0
+	var inner_h: float = HP_BAR_H - HP_PAD * 2.0
+	_hp_fill.size = Vector2(inner_w * frac, inner_h)
+	if frac > 0.6:
+		_hp_fill.color = Color(0.28, 0.82, 0.36)
+	elif frac > 0.3:
+		_hp_fill.color = Color(0.95, 0.68, 0.20)
+	else:
+		_hp_fill.color = Color(0.90, 0.24, 0.22)
+	_hp_lbl.text = "%d / %d" % [int(ceil(hp)), int(max_hp)]
+
+	# --- status line -----------------------------------------------------
+	var stun: float = float(_gm.call("get_stun_left", local_id))
+	var prot: float = float(_gm.call("get_protection_left", local_id))
+	var respawn: float = float(_gm.call("get_respawn_left", local_id))
+	var shield: float = float(_gm.call("get_shield_left", local_id))
+	var status := ""
+	var status_color := Color(1.0, 0.86, 0.38)
+	if stun > 0.05:
+		status = "STUNNED  %.1fs" % stun
+		status_color = Color(1.0, 0.86, 0.38)
+	elif prot > 0.05:
+		status = "PROTECTED  %.1fs" % prot
+		status_color = Color(0.55, 0.86, 1.0)
+	elif shield > 0.5:
+		status = "CROSS SHIELD  x%d" % int(shield)
+		status_color = Color(1.0, 0.78, 0.45)
+	elif respawn > 0.05 and mode == "brawl":
+		status = "RESPAWNING  %.1fs" % respawn
+		status_color = Color(1.0, 0.55, 0.5)
+	_status_lbl.text = status
+	_status_lbl.add_theme_color_override("font_color", status_color)
+
+	# --- centre message / end state --------------------------------------
+	var dead := bool(_gm.call("is_local_dead"))
+	var show_score := false
+	var score_title := "SCOREBOARD"
+	if state == "ended":
+		var result: Dictionary = _gm.call("get_result")
+		var winner: Dictionary = result.get("winner", {})
+		score_title = "WINNER - %s" % str(winner.get("name", "?"))
+		show_score = true
+		_center_lbl.text = ""
+		_sub_lbl.text = ""
+	elif dead:
+		if mode == "brawl":
+			_center_lbl.text = "YOU DIED"
+			_sub_lbl.text = "RESPAWNING IN %.1fs" % respawn
+		else:
+			_center_lbl.text = "ELIMINATED"
+			_sub_lbl.text = "SPECTATING  |  ESC FOR MENU"
+	else:
+		_center_lbl.text = ""
+		_sub_lbl.text = ""
+		if Input.is_key_pressed(KEY_TAB):
+			show_score = true
+
+	_score_panel.visible = show_score
+	if show_score:
+		_score_title.text = score_title
+		_fill_scoreboard()
+	else:
+		_score_title.text = score_title
+
+	# --- red vignette / hit marker ---------------------------------------
+	_flash = maxf(0.0, _flash - delta * 1.9)
+	_hit_alpha = maxf(0.0, _hit_alpha - delta * 2.6)
+	_hit_root.modulate = Color(1, 1, 1, _hit_alpha)
+	var hit_col := Color(1.0, 0.25, 0.22) if _hit_kill else Color(1, 1, 1)
+	for t in _hit_lines:
+		(t as ColorRect).color = hit_col
+
+	var low: float = clampf((0.55 - frac) / 0.55, 0.0, 1.0)
+	var pulse := 0.0
+	if frac < 0.3:
+		pulse = 0.10 * low * (0.5 + 0.5 * sin(_time * 7.0))
+	var vig: float = clampf(low + pulse + _flash * 0.55, 0.0, 1.0)
+	_red_mat.set_shader_parameter("vignette", vig)
+	_red_mat.set_shader_parameter("flash", clampf(_flash * 0.85, 0.0, 1.0))
+
+	# --- kill feed fade --------------------------------------------------
+	if not _feed_entries.is_empty():
+		var keep: Array = []
+		for e in _feed_entries:
+			var lbl: Label = e.label
+			var age: float = _time - float(e.t)
+			if age > FEED_LIFE:
+				lbl.queue_free()
+				continue
+			if age > FEED_LIFE - 0.8:
+				lbl.modulate.a = clampf((FEED_LIFE - age) / 0.8, 0.0, 1.0)
+			keep.append(e)
+		_feed_entries = keep
+
+
+func _fill_scoreboard() -> void:
+	var rows: Array = _gm.call("get_leaderboard")
+	var local_id := int(_gm.call("get_local_id"))
+	for i in range(_score_rows.size()):
+		var lbl: Label = _score_rows[i]
+		if i >= rows.size():
+			lbl.visible = false
+			continue
+		lbl.visible = true
+		var r: Dictionary = rows[i]
+		var alive: bool = bool(r.get("alive", true))
+		var hp_v: float = float(r.get("hp", 0.0))
+		var st := "ALIVE" if alive else "OUT"
+		if alive and int(r.get("id", 0)) == local_id:
+			st += " (YOU)"
+		var nm: String = str(r.get("name", "?"))
+		if nm.length() > 12:
+			nm = nm.substr(0, 12)
+		var ch: String = str(r.get("char", ""))
+		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]:
+			if ch == cid:
+				ch = ch.capitalize()
+				break
+		lbl.text = "%d.  %-12s  %-8s  %-2d  %-2d   %-4d   %s" % [
+			int(r.get("place", i + 1)),
+			nm,
+			ch,
+			int(r.get("kills", 0)),
+			int(r.get("deaths", 0)),
+			int(round(hp_v)),
+			st,
+		]
+		var base := Color(1.0, 0.90, 0.48) if int(r.get("id", 0)) == local_id else Color(0.94, 0.96, 1.0)
+		lbl.add_theme_color_override("font_color", base if alive else Color(0.62, 0.66, 0.72))

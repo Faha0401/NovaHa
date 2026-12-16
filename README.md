@@ -83,7 +83,21 @@ cross shield blocks player hits and loses one cross per blocked attack.
 GameMode emits `match_state_changed`, `countdown_changed`, `hp_changed`,
 `stun_changed`, `kill_feed_event`, `respawn_changed`, `zone_changed`,
 `match_ended`, `leaderboard_changed`, `local_dead_changed`, `local_respawned`,
-`local_protection_changed`, `pickup_changed` for the HUD.
+`local_protection_changed`, `pickup_changed`, `local_hit_confirmed`,
+`local_damaged`, `shield_blocked` for the HUD.
+
+**PvP HUD & in-match UX (2026-12-16)** — `scripts/ui/pvp_hud.gd` (CanvasLayer 11,
+added by `player_controller.gd`): visible 3-2-1-GO countdown, mode / zone / kill
+info line, top-left kill feed (4.5 s), bottom-centre HP bar + status line
+(STUNNED / PROTECTED / CROSS SHIELD / RESPAWNING), death overlay, Tab
+scoreboard, match-end winner panel, red damage vignette (base strength scales
+with missing HP, pulses below 30%, flashes on hits) and a crosshair hit marker.
+Each match assigns **distinct spawn points** in the countdown (host sends the
+spawn pack in the state tick; clients re-pin their position while the countdown
+runs). GameMode also signals `local_hit_confirmed` (attacker marker) and
+orbits **every** player's camera around the winner once the match ends. The
+lobby overlay (`scripts/ui/lobby_overlay.gd`) gained a host-only **BATTLE
+ROYALE / BRAWL** picker (`mode_selected` → `NetSession.set_mode`).
 
 Two-process regression probe (start a room server on 17777 and run both):
 
@@ -92,7 +106,8 @@ NOVAHA_SERVER=ws://127.0.0.1:17777 godot --headless --path . --script tools/pvp_
 NOVAHA_SERVER=ws://127.0.0.1:17777 godot --headless --path . --script tools/pvp_probe.gd -- --role=client --mode=brawl --code=<file> --out=<json>
 ```
 
-Modes `br`, `brawl`, `brzone`; also verified through the live Worker.
+Modes `br`, `brawl`, `brzone`; also verified through the live Worker. The
+UI/spawn/winner-camera probe is `tools/pvp2_probe.gd` (`--role=host|client`).
 Details: [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §10.
 
 **"Could not connect to server"** when you click CREATE ROOM just means no room

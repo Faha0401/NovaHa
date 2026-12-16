@@ -444,9 +444,11 @@ func _ensure_overlay() -> void:
 	_hook("ready_toggled", _on_ui_ready_toggled)
 	_hook("character_selected", _on_ui_character_selected)
 	_hook("start_match_requested", _on_ui_start_match)
+	_hook("mode_selected", _on_ui_mode_selected)
 	_hook("closed", _on_ui_closed)
 	if is_in_room():
 		_update_overlay_room()
+	_overlay_call("set_room_mode", [selected_mode])
 	_overlay_call("set_available_rooms", [_rooms])
 
 
@@ -522,6 +524,10 @@ func _on_ui_start_match() -> void:
 	request_start()
 
 
+func _on_ui_mode_selected(mode: String) -> void:
+	set_mode(mode)
+
+
 func _on_ui_closed() -> void:
 	if not is_in_room():
 		disconnect_server()
@@ -545,7 +551,7 @@ func _update_overlay_room() -> void:
 		status_text = "HOSTING • %d/6 PLAYERS" % players_ui.size()
 	else:
 		status_text = "JOINED • %d/6 PLAYERS" % players_ui.size()
-	_overlay_call("set_room_state", [room_code(), is_host(), players_ui, status_text])
+	_overlay_call("set_room_state", [room_code(), is_host(), players_ui, status_text, room_mode()])
 
 
 # --- helpers ---------------------------------------------------------------

@@ -23,6 +23,12 @@ signal local_dead_changed(dead: bool)
 signal local_respawned()
 signal local_protection_changed(seconds_left: float)
 signal pickup_changed(active: Array)
+## Local (attacker side) confirmation that our attack landed on a player.
+signal local_hit_confirmed(victim_id: int, damage: float, weapon: String, killed: bool)
+## Local player took damage (victim side): drives screen shake + red flash.
+signal local_damaged(amount: float, hp: float, max_hp: float)
+## Local player's cross shield absorbed an attack.
+signal shield_blocked()
 
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 const TICK_INTERVAL := 0.1
@@ -173,6 +179,11 @@ var _zone_mesh_center := Vector3.INF
 var _pack_nodes: Array = []
 var _pack_had_active: Array = []
 var _last_zone_signal_key := ""
+# Match-start spawn assignment (host picks distinct points, broadcast in the
+# countdown ticks: [[id, x, y, z], ...]); clients apply theirs once.
+var _spawn_pack: Array = []
+var _spawn_done := false
+var _client_spawn_target := Vector3.ZERO
 
 func _ready() -> void:
 	add_to_group("game_mode")
@@ -294,6 +305,18 @@ func is_host() -> bool:
 
 func get_leaderboard() -> Array:
 	return _build_leaderboard()
+
+
+func get_state_left() -> float:
+	return _state_left
+
+
+func get_match_time() -> float:
+	return _match_time
+
+
+func get_shield_left(peer_id: int) -> float:
+	return float(_shield_left.get(peer_id, 0.0))
 
 
 ## Leave the match back to the title screen (also used by the pause menu).
@@ -495,6 +518,8 @@ func _host_begin_match() -> void:
 	_local_dead = false
 	_lock_local(true)
 	_state = "countdown"
+	_assign_spawns()
+	_host_place_own_spawn()
 	match_state_changed.emit(_state)
 	UpdateHudState()
 	_host_broadcast_tick()
@@ -530,7 +555,7 @@ func _build_state_packet() -> Dictionary:
 	var pack_mask: Array = []
 	for i in range(_pack_active.size()):
 		pack_mask.append(1 if bool(_pack_active[i]) else 0)
-	return {
+	var pkt := {
 		"k": "gm",
 		"st": _state,
 		"l": _state_left,
@@ -540,6 +565,9 @@ func _build_state_packet() -> Dictionary:
 		"p": rows,
 		"pk": pack_mask,
 	}
+	if _state == "countdown" and _spawn_pack.size() > 0:
+		pkt["s"] = _spawn_pack
+	return pkt
 
 
 func _broadcast(data: Dictionary) -> void:
@@ -815,12 +843,19 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 			return
 	var hp: float = maxf(0.0, float(_hp.get(victim, MAX_HP)) - damage)
 	_set_hp(victim, hp)
-	if hp <= 0.0:
+	var killed: bool = hp <= 0.0
+	if victim == _local_id:
+		local_damaged.emit(damage, hp, MAX_HP)
+	if attacker_id == _local_id:
+		local_hit_confirmed.emit(victim, damage, weapon, killed)
+	elif attacker_id != 0:
+		_broadcast({"k": "hc", "a": attacker_id, "v": victim, "d": damage, "w": weapon, "kl": 1 if killed else 0})
+	if killed:
 		_host_kill(victim, attacker_id, weapon)
 
 
 func shield_blocked_emit() -> void:
-	pass
+	shield_blocked.emit()
 
 
 func _host_kill(victim: int, attacker_id: int, weapon: String) -> void:
@@ -860,12 +895,52 @@ func _host_respawn(id: int) -> void:
 	_host_broadcast_tick()
 
 
+## Host: give every player a distinct spawn point at match start. Broadcast in
+## the countdown ticks ("s") so clients that load the scene late still get it.
+func _assign_spawns() -> void:
+	_spawn_pack.clear()
+	var order: Array = []
+	for i in range(SPAWN_POINTS.size()):
+		order.append(i)
+	order.shuffle()
+	var slot := 0
+	for p in _roster:
+		var idx: int = int(order[slot % order.size()])
+		slot += 1
+		var pos: Vector3 = SPAWN_POINTS[idx]
+		_spawn_pack.append([int(p.id), pos.x, pos.y, pos.z])
+
+
+func _host_place_own_spawn() -> void:
+	for e in _spawn_pack:
+		if int(e[0]) == _local_id:
+			_apply_local_respawn(Vector3(float(e[1]), float(e[2]), float(e[3])))
+			return
+
+
 func _pick_spawn(id: int) -> Vector3:
-	var idx: int = _rng.randi_range(0, SPAWN_POINTS.size() - 1)
-	if _mode == "brawl" and id == _local_id:
-		# Prefer the farthest-ish point from current enemies when host is local.
-		pass
-	return SPAWN_POINTS[idx]
+	if _spawn_pack.size() > 0 and _state == "countdown":
+		for e in _spawn_pack:
+			if int(e[0]) == id:
+				return Vector3(float(e[1]), float(e[2]), float(e[3]))
+	# Brawl respawn: prefer the point farthest from other living players.
+	var best: Vector3 = SPAWN_POINTS[_rng.randi_range(0, SPAWN_POINTS.size() - 1)]
+	if _mode == "brawl":
+		var best_score := -1.0
+		for cand in SPAWN_POINTS:
+			var mn := 9999.0
+			for other in _all_ids():
+				if other == id or not is_alive(other):
+					continue
+				var pos = _peer_position(other)
+				if pos == null:
+					continue
+				var d: float = (Vector3(pos) - cand).length()
+				mn = minf(mn, d)
+			if mn > best_score:
+				best_score = mn
+				best = cand
+	return best
 
 
 const PUDDLE_LIFETIME := 14.5
@@ -1123,6 +1198,9 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 		"kf":
 			var ki: int = int(data.get("kl", 0))
 			kill_feed_event.emit(_player_info(ki) if ki != 0 else {}, _player_info(int(data.get("v", 0))), str(data.get("w", "")))
+		"hc":
+			if int(data.get("a", 0)) == _local_id:
+				local_hit_confirmed.emit(int(data.get("v", 0)), float(data.get("d", 0.0)), str(data.get("w", "")), int(data.get("kl", 0)) == 1)
 		"sp":
 			var pid: int = int(data.get("i", 0))
 			var p: Array = data.get("p", [])
@@ -1187,8 +1265,11 @@ func _client_apply_state(data: Dictionary) -> void:
 		var prot: float = float(row[6])
 		var resp: float = float(row[7])
 		if hp != float(_hp.get(id, -1.0)):
+			var old_hp: float = float(_hp.get(id, MAX_HP))
 			_hp[id] = hp
 			hp_changed.emit(id, hp, MAX_HP)
+			if id == _local_id and hp < old_hp:
+				local_damaged.emit(old_hp - hp, hp, MAX_HP)
 		var was_alive: bool = bool(_alive.get(id, true))
 		_alive[id] = alive
 		_kills[id] = kills
@@ -1223,12 +1304,27 @@ func _client_apply_state(data: Dictionary) -> void:
 	if _state != old_state:
 		if _state == "countdown":
 			_lock_local(true)
+			_spawn_done = false
 		elif _state == "active":
 			_apply_countdown_end()
 		match_state_changed.emit(_state)
 		_last_local_alive = bool(_alive.get(_local_id, true))
 	if _state == "countdown":
 		_countdown_push(_state_left)
+		# The host sends one spawn row per player; remember ours so a late
+		# NetSession placement (legacy roster offset) cannot pull us back while
+		# the countdown is running.
+		var spawn_rows: Array = data.get("s", [])
+		for e in spawn_rows:
+			if e.size() >= 4 and int(e[0]) == _local_id:
+				_client_spawn_target = Vector3(float(e[1]), float(e[2]), float(e[3]))
+				break
+		if not _spawn_done and _client_spawn_target != Vector3.ZERO:
+			_apply_local_respawn(_client_spawn_target)
+			_spawn_done = true
+		elif _spawn_done and _player != null and _client_spawn_target != Vector3.ZERO:
+			if _player.global_position.distance_to(_client_spawn_target) > 0.6:
+				_player.call("pvp_respawn", _client_spawn_target)
 	if _state == "active" and _local_dead and bool(_alive.get(_local_id, true)):
 		_lock_local(false)
 
@@ -1256,12 +1352,14 @@ func _process(delta: float) -> void:
 
 
 func _update_spectate(delta: float) -> void:
-	if _spectate_id == 0 or _spectate_id == _local_id:
+	if _spectate_id == 0:
 		return
 	if not _local_dead and _state != "ended":
 		return
 	if _player == null:
 		return
+	# The orbit camera is used while dead, for spectators, and after the match
+	# ends for *everyone* including the local winner (their own character).
 	var pos = _peer_position(_spectate_id)
 	if pos == null:
 		return
