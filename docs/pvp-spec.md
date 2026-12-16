@@ -61,7 +61,7 @@ Active
 Ended
    - winner shown; camera orbits the winner (all cameras spin around them)
    - Brawl: top 3 leaderboard
-   - buttons: Rematch (host: start again / reset) or Back to lobby
+   - buttons: Back to lobby (Rematch was dropped on 2026-12-17)
 ```
 - **No rounds** for now. Each game start **restores the whole world** (all
   buildings/props/cars back, effects cleared, players respawned). No mid-match
@@ -174,8 +174,8 @@ New for Phase 2:
 - Death overlay: **grey full-screen filter** with respawn countdown (Brawl) or
   spectate/leave buttons (BR).
 - Tab: scoreboard (kills / deaths / ping) — brawl leaderboard.
-- Match end: winner + top 3, camera orbit around winner, Rematch / Lobby
-  buttons.
+- Match end: winner + top 3, camera orbit around winner, RETURN TO TITLE
+  (Rematch was dropped).
 - Optional: simple damage numbers.
 - Signals GameMode will expose (draft): `match_state_changed(state)`,
   `countdown_changed(seconds)`, `hp_changed(peer_id, hp, max_hp)`,
@@ -299,9 +299,9 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   returns false for removed players (their stats row is erased).
 - **BR sudden death**: the last zone hold is 12 s, then `_sudden_death` closes
   the ring to radius 0 over 20 s and damages everyone (`zero_zone`).
-- **Rematch**: `host_rematch()` on the host resets stats and re-runs the
-  barrier/countdown with a new `match_id`; the end screen shows `REMATCH` for
-  the host and `WAITING FOR HOST...` for clients.
+- **No rematch**: the end-screen `REMATCH` button, `GameMode.host_rematch()`
+  and the waiting label were removed on 2026-12-17; the end screen only offers
+  `RETURN TO TITLE` (leaves the room). A new match starts from the lobby.
 - **Spectator**: `_update_spectate` re-picks a living target when the current
   one dies or leaves.
 - **Host-local shield expiry**, protection on every damage source, host-only
@@ -309,5 +309,5 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   requests, hidden dead remote avatars, pause menu `leave_to_title`.
 - Verified: `tools/pvp_probe.gd` br (host 11 / client 12), brawl (host 16 /
   client 12), brzone (host 10 / client 8); `tools/fx_probe.gd` (19 + 15);
-  `tools/pvp2_probe.gd` (host 16 / client 12 incl. rematch + barrier);
+  `tools/pvp2_probe.gd` (host 13 / client 10, barrier + end screen);
   `tools/desync_probe.gd` clean; headless main load clean.

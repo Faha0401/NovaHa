@@ -241,19 +241,7 @@ func _run() -> void:
 		await create_timer(0.7).timeout
 		var c1 := _cam_pos()
 		_ok("winner_camera_orbits", c0.distance_to(c1) > 0.25, "moved=%.2f" % c0.distance_to(c1))
-		# Rematch: host restarts the round, the barrier waits for every player's
-		# scene-ready signal, then a fresh countdown runs and stats reset.
-		var mid0 := int(_gm.get("_match_id"))
-		var rem_ok: bool = bool(_gm.call("host_rematch"))
-		_ok("rematch_accepted", rem_ok)
-		var restarted := await _wait_until(func() -> bool:
-			var st := str(_gm.call("get_state"))
-			return int(_gm.get("_match_id")) == mid0 + 1 and (st == "countdown" or st == "active"), 4000)
-		_ok("rematch_restarts", restarted, "mid=%d -> %d st=%s" % [mid0, int(_gm.get("_match_id")), str(_gm.call("get_state"))])
-		var active2 := await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "active", 9000)
-		_ok("rematch_active", active2 and is_equal_approx(float(_gm.call("get_hp", local_id)), 100.0) and is_equal_approx(float(_gm.call("get_hp", target)), 100.0), "st=%s hp0=%.0f hp1=%.0f" % [str(_gm.call("get_state")), float(_gm.call("get_hp", local_id)), float(_gm.call("get_hp", target))])
 	else:
-		var mid0_c := int(_gm.get("_match_id"))
 		# Just wait for match end on client.
 		if not await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "ended", 12000):
 			_ok("client_ended", false)
@@ -269,11 +257,5 @@ func _run() -> void:
 		await create_timer(0.6).timeout
 		var cc1 := _cam_pos()
 		_ok("client_spectate_camera_orbits", cc0.distance_to(cc1) > 0.25, "moved=%.2f" % cc0.distance_to(cc1))
-		var c_restarted := await _wait_until(func() -> bool:
-			var st := str(_gm.call("get_state"))
-			return int(_gm.get("_match_id")) == mid0_c + 1 and (st == "countdown" or st == "active"), 9000)
-		_ok("client_sees_rematch_countdown", c_restarted, "mid=%d -> %d st=%s" % [mid0_c, int(_gm.get("_match_id")), str(_gm.call("get_state"))])
-		var c_active := await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "active", 9000)
-		_ok("client_sees_rematch_active", c_active, str(_gm.call("get_state")))
 
 	await _finish()

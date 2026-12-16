@@ -68,8 +68,6 @@ var _end_sub: Label = null
 var _end_cols: Label = null
 var _end_rows: Array = []              # [Label]
 var _end_btn: Button = null
-var _end_rematch: Button = null
-var _end_wait: Label = null
 var _end_shown := false
 var _end_was_captured := false
 
@@ -372,19 +370,6 @@ func _build_end_screen() -> void:
 		v.add_child(row)
 		_end_rows.append(row)
 
-	_end_rematch = Button.new()
-	_end_rematch.name = "RematchButton"
-	_end_rematch.text = "REMATCH"
-	_end_rematch.custom_minimum_size = Vector2(380.0, 70.0)
-	_end_rematch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	UiStyle.style_button(_end_rematch, Color(0.24, 0.78, 0.36), 28, 10)
-	_end_rematch.pressed.connect(_on_end_rematch)
-	v.add_child(_end_rematch)
-
-	_end_wait = _centered_label(22, Color(0.86, 0.92, 1.0), 6)
-	_end_wait.text = "WAITING FOR HOST TO START A REMATCH..."
-	v.add_child(_end_wait)
-
 	_end_btn = Button.new()
 	_end_btn.name = "ReturnToTitleButton"
 	_end_btn.text = "RETURN TO TITLE"
@@ -404,23 +389,12 @@ func _on_end_return() -> void:
 		_gm.call("leave_to_title")
 
 
-func _on_end_rematch() -> void:
-	if _gm != null and is_instance_valid(_gm) and _gm.has_method("host_rematch"):
-		_gm.call("host_rematch")
-
-
 func _input(event: InputEvent) -> void:
 	if not _end_shown:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
-		if key == KEY_ENTER or key == KEY_KP_ENTER:
-			get_viewport().set_input_as_handled()
-			if _end_rematch != null and _end_rematch.visible:
-				_on_end_rematch()
-			else:
-				_on_end_return()
-		elif key == KEY_ESCAPE:
+		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
 			_on_end_return()
 
@@ -430,13 +404,6 @@ func _fill_end_screen() -> void:
 	var local_id := int(_gm.call("get_local_id"))
 	var winner: Dictionary = result.get("winner", {})
 	var won: bool = int(winner.get("id", -1)) == local_id
-	var is_host := false
-	if _gm.has_method("is_host"):
-		is_host = bool(_gm.call("is_host"))
-	if _end_rematch != null:
-		_end_rematch.visible = is_host
-	if _end_wait != null:
-		_end_wait.visible = not is_host
 	_end_title.text = "VICTORY" if won else "DEFEAT"
 	_end_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32) if won else Color(1.0, 0.46, 0.40))
 	var mode := str(result.get("mode", "br"))

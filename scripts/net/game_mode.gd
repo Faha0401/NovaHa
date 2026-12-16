@@ -546,17 +546,6 @@ func _remove_player(id: int) -> void:
 		_spectate_id = 0
 
 
-## Host only: start a fresh round with the same roster directly from the end
-## screen (no lobby round trip). Clients receive a new match id + countdown.
-func host_rematch() -> bool:
-	if not _active or not _is_host or _state != "ended":
-		return false
-	if _session_valid() and not NetSession.is_in_room():
-		return false
-	_host_begin_match()
-	return true
-
-
 func _go_title() -> void:
 	_active = false
 	var tree := get_tree()
@@ -1542,7 +1531,7 @@ func _client_apply_state(data: Dictionary) -> void:
 var _last_local_prot := -1.0
 
 
-## Client: clear per-match local state when a new match (host rematch) starts.
+## Client: clear per-match local state when a new match (new match id) starts.
 func _reset_client_match_state() -> void:
 	_local_dead = false
 	_result = {}
