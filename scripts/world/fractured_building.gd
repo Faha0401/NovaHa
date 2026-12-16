@@ -1,0 +1,270 @@
+extends Node3D
+##
+## Breakable building made of pre-fractured shards (Blender Cell Fracture, see
+## tools/blender_fracture.py). Each shard is a MeshInstance3D under `Model`:
+## intact it is a static piece with its own trimesh collider, and `damage_at`
+## turns the pieces inside the hit radius into loose debris that fades away.
+##
+## Shards are destroyed, not modified: the visual mesh is hidden, the static
+## collider freed, and a fresh RigidBody3D with the same mesh (and a convex hull
+## collider) is spawned on the building's parent so the world-space impulse
+## works regardless of the building's transform.
+##
+## Shards that were resting on a destroyed shard (their XZ footprints overlap
+## enough) collapse after a short delay, so damage propagates up in vertical
+## columns instead of the whole building vanishing at once.
+
+@export_group("Debris")
+## Seconds a piece stays whole before it starts to shrink away.
+@export var debris_lifetime: float = 3.5
+## Seconds the shrink takes.
+@export var debris_fade: float = 0.5
+## Horizontal launch speed away from the hit, m/s.
+@export var burst_speed: float = 3.5
+## Extra upward launch speed, m/s.
+@export var burst_up_speed: float = 2.0
+## RigidBody mass per shard; higher = heavier debris.
+@export var debris_mass: float = 40.0
+
+@export_group("Collapse")
+## Pause before a supported shard above gives way.
+@export var collapse_delay: float = 0.15
+## How much of the smaller footprint must overlap for the upper shard to count
+## as supported by the lower one (0..1).
+@export_range(0.0, 1.0, 0.05) var collapse_overlap: float = 0.3
+## How many shards above the hit a single impact may knock over. 0 disables
+## collapse entirely; a hit always breaks the shards inside its own radius.
+@export_range(0, 8) var collapse_layers: int = 2
+
+@export_group("Collision")
+## Average triangles per shard above which the intact colliders become convex
+## hulls instead of exact trimesh shapes. Trimesh is exact but GodotPhysics
+## tests capsule-vs-trimesh against every triangle, so dense meshes (the 60k+
+## triangle truck/van shards) are far too slow when the player walks into them.
+## Low-poly pieces (buildings, street props, trees) keep exact trimesh so their
+## concave shapes (lamp arms, traffic lights, steps) do not turn into invisible
+## blocks.
+@export var convex_hull_avg_tris: int = 2500
+
+
+class Shard:
+	var view: MeshInstance3D
+	var collider: StaticBody3D
+	var mesh: Mesh
+	## AABB in this building's local space.
+	var bounds: AABB
+	var center: Vector3
+	var broken: bool = false
+
+
+var _shards: Array[Shard] = []
+var _ready_done: bool = false
+
+
+func _ready() -> void:
+	add_to_group("destructible")
+	_collect_shards()
+	_ready_done = true
+
+
+func _collect_shards() -> void:
+	var model: Node = get_node_or_null("Model")
+	if model == null:
+		model = self
+	var views: Array[MeshInstance3D] = []
+	var total_faces: int = 0
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var view := node as MeshInstance3D
+		if view == null or view.mesh == null:
+			continue
+		views.append(view)
+		total_faces += view.mesh.get_faces().size() / 3
+	var use_convex: bool = views.size() > 0 and total_faces / views.size() > convex_hull_avg_tris
+	for view in views:
+		var shard := Shard.new()
+		shard.view = view
+		shard.mesh = view.mesh
+		var xf := global_transform.affine_inverse() * view.global_transform
+		shard.bounds = xf * view.mesh.get_aabb()
+		shard.center = shard.bounds.get_center()
+
+		# Collider as a child of the mesh so it inherits the mesh's transform
+		# (the shard mesh is in its own local space). Dense meshes use a convex
+		# hull (GodotPhysics capsule-vs-trimesh tests every triangle: the truck
+		# is ~436 ms/frame intact); low-poly pieces keep an exact trimesh so
+		# concave parts (lamp arms, traffic lights, building back walls) do not
+		# become invisible blocks.
+		var body := StaticBody3D.new()
+		body.name = "ShardCollider"
+		body.collision_layer = 16  # Destructible
+		body.collision_mask = 0
+		var col := CollisionShape3D.new()
+		var shape: Shape3D
+		if use_convex:
+			shape = view.mesh.create_convex_shape()
+			if shape == null:
+				shape = view.mesh.create_trimesh_shape()
+		else:
+			shape = view.mesh.create_trimesh_shape()
+		col.shape = shape
+		body.add_child(col)
+		view.add_child(body)
+		shard.collider = body
+		_shards.append(shard)
+
+
+## Called through the "destructible" group (slam, police car, tests).
+## `center_world` is a world-space position, `radius` in metres. `damage` is
+## ignored for now: a hit inside the radius destroys the shard outright.
+func damage_at(center_world: Vector3, radius: float, _damage: float = 0.0) -> void:
+	if not _ready_done:
+		return
+	var center := to_local(center_world)
+	var hit: Array[Shard] = []
+	for s in _shards:
+		if s.broken:
+			continue
+		if _distance_to_aabb(center, s.bounds) <= radius:
+			hit.append(s)
+	for s in hit:
+		_break(s, center_world, 0)
+
+
+func _break(shard: Shard, impact_world: Vector3, depth: int = 0) -> void:
+	if shard.broken:
+		return
+	shard.broken = true
+	_spawn_debris(shard, impact_world)
+	if shard.collider != null:
+		shard.collider.queue_free()
+		shard.collider = null
+	shard.view.visible = false
+	if depth < collapse_layers:
+		_propagate_collapse(shard, impact_world, depth)
+
+
+func _spawn_debris(shard: Shard, impact_world: Vector3) -> void:
+	var view := shard.view
+	var world_xf := view.global_transform
+
+	var body := RigidBody3D.new()
+	body.name = "Debris"
+	body.collision_layer = 0
+	body.collision_mask = 1  # world only, so debris does not push the player
+	body.mass = debris_mass
+	body.add_to_group("debris")
+
+	# RigidBody3D drops any scale from its transform on the next physics step
+	# (physics only stores rotation + origin), so a shard spawned under the
+	# scaled Model would collapse to 1/5 size. Keep the visual scale on the
+	# mesh child and scale the hull points instead.
+	var rot := world_xf.basis.orthonormalized()
+	var scale := world_xf.basis.get_scale()
+
+	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.mesh = shard.mesh
+	mesh_inst.transform = Transform3D(rot.inverse() * world_xf.basis, Vector3.ZERO)
+	body.add_child(mesh_inst)
+
+	var col := CollisionShape3D.new()
+	var hull: Shape3D = shard.mesh.create_convex_shape()
+	if hull == null:
+		hull = shard.mesh.create_trimesh_shape()
+	elif hull is ConvexPolygonShape3D:
+		var points := PackedVector3Array()
+		for p in (hull as ConvexPolygonShape3D).points:
+			points.append(p * scale)
+		(hull as ConvexPolygonShape3D).points = points
+	col.shape = hull
+	body.add_child(col)
+
+	var host := get_parent()
+	if host == null:
+		host = get_tree().current_scene
+	host.add_child(body)
+	body.global_transform = Transform3D(rot, world_xf.origin)
+
+	# Push away from the impact point, into the wall, plus a little lift.
+	var direction := (shard.center - to_local(impact_world))
+	direction.y = 0.0
+	if direction.length_squared() < 0.0001:
+		direction = Vector3.FORWARD
+	direction = global_transform.basis * direction.normalized()
+	var impulse := direction * burst_speed + Vector3.UP * burst_up_speed
+	body.linear_velocity = impulse * 0.5
+	body.angular_velocity = Vector3(
+		randf_range(-0.9, 0.9), randf_range(-0.9, 0.9), randf_range(-0.9, 0.9))
+
+	var tween := body.create_tween()
+	tween.tween_interval(debris_lifetime)
+	tween.tween_property(mesh_inst, "scale", Vector3.ZERO, debris_fade)
+	tween.tween_callback(body.queue_free)
+
+
+func _propagate_collapse(shard: Shard, impact_world: Vector3, depth: int) -> void:
+	await get_tree().create_timer(collapse_delay).timeout
+	if not is_inside_tree():
+		return
+	var area := _xz_area(shard.bounds)
+	if area <= 0.0001:
+		return
+	# Only look at the layer immediately resting on this shard: the closest
+	# unbroken shard above whose footprint overlaps enough to count as support.
+	var best: Shard = null
+	var best_overlap := 0.0
+	var best_y := 1e9
+	for s in _shards:
+		if s.broken:
+			continue
+		if s.center.y <= shard.center.y + 0.05:
+			continue
+		var overlap := _xz_overlap(s.bounds, shard.bounds)
+		if overlap < collapse_overlap * minf(area, _xz_area(s.bounds)):
+			continue
+		if s.center.y < best_y - 0.5:
+			best_y = s.center.y
+			best = s
+			best_overlap = overlap
+		elif absf(s.center.y - best_y) <= 0.5 and overlap > best_overlap:
+			best_overlap = overlap
+			best = s
+	if best == null:
+		return
+	_break(best, impact_world, depth + 1)
+
+
+func shards_total() -> int:
+	return _shards.size()
+
+
+func shards_standing() -> int:
+	var n := 0
+	for s in _shards:
+		if not s.broken:
+			n += 1
+	return n
+
+
+func is_shattered() -> bool:
+	return _shards.size() > 0 and shards_standing() == 0
+
+
+func _distance_to_aabb(p: Vector3, b: AABB) -> float:
+	var closest := Vector3(
+		clampf(p.x, b.position.x, b.end.x),
+		clampf(p.y, b.position.y, b.end.y),
+		clampf(p.z, b.position.z, b.end.z),
+	)
+	return p.distance_to(closest)
+
+
+func _xz_area(b: AABB) -> float:
+	return maxf(b.size.x, 0.0) * maxf(b.size.z, 0.0)
+
+
+func _xz_overlap(a: AABB, b: AABB) -> float:
+	var x := minf(a.end.x, b.end.x) - maxf(a.position.x, b.position.x)
+	var z := minf(a.end.z, b.end.z) - maxf(a.position.z, b.position.z)
+	if x <= 0.0 or z <= 0.0:
+		return 0.0
+	return x * z

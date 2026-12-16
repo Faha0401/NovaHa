@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_wfedo"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/street_props/Prop_ParkingMeter_fractured.glb" id="2_bk4u3"]
+
+[node name="Prop_ParkingMeter" type="Node3D" unique_id=1503290942]
+script = ExtResource("1_wfedo")
+debris_mass = 2.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=2129015812 instance=ExtResource("2_bk4u3")]
+transform = Transform3D(0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0)

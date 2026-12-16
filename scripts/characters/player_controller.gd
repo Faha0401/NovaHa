@@ -1,0 +1,1649 @@
+extends CharacterBody3D
+##
+## Third-person prototype controller ??build order step 1 of docs/NovaHa-GDD.md §8.
+##
+## Move, look, jump, run. No abilities, no damage, no networking yet. The job of
+## this script is to make "a body you can drive around a greybox" feel right, so
+## that everything after it has something to be built against.
+##
+## Controls
+##   WASD / arrows  move (camera-relative)
+##   Shift          sprint
+##   Space          jump (fly up during John's ultimate)
+##   Ctrl           fly down during John's ultimate
+##   Mouse          look
+##   1..6           switch character: Cyt / John Ma / Kaho / Paksum / Fulk / Yoga
+##   Esc            free the cursor, click to re-capture
+##
+## Conventions this script assumes (see README):
+##   1 unit = 1 metre, +Y up, characters face -Z.
+
+# --- tuning -----------------------------------------------------------------
+
+@export_group("Character")
+## Character selected when the scene starts ("cyt", "john", "kaho", "paksum").
+@export var start_character: String = "cyt"
+
+@export_group("Movement")
+## Walking / jogging speed, metres per second.
+@export var walk_speed: float = 3.5
+## Speed while Shift is held.
+@export var sprint_speed: float = 6.5
+## How hard the body accelerates toward the wish direction on the ground.
+@export var ground_acceleration: float = 40.0
+## How hard it slows down when there is no input (higher = less slide).
+@export var ground_deceleration: float = 50.0
+## Less authority in the air, so jumps commit.
+@export var air_acceleration: float = 12.0
+## Initial upward speed of a jump. With default gravity ~9.8 this is a ~1.3 m hop.
+@export var jump_velocity: float = 5.0
+## How fast the model swings around to face its movement direction.
+@export var turn_speed: float = 12.0
+## How tall a ledge the body can climb while walking into it (roads sit a
+## 0.12 m lip above the ground: asphalt recessed under the kerbs, building base
+## slabs 0.17 m). Only small steps — walls and cover are far taller.
+@export var step_height: float = 0.3
+
+@export_group("Camera")
+@export var mouse_sensitivity: float = 0.0022
+@export var pitch_min_degrees: float = -65.0
+@export var pitch_max_degrees: float = 32.0
+## Distance the spring arm pulls the camera back from the pivot.
+@export var camera_distance: float = 2.6
+## Height of the camera pivot, roughly eye level on the model.
+@export var camera_height: float = 1.35
+## Eye height used when the first-person view is toggled on (V). The chibi
+## characters have a huge head and short arms, so the eye sits near the face
+## (not at the top of the head) so raised hands stay in view.
+@export var first_person_eye_height: float = 1.15
+## Pitch limits while in first-person view, in degrees.
+@export var first_person_pitch_min_degrees: float = -80.0
+@export var first_person_pitch_max_degrees: float = 80.0
+
+@export_group("Presentation")
+## The Tripo export is a 0.98 m chibi. Scaled up so he reads at the ~1.8 m
+## capsule size the rest of the project is built around. One number to taste.
+@export var model_scale: float = 1.75
+## Tripo/Mixamo exports face +Z; Godot characters face -Z. Flips the model so
+## its face points where the body moves.
+@export var model_faces_positive_z: bool = true
+## Horizontal speed at which the run cycle plays at 1x. Used only to keep the
+## feet roughly in sync; a real character will want walk/idle clips too.
+@export var anim_reference_speed: float = 4.0
+## Cross-fade length when swapping clips (run <-> generated idle).
+@export var clip_blend_seconds: float = 0.18
+## Build a stand-in idle from the rig's rest pose. Turn this off the moment a
+## real idle animation is imported, and drop the generated one.
+@export var use_generated_idle: bool = true
+
+@export_group("Special")
+## How far behind Cyt the police car starts, in metres.
+@export var car_spawn_distance: float = 10.0
+## Delay after the cast before the car appears, so the call gesture reads first.
+@export var car_spawn_delay: float = 0.25
+## Cyt's domain expansion radius, in metres.
+@export var domain_radius: float = 8.0
+## How long Cyt's domain traps every playable character, in seconds.
+@export var domain_duration: float = 8.0
+
+@export_group("Combat")
+## Radius of the wheel slam's shockwave, metres from the slam point.
+@export var slam_radius: float = 1.8
+## Damage passed to destructible shards (shards are destroyed outright for now).
+@export var slam_damage: float = 60.0
+## Seconds into the swing when the slam lands.
+@export var slam_hit_time: float = 0.65
+## John's flight speed (up/down) while his ultimate lasts.
+@export var ult_fly_speed: float = 3.2
+## John's cross shield (special) lifetime, radius and damage per cut.
+@export var john_shield_duration: float = 5.0
+@export var john_shield_radius: float = 1.15
+## Paksum's dash: speed and duration.
+@export var paksum_dash_speed: float = 18.0
+@export var paksum_dash_time: float = 0.28
+## Paksum's ultimate "ZONE" (10 s): while it lasts his special becomes the
+## enhanced snake strafe - a longer S-shaped dash. Forward speed, lateral weave
+## amplitude, weave period, strafe duration, hit radius and damage along path.
+@export var paksum_ult_speed: float = 11.0
+@export var paksum_ult_side: float = 2.4
+@export var paksum_ult_period: float = 0.8
+@export var paksum_strafe_time: float = 0.8
+@export var paksum_ult_hit_radius: float = 1.3
+@export var paksum_ult_damage: float = 160.0
+## Fulk's Hulk ultimate: jump velocity multiplier and the super-dash speed
+## toward the cursor (only when the cursor ray hits something solid).
+@export var fulk_ult_jump_mult: float = 3.2
+@export var fulk_dash_speed: float = 36.0
+@export var fulk_dash_min_time: float = 0.04
+@export var fulk_dash_max_time: float = 1.2
+
+@export_group("Skills")
+## Cooldowns (seconds) shown on the bottom-right skill HUD. The "duration"
+## skills (domain, shield, ZONE, John's aura, Fulk's Hulk) start their cooldown
+## after the duration ends.
+@export var cyt_special_cooldown: float = 2.0
+@export var cyt_ult_cooldown: float = 20.0
+@export var john_shield_cooldown: float = 10.0
+@export var john_ult_cooldown: float = 20.0
+@export var paksum_dash_cooldown: float = 2.5
+@export var paksum_ult_cooldown: float = 20.0
+@export var fulk_ult_cooldown: float = 10.0
+## Kaho: how many spider-bots he can have out, the spawn cooldown and the
+## damage of one robot laser shot.
+@export var kaho_robot_cooldown: float = 10.0
+@export var kaho_robot_max: int = 3
+@export var kaho_laser_damage: float = 45.0
+## Minimum gap between two laser volleys so holding the attack button cannot
+## flood the scene with beams.
+@export var kaho_attack_cooldown: float = 0.25
+## Yoga: special drink duration (seconds), its cooldown (starts after the
+## duration), ultimate duration/cooldown.
+@export var yoga_drink_duration: float = 5.0
+@export var yoga_drink_cooldown: float = 5.0
+@export var yoga_ult_duration: float = 10.0
+@export var yoga_ult_cooldown: float = 20.0
+## Yoga's ultimate vomit: puddle radius (the splash fans out two puddles per
+## throw-up attack), stun seconds, destructible damage and the minimum time
+## between two throw-up attacks while the ultimate is active.
+@export var yoga_vomit_radius: float = 2.4
+@export var yoga_vomit_stun: float = 5.0
+@export var yoga_vomit_damage: float = 200.0
+@export var yoga_vomit_attack_cooldown: float = 0.4
+
+# --- internals --------------------------------------------------------------
+
+@onready var _visual: Node3D = $Visual
+@onready var _model: Node3D = $Visual/Model
+@onready var _pivot: Node3D = $CameraPivot
+@onready var _spring: SpringArm3D = $CameraPivot/SpringArm3D
+@onready var _camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
+
+var _anim: AnimationPlayer
+var _run_clip: String = ""
+var _has_idle: bool = false
+var _acting: bool = false
+## False for action clips that should keep playing while the body is still
+## free to move (Cyt's ult gesture, normal attacks).
+var _action_rooted: bool = true
+var _action_clip: String = ""
+# Camera shake (h/v offset, world-wide so every player's camera shakes).
+var _shake_left: float = 0.0
+var _shake_total: float = 0.0
+var _shake_strength: float = 0.0
+var _shake_clock: float = 0.0
+var _yaw: float = 0.0
+var _pitch: float = deg_to_rad(-12.0)
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
+
+const IDLE_CLIP := "generated/Idle"
+const ATTACK_CLIP := "generated/AttackWheel"
+const ATTACK_STAND_CLIP := "generated/AttackWheelStand"
+const SPECIAL_CLIP := "generated/SpecialCall"
+const ULT_CLIP := "generated/UltDomain"
+
+const CHARACTER_ORDER: Array = ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const CHARACTER_MODELS: Dictionary = {
+	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
+	"john": "res://assets/models/characters/JohnMa/JohnMa.glb",
+	"kaho": "res://assets/models/characters/Kaho/Kaho.glb",
+	"paksum": "res://assets/models/characters/Paksum/Pakzi.glb",
+	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
+	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
+}
+
+# Preloaded rather than referenced by class_name: global class registration
+# depends on the editor's scan cache, which a fresh clone will not have yet.
+const IdlePoseBuilder := preload("res://scripts/characters/idle_pose.gd")
+const AttackWheelBuilder := preload("res://scripts/characters/attack_wheel.gd")
+const GesturePoseBuilder := preload("res://scripts/characters/gesture_pose.gd")
+const PoliceCarScene := preload("res://scenes/vehicles/police_car.tscn")
+const JohnRig := preload("res://scripts/characters/john_ma.gd")
+const PaksumRig := preload("res://scripts/characters/paksum_rig.gd")
+const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
+const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
+const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
+const ThrowCrossScene := preload("res://scenes/characters/throw_cross.tscn")
+const CharacterHudScript := preload("res://scripts/ui/character_hud.gd")
+const KahoRig := preload("res://scripts/characters/kaho_rig.gd")
+const SpiderBotScene := preload("res://scenes/characters/spiderbot.tscn")
+const KahoLaserScene := preload("res://scenes/characters/kaho_laser.tscn")
+const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
+const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
+const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
+const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
+const SkillHudScript := preload("res://scripts/ui/skill_hud.gd")
+
+var _char_id: String = "cyt"
+var _john: Node3D = null
+var _paksum: Node3D = null
+var _fulk: Node3D = null
+var _kaho: Node3D = null
+var _yoga: Node3D = null
+var _drunk_overlay: CanvasLayer = null
+var _drunk_left: float = 0.0
+var _drunk_wander_timer: float = 0.0
+var _drunk_angle: float = 0.0
+var _yoga_ult_left: float = 0.0
+var _yoga_vomit_cd: float = 0.0
+var _stun_left: float = 0.0
+var _hud: CanvasLayer = null
+var _skill_hud: CanvasLayer = null
+var _skill_cd: Dictionary = {}
+var _skill_total: Dictionary = {}
+var _skill_dur: Dictionary = {}
+var _skill_dur_total: Dictionary = {}
+var _kaho_robots: Array = []
+var _kaho_trail: Array[Vector3] = []
+var _kaho_attack_cd: float = 0.0
+const KAHO_TRAIL_STEP := 0.08
+const KAHO_TRAIL_MAX := 240
+var _shield: Node3D = null
+var _root_seq: int = 0
+
+# Paksum's dash and ultimate are driven here, not by input.
+var _dash_dir: Vector3 = Vector3.FORWARD
+var _dash_side: Vector3 = Vector3.RIGHT
+var _dash_left: float = 0.0
+var _dash_strafe: bool = false
+var _paksum_ult: bool = false
+var _fulk_dash: bool = false
+var _fulk_dash_target: Vector3 = Vector3.ZERO
+var _ult_time: float = 0.0
+# First-person toggle (V): hides the model, pins the camera at the pivot.
+var _first_person: bool = false
+var _crosshair: Label = null
+
+
+func _ready() -> void:
+	add_to_group("playable")
+	_ensure_descend_action()
+
+	_pivot.position.y = camera_height
+	_spring.spring_length = camera_distance
+
+	_hud = CharacterHudScript.new()
+	add_child(_hud)
+	_skill_hud = SkillHudScript.new()
+	add_child(_skill_hud)
+	_drunk_overlay = DrunkOverlayScript.new()
+	add_child(_drunk_overlay)
+	_build_crosshair()
+
+	_char_id = start_character if CHARACTER_MODELS.has(start_character) else "cyt"
+	_load_character(_char_id)
+	_hud.set_current(_char_id)
+	_skill_hud.set_current(_char_id)
+	_update_skill_hud()
+
+	_apply_camera_rotation()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _ensure_descend_action() -> void:
+	if InputMap.has_action("descend"):
+		return
+	InputMap.add_action("descend")
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_CTRL
+	InputMap.action_add_event("descend", ev)
+
+
+func _process(delta: float) -> void:
+	_update_camera_shake(delta)
+
+
+## Camera shake requested by world events (e.g. Fulk's ground slam). Every
+## player is in the "playable" group, so group calls reach all cameras.
+func add_camera_shake(strength: float, seconds: float = 0.45) -> void:
+	if strength <= 0.0:
+		return
+	_shake_strength = maxf(_shake_strength, strength)
+	_shake_left = maxf(_shake_left, seconds)
+	_shake_total = maxf(_shake_total, seconds)
+
+
+func _update_camera_shake(delta: float) -> void:
+	if _camera == null:
+		return
+	if _shake_left <= 0.0:
+		if _camera.h_offset != 0.0 or _camera.v_offset != 0.0:
+			_camera.h_offset = 0.0
+			_camera.v_offset = 0.0
+		_shake_strength = 0.0
+		_shake_total = 0.0
+		return
+	_shake_left = maxf(0.0, _shake_left - delta)
+	_shake_clock += delta
+	var k: float = _shake_left / maxf(_shake_total, 0.001)
+	var amp: float = _shake_strength * k * k
+	_camera.h_offset = sin(_shake_clock * 62.0) * amp
+	_camera.v_offset = cos(_shake_clock * 53.0) * amp * 0.8
+
+
+## Hide the character's head in first person by building a copy of the skinned
+## mesh with the head-weighted triangles removed. The arms and body stay
+## visible so attacks can be seen. The original mesh is restored on toggle off.
+func _apply_fp_cutout() -> void:
+	var skel := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel == null:
+		return
+	var head_bone: int = -1
+	for i in skel.get_bone_count():
+		if skel.get_bone_name(i).ends_with("Head"):
+			head_bone = i
+			break
+	if head_bone < 0:
+		return
+	for m in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.skin == null or mi.has_meta("fp_cutout"):
+			continue
+		var mesh := mi.mesh as ArrayMesh
+		if mesh == null:
+			continue
+		var skin := mi.skin
+		var head_binds: Array = []
+		for b in skin.get_bind_count():
+			var bname := skin.get_bind_name(b)
+			if skin.get_bind_bone(b) == head_bone or (bname != "" and bname.ends_with("Head")):
+				head_binds.append(b)
+		if head_binds.is_empty():
+			continue
+		var out := ArrayMesh.new()
+		out.blend_shape_mode = mesh.blend_shape_mode
+		for s in mesh.get_surface_count():
+			var arr := mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var bones_raw = arr[Mesh.ARRAY_BONES]
+			var weights_raw = arr[Mesh.ARRAY_WEIGHTS]
+			if bones_raw == null or weights_raw == null:
+				out.add_surface_from_arrays(mesh.surface_get_primitive_type(s), arr)
+				out.surface_set_material(s, mesh.surface_get_material(s))
+				continue
+			var bones: PackedInt32Array = bones_raw
+			var weights: PackedFloat32Array = weights_raw
+			@warning_ignore("integer_division")
+			var per_vert: int = bones.size() / maxi(verts.size(), 1)
+			var head: PackedFloat32Array = PackedFloat32Array()
+			head.resize(verts.size())
+			head.fill(0.0)
+			if per_vert > 0:
+				for v in verts.size():
+					var w: float = 0.0
+					for k in per_vert:
+						if head_binds.has(bones[v * per_vert + k]):
+							w += weights[v * per_vert + k]
+					head[v] = w
+			var indices_raw = arr[Mesh.ARRAY_INDEX]
+			var indices: PackedInt32Array = PackedInt32Array()
+			if indices_raw == null:
+				indices.resize(verts.size())
+				for v in verts.size():
+					indices[v] = v
+			else:
+				indices = indices_raw
+			var new_idx := PackedInt32Array()
+			for t in range(0, indices.size() - 2, 3):
+				var a: int = indices[t]
+				var b: int = indices[t + 1]
+				var c: int = indices[t + 2]
+				if head[a] > 0.5 and head[b] > 0.5 and head[c] > 0.5:
+					continue
+				new_idx.append(a)
+				new_idx.append(b)
+				new_idx.append(c)
+			arr[Mesh.ARRAY_INDEX] = new_idx
+			out.add_surface_from_arrays(mesh.surface_get_primitive_type(s), arr)
+			out.surface_set_material(s, mesh.surface_get_material(s))
+		mi.set_meta("fp_cutout", true)
+		mi.set_meta("fp_orig_mesh", mesh)
+		mi.mesh = out
+
+
+func _restore_fp_cutout() -> void:
+	for m in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi == null or not mi.has_meta("fp_cutout"):
+			continue
+		var orig = mi.get_meta("fp_orig_mesh")
+		if orig != null:
+			mi.mesh = orig
+		mi.remove_meta("fp_cutout")
+		mi.remove_meta("fp_orig_mesh")
+
+
+func _build_crosshair() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(root)
+	var label := Label.new()
+	label.text = "+"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 26)
+	label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.85))
+	label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.6))
+	label.add_theme_constant_override("outline_size", 4)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	label.visible = false
+	_crosshair = label
+
+
+## Toggle the first-person view. In first person the camera sits at the pivot
+## (eye height), the character's head triangles are removed from a copy of the
+## skinned mesh (arms and body stay visible so attacks can be seen) and a
+## crosshair marks the screen centre that aimed abilities use while the cursor
+## is captured. V key.
+func set_first_person(enabled: bool) -> void:
+	if _first_person == enabled:
+		return
+	_first_person = enabled
+	if _first_person:
+		_pivot.position.y = first_person_eye_height
+		_spring.spring_length = 0.0
+		var limits := _pitch_limits()
+		_pitch = clampf(_pitch, limits.x, limits.y)
+	else:
+		_pivot.position.y = camera_height
+		_spring.spring_length = camera_distance
+	if _model != null:
+		# Keep the model visible so the arms and attacks can be seen; the head
+		# triangles are removed from the mesh copy in first person.
+		_model.visible = true
+		if _first_person:
+			_apply_fp_cutout()
+		else:
+			_restore_fp_cutout()
+	if _crosshair != null:
+		_crosshair.visible = _first_person
+	_apply_camera_rotation()
+
+
+func _pitch_limits() -> Vector2:
+	if _first_person:
+		return Vector2(deg_to_rad(first_person_pitch_min_degrees), deg_to_rad(first_person_pitch_max_degrees))
+	return Vector2(deg_to_rad(pitch_min_degrees), deg_to_rad(pitch_max_degrees))
+
+
+## Swaps the visible model (and the rig hooks that depend on it). Clearing the
+## old model first keeps AnimationPlayer / Skeleton3D lookups unambiguous.
+func _load_character(id: String) -> void:
+	_char_id = id
+	_acting = false
+	_action_rooted = true
+	_action_clip = ""
+	_anim = null
+	_run_clip = ""
+	_has_idle = false
+	_root_seq += 1
+	_dash_left = 0.0
+	_paksum_ult = false
+	_fulk_dash = false
+	_ult_time = 0.0
+	_kaho_attack_cd = 0.0
+	_drunk_left = 0.0
+	_drunk_wander_timer = 0.0
+	_yoga_ult_left = 0.0
+	_yoga_vomit_cd = 0.0
+	_stun_left = 0.0
+	if _drunk_overlay != null:
+		_drunk_overlay.call("set_active", false)
+	_clear_kaho_robots()
+	if _shield != null:
+		_shield.queue_free()
+		_shield = null
+	if _john != null:
+		_john.queue_free()
+		_john = null
+	if _paksum != null:
+		_paksum.queue_free()
+		_paksum = null
+	if _fulk != null:
+		_fulk.queue_free()
+		_fulk = null
+	if _kaho != null:
+		_kaho.queue_free()
+		_kaho = null
+	if _yoga != null:
+		_yoga.queue_free()
+		_yoga = null
+	for child in _model.get_children():
+		_model.remove_child(child)
+		child.queue_free()
+
+	# Model facing/scale live here, not in the scene file, so the inspector
+	# values above are the single source of truth.
+	_model.rotation.y = PI if model_faces_positive_z else 0.0
+	_model.scale = Vector3.ONE * model_scale
+
+	var path: String = CHARACTER_MODELS.get(id, "")
+	if path != "" and ResourceLoader.exists(path):
+		var packed: PackedScene = load(path)
+		if packed != null:
+			_model.add_child(packed.instantiate())
+	else:
+		push_warning("Player: missing character model %s" % path)
+
+	_anim = _model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if _anim:
+		_run_clip = _resolve_clip()
+		if _run_clip != "":
+			_anim.playback_default_blend_time = clip_blend_seconds
+			_anim.play(_run_clip)
+			_anim.speed_scale = 0.0
+		else:
+			push_warning("Player: the model has no animation clips.")
+	else:
+		# The rig-driven characters (John, Paksum, Fulk, Kaho) ship no clips;
+		# their poses come from scripts. Only Cyt needs an AnimationPlayer.
+		if id == "cyt":
+			push_warning("Player: the model has no AnimationPlayer.")
+
+	if id == "cyt":
+		if _anim and _run_clip != "":
+			_build_generated_clips()
+			_anim.animation_finished.connect(_on_animation_finished)
+	elif id == "john":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: John model has no Skeleton3D.")
+		else:
+			_john = JohnRig.new()
+			add_child(_john)
+			_john.setup(skeleton, _model, _visual)
+			_john.spawned_cross.connect(_on_john_cross)
+	elif id == "paksum":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Paksum model has no Skeleton3D.")
+		else:
+			_paksum = PaksumRig.new()
+			add_child(_paksum)
+			_paksum.setup(skeleton, _model, _visual)
+	elif id == "fulk":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Fulk model has no Skeleton3D.")
+		else:
+			_fulk = FulkRig.new()
+			add_child(_fulk)
+			_fulk.setup(skeleton, _model, _visual)
+	elif id == "kaho":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Kaho model has no Skeleton3D.")
+		else:
+			_kaho = KahoRig.new()
+			add_child(_kaho)
+			_kaho.setup(skeleton, _model, _visual)
+	elif id == "yoga":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Yoga model has no Skeleton3D.")
+		else:
+			_yoga = YogaRig.new()
+			add_child(_yoga)
+			_yoga.setup(skeleton, _model, _visual)
+			_yoga.spawned_can.connect(_on_yoga_can)
+	if _first_person:
+		_apply_fp_cutout()
+
+
+func select_character(id: String) -> void:
+	if not CHARACTER_MODELS.has(id) or id == _char_id:
+		return
+	_load_character(id)
+	if _hud != null:
+		_hud.set_current(id)
+	if _skill_hud != null:
+		_skill_hud.set_current(id)
+	_update_skill_hud()
+
+
+func _on_john_cross(origin: Vector3, facing: Vector3) -> void:
+	var cross := ThrowCrossScene.instantiate() as Node3D
+	if cross == null:
+		return
+	get_parent().add_child(cross)
+	cross.global_position = origin
+	cross.launch(facing)
+
+
+## Yoga's thrown beer can. While he is drunk (special) the can's size rolls
+## randomly between 4x and 6x; the hit radius grows with it.
+func _on_yoga_can(origin: Vector3, facing: Vector3) -> void:
+	var can := BeerCanScene.instantiate() as Node3D
+	if can == null:
+		return
+	var size_mult: float = 1.0
+	if _yoga != null and bool(_yoga.drunk):
+		size_mult = randf_range(4.0, 6.0)
+	get_parent().add_child(can)
+	can.global_position = origin
+	can.call("launch", facing, size_mult)
+
+
+## Yoga's ultimate throw-up attack: fans two big liquid puddles out in front of
+## him. Each puddle splashes the destructibles it lands on (buildings shake and
+## break) and stuns any other player caught in it.
+func _yoga_vomit_attack() -> void:
+	if _yoga == null or _yoga_vomit_cd > 0.0:
+		return
+	_yoga_vomit_cd = yoga_vomit_attack_cooldown
+	_yoga.vomit_pulse()
+	var base_dir: Vector3 = _facing()
+	base_dir.y = 0.0
+	if base_dir.length() < 0.01:
+		base_dir = Vector3.FORWARD
+	base_dir = base_dir.normalized()
+	for i in 2:
+		var yaw_off: float = deg_to_rad(randf_range(-30.0, 30.0))
+		var reach: float = randf_range(1.2, 2.0) if i == 0 else randf_range(3.2, 4.6)
+		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
+		var mult: float = randf_range(0.85, 1.15) if i == 0 else randf_range(0.7, 0.95)
+		var pos: Vector3 = global_position + dir * reach
+		pos.y = 0.02
+		_spawn_yoga_vomit(pos, yoga_vomit_radius * mult)
+
+
+## Drops one liquid puddle at world `pos` with the given blob radius.
+func _spawn_yoga_vomit(pos: Vector3, blob_radius: float) -> void:
+	var blob: Node3D = YogaVomitScript.new()
+	if blob == null:
+		return
+	blob.set("radius", blob_radius)
+	blob.set("stun_time", yoga_vomit_stun)
+	blob.set("break_damage", yoga_vomit_damage)
+	blob.set("caster", self)
+	var parent: Node = get_parent()
+	if parent is Node3D:
+		blob.position = (parent as Node3D).to_local(pos)
+	else:
+		blob.position = pos
+	parent.add_child(blob)
+
+
+## Stunned by Yoga's vomit (or another player): input and actions are ignored
+## until the timer runs out.
+func apply_stun(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	_stun_left = maxf(_stun_left, seconds)
+
+
+func is_stunned() -> bool:
+	return _stun_left > 0.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var motion := event as InputEventMouseMotion
+		_yaw -= motion.relative.x * mouse_sensitivity
+		var limits := _pitch_limits()
+		_pitch = clampf(
+			_pitch - motion.relative.y * mouse_sensitivity,
+			limits.x,
+			limits.y,
+		)
+		_apply_camera_rotation()
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode < KEY_1 + CHARACTER_ORDER.size():
+		select_character(CHARACTER_ORDER[event.physical_keycode - KEY_1])
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+		set_first_person(not _first_person)
+	elif event is InputEventKey and event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event.is_action_pressed("attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _stun_left <= 0.0:
+			play_attack()
+	elif event.is_action_pressed("special"):
+		if _stun_left <= 0.0:
+			play_special()
+	elif event.is_action_pressed("ultimate"):
+		if _stun_left <= 0.0:
+			play_ult()
+	elif event is InputEventMouseButton and event.pressed:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _physics_process(delta: float) -> void:
+	_tick_skills(delta)
+	_update_kaho_trail()
+	if _stun_left > 0.0:
+		_stun_left = maxf(0.0, _stun_left - delta)
+	# Yoga's ultimate: the timer only tracks the window. The throw-up itself is
+	# triggered by attacking (play_attack -> _yoga_vomit_attack) and he stays
+	# free to stagger around like when he is drunk.
+	if _char_id == "yoga":
+		if _yoga_ult_left > 0.0:
+			_yoga_ult_left = maxf(0.0, _yoga_ult_left - delta)
+		if _yoga_vomit_cd > 0.0:
+			_yoga_vomit_cd = maxf(0.0, _yoga_vomit_cd - delta)
+	# Paksum's ZONE: only the timer runs here. While it lasts the special dash
+	# is upgraded to the wide snake strafe (handled below).
+	if _char_id == "paksum" and _paksum != null:
+		if _paksum_ult:
+			_ult_time += delta
+			if _ult_time >= PaksumRig.ULT_TIME or not bool(_paksum.in_ult):
+				_paksum_ult = false
+				_paksum.stop_ult()
+		if _dash_left > 0.0:
+			_physics_paksum_dash(delta)
+			return
+	if _char_id == "fulk" and _fulk != null and _fulk_dash:
+		_physics_fulk_dash(delta)
+		return
+	var flying: bool = _john != null and bool(_john.in_ult)
+	if not is_on_floor() and not flying:
+		velocity.y -= _gravity * delta
+
+	# A gesture roots the character: no input, no jump, and the deceleration
+	# below brings him to a stop within ~0.1 s. Action clips started with
+	# root=false keep playing while the body stays free to move.
+	var rooted := _acting and _action_rooted
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not rooted and not flying and _stun_left <= 0.0:
+		var jump_v: float = jump_velocity
+		if _fulk != null and bool(_fulk.in_ult):
+			jump_v *= fulk_ult_jump_mult
+		velocity.y = jump_v
+	if flying:
+		# John hovers during his ultimate; Space rises, Ctrl descends.
+		velocity.y = 0.0
+		if Input.is_action_pressed("jump") and not rooted:
+			velocity.y = ult_fly_speed
+		elif Input.is_action_pressed("descend"):
+			velocity.y = -ult_fly_speed
+		if global_position.y < 0.0:
+			global_position.y = 0.0
+			velocity.y = maxf(velocity.y, 0.0)
+
+	# Wish direction in world space, relative to where the camera is looking.
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if rooted or _stun_left > 0.0:
+		input_dir = Vector2.ZERO
+	var wish := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, _yaw)
+	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	var has_input := wish.length_squared() > 0.01
+	# Yoga's special leaves him drunk for a while: when he walks, the direction
+	# wanders inside a 90-degree cone in front of where he is facing.
+	if _char_id == "yoga" and _drunk_left > 0.0:
+		_drunk_left = maxf(0.0, _drunk_left - delta)
+		_drunk_wander_timer -= delta
+		if _drunk_wander_timer <= 0.0:
+			_drunk_wander_timer = randf_range(0.35, 0.6)
+			_drunk_angle = randf_range(-PI * 0.25, PI * 0.25)
+		if has_input and not rooted and _stun_left <= 0.0:
+			# Anchor the 90-degree cone on the direction the player is asking
+			# for (camera-relative input), not on his current facing, so the
+			# heading never drifts outside the front cone.
+			var base_wish := Vector3(wish.x, 0.0, wish.z)
+			if base_wish.length() > 0.01:
+				wish = base_wish.normalized().rotated(Vector3.UP, _drunk_angle)
+		if _drunk_left <= 0.0:
+			if _yoga != null:
+				_yoga.set_drunk(false)
+			if _drunk_overlay != null:
+				_drunk_overlay.set_active(false)
+	var target := wish * speed if has_input else Vector3.ZERO
+
+	# Accelerate horizontally; keep vertical velocity from gravity/jump.
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	var accel := ground_acceleration if is_on_floor() else air_acceleration
+	if not has_input and is_on_floor():
+		accel = ground_deceleration
+	horizontal = horizontal.move_toward(Vector3(target.x, 0.0, target.z), accel * delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+
+	if is_on_floor() and has_input and not rooted:
+		# Walk up low lips (road asphalt, building base slabs) by lifting the
+		# body, moving forward and dropping back onto the higher floor.
+		if _try_step_up(delta):
+			_face_movement(wish, delta)
+			_drive_animation(horizontal.length())
+			_kick_contacts(Vector3(velocity.x, 0.0, velocity.z))
+			return
+	# move_and_slide zeroes the blocked component of velocity when we hit a
+	# rigid body, so remember the walk direction before the slide for the kick.
+	var drive := Vector3(velocity.x, 0.0, velocity.z)
+	move_and_slide()
+	_kick_contacts(drive)
+	_face_movement(wish if has_input else Vector3.ZERO, delta)
+	_drive_animation(horizontal.length())
+
+
+## Paksum's special: a short straight dash in `_dash_dir`, or - while ZONE is
+## active - the enhanced snake strafe: a longer dash that weaves side to side
+## (wide S-shaped crossover, lateral amplitude `paksum_ult_side`). Keeps gravity
+## on the vertical axis, destroys shards along the path and kicks props away.
+## Ends when `_dash_left` runs out.
+func _physics_paksum_dash(delta: float) -> void:
+	_dash_left -= delta
+	if _dash_left <= 0.0:
+		_dash_left = 0.0
+		_dash_strafe = false
+		return
+	var vy: float = 0.0 if is_on_floor() else velocity.y - _gravity * delta
+	if _dash_strafe and _paksum_ult:
+		var t: float = maxf(paksum_strafe_time - _dash_left, 0.0)
+		var w: float = TAU / maxf(paksum_ult_period, 0.1)
+		var lat_vel: float = paksum_ult_side * w * cos(w * t)
+		var strafe_vel: Vector3 = _dash_dir * paksum_ult_speed + _dash_side * lat_vel
+		velocity = Vector3(strafe_vel.x, 0.0, strafe_vel.z) + Vector3(0.0, vy, 0.0)
+		_paksum.face_dir(strafe_vel)
+		move_and_slide()
+		_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), paksum_ult_hit_radius, paksum_ult_damage, strafe_vel)
+		_drive_animation(paksum_ult_speed)
+		return
+	velocity = Vector3(_dash_dir.x, 0.0, _dash_dir.z) * paksum_dash_speed + Vector3(0.0, vy, 0.0)
+	_visual.rotation.y = atan2(-_dash_dir.x, -_dash_dir.z)
+	move_and_slide()
+	_damage_and_kick(global_position + Vector3(0.0, 0.9, 0.0), 1.0, 80.0, _dash_dir)
+	_drive_animation(paksum_dash_speed)
+
+
+## Fulk's Hulk-mode super dash toward the cursor (see _start_fulk_dash).
+## Shoots him at fulk_dash_speed to the ray's ground/solid hit point; on
+## arrival (or when a wall/building blocks him) it triggers ONLY the big
+## sphere slam effect - no extra slam attack animation.
+func _physics_fulk_dash(delta: float) -> void:
+	_dash_left -= delta
+	var dir: Vector3 = _dash_dir
+	if dir.length() < 0.001:
+		dir = _facing()
+	dir = dir.normalized()
+	var flat_dir: Vector3 = Vector3(dir.x, 0.0, dir.z)
+	if flat_dir.length() > 0.01:
+		flat_dir = flat_dir.normalized()
+		_visual.rotation.y = atan2(-flat_dir.x, -flat_dir.z)
+	# Actual 3D distance to the aim point. A flat-only remaining step froze
+	# the dash in mid-air when looking straight down, so steer along the full
+	# 3D vector toward the target and stop only when he really arrives.
+	var to_target: Vector3 = _fulk_dash_target - global_position
+	var rem: float = to_target.length()
+	if rem > 0.001:
+		dir = to_target / rem
+		flat_dir = Vector3(dir.x, 0.0, dir.z)
+		if flat_dir.length() > 0.01:
+			flat_dir = flat_dir.normalized()
+			_visual.rotation.y = atan2(-flat_dir.x, -flat_dir.z)
+	var step: float = minf(fulk_dash_speed * delta, maxf(rem, 0.0))
+	velocity = dir * (step / maxf(delta, 0.0001))
+	var before: Vector3 = global_position
+	move_and_slide()
+	var moved: float = global_position.distance_to(before)
+	var blocked: bool = moved < step * 0.55
+	var rem_after: float = _fulk_dash_target.distance_to(global_position)
+	if _dash_left <= 0.0 or blocked or rem_after <= 0.12:
+		_dash_left = 0.0
+		_fulk_dash = false
+		velocity = Vector3.ZERO
+		if _fulk != null:
+			_fulk.stop_dash()
+			_fulk.ultimate_slam_effect()
+		return
+	_drive_animation(fulk_dash_speed)
+
+
+func _damage_and_kick(center: Vector3, radius: float, damage: float, dir: Vector3) -> void:
+	get_tree().call_group("destructible", "damage_at", center, radius, damage)
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length() < 0.01:
+		flat = _facing()
+	flat = flat.normalized()
+	for body in get_tree().get_nodes_in_group("kickable"):
+		if body is Node3D and body.has_method("kick"):
+			var off: Vector3 = (body as Node3D).global_position - center
+			if Vector2(off.x, off.z).length() <= radius + 0.2 and absf(off.y) <= 1.5:
+				body.kick(flat, 1.4)
+
+
+## Kickable props (the basketball) get a nudge whenever Cyt walks into them.
+## `desired` is the horizontal velocity we were trying to move with this frame:
+## move_and_slide already zeroed `velocity` on the blocked axis by the time the
+## ball collision is reported.
+func _kick_contacts(desired: Vector3) -> void:
+	var horizontal := Vector3(desired.x, 0.0, desired.z)
+	if horizontal.length() < 0.4:
+		return
+	var dir := horizontal.normalized()
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var body := col.get_collider()
+		if body == null or not body.is_in_group("kickable") or not body.has_method("kick"):
+			continue
+		# Only kick when we are actually walking into it (not brushed from behind).
+		if col.get_normal().dot(-dir) < 0.2:
+			continue
+		body.kick(dir)
+
+
+func _try_step_up(delta: float) -> bool:
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	if motion.length_squared() < 0.000001:
+		return false
+	var from := global_transform
+	# Only when a plain horizontal move would be blocked.
+	if not test_move(from, motion):
+		return false
+	var up := Vector3(0.0, step_height, 0.0)
+	if test_move(from, up):
+		return false
+	var raised := from.translated(up)
+	if test_move(raised, motion):
+		return false
+	var raised_fwd := raised.translated(motion)
+	var col := KinematicCollision3D.new()
+	# Drop back down: must hit a walkable floor within step_height.
+	if not test_move(raised_fwd, -up, col):
+		return false
+	if col.get_normal().dot(Vector3.UP) < cos(floor_max_angle):
+		return false
+	var landed := raised_fwd.origin + col.get_travel()
+	if landed.y - from.origin.y <= 0.005:
+		return false
+	global_position = landed
+	velocity.y = 0.0
+	return true
+
+
+func _face_movement(wish: Vector3, delta: float) -> void:
+	if wish.length_squared() < 0.01:
+		return
+	# While a throw animation owns the body, keep the aimed facing locked so
+	# steering doesn't rotate him away from the aim (and back on the next
+	# attack) when the player spams attacks while moving/strafing.
+	if _john != null and _john.is_throwing():
+		return
+	if _yoga != null and _yoga.is_throwing():
+		return
+	# Body forward is -Z, so the yaw that points -Z along `wish`.
+	var target_yaw := atan2(-wish.x, -wish.z)
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
+
+
+func _drive_animation(speed: float) -> void:
+	if _yoga != null:
+		_yoga.set_speed(speed)
+		return
+	if _paksum != null:
+		_paksum.set_speed(speed)
+		return
+	if _fulk != null:
+		_fulk.set_speed(speed)
+		return
+	if _kaho != null:
+		_kaho.set_speed(speed)
+		return
+	if not _anim or _run_clip == "":
+		return
+	# The swing owns the skeleton until it finishes; see animation_finished.
+	if _acting:
+		return
+	if speed < 0.15:
+		if _has_idle:
+			# Stand still in the generated upright pose instead of freezing the
+			# run cycle mid-stride, which left him hunched forward.
+			_anim.speed_scale = 1.0
+			_play_clip(IDLE_CLIP)
+		else:
+			_anim.speed_scale = 0.0
+		return
+	_anim.speed_scale = clampf(speed / maxf(anim_reference_speed, 0.01), 0.5, 1.6)
+	_play_clip(_run_clip)
+
+
+func _play_clip(clip: String) -> void:
+	if _anim.current_animation != clip or not _anim.is_playing():
+		_anim.play(clip)
+
+
+## Plays the hand-authored wheel slam. Public so a test driver can trigger it
+## without faking input. See scripts/characters/attack_wheel.gd.
+func play_attack() -> void:
+	if _char_id == "john":
+		if _john == null:
+			return
+		var throw_from: Vector3 = global_position + Vector3(0.0, 1.2, 0.0)
+		var aim: Vector3 = aim_direction(throw_from)
+		# Only re-aim when a new throw actually starts. Clicks that arrive
+		# while the throw animation still plays are ignored, otherwise spamming
+		# the attack kept snapping the facing to the cursor every click.
+		# Normal attacks do not root the body: he can keep moving while the
+		# throw animation plays.
+		if _john.start_throw(aim):
+			_turn_visual_to(aim)
+		return
+	if _char_id == "paksum":
+		if _paksum != null:
+			_paksum.start_attack()
+		return
+	if _char_id == "fulk":
+		if _fulk == null:
+			return
+		if bool(_fulk.in_ult):
+			# Hulk mode: attack tries the cursor-aimed super dash; only works
+			# when the cursor ray actually hits something solid.
+			_start_fulk_dash()
+			return
+		_fulk.start_attack()
+		return
+	if _char_id == "yoga":
+		if _yoga == null:
+			return
+		if bool(_yoga.in_ult):
+			# In the ultimate the attack is the throw-up: two big puddles in
+			# front of him. No root, so he keeps staggering around.
+			_yoga_vomit_attack()
+			return
+		var throw_from: Vector3 = global_position + Vector3(0.0, 1.2, 0.0)
+		var aim: Vector3 = aim_direction(throw_from)
+		if _yoga.start_throw(aim):
+			_turn_visual_to(aim)
+		return
+	if _char_id == "kaho":
+		_kaho_command_attack()
+		return
+	if _char_id != "cyt":
+		return
+	# Two variants exist: one borrows the run cycle for the legs (so the swing
+	# works while moving) and one holds the legs still (so a stationary character
+	# does not jog in place while the arms wheel). Pick at the moment of the
+	# swing and never mid-clip, otherwise the blend would pop.
+	if _start_action(ATTACK_CLIP if _wants_run_legs() else ATTACK_STAND_CLIP, false):
+		_land_slam()
+
+
+## The wheel slam's shockwave: after `slam_hit_time` seconds, hit every
+## destructible within `slam_radius` of the point in front of Cyt.
+func _land_slam() -> void:
+	await get_tree().create_timer(slam_hit_time).timeout
+	if not is_inside_tree():
+		return
+	var slam_center: Vector3 = global_position + _facing()
+	get_tree().call_group("destructible", "damage_at", slam_center, slam_radius, slam_damage)
+	# The wheel slam also punts any kickable (basketball) in reach.
+	for body in get_tree().get_nodes_in_group("kickable"):
+		if body.has_method("kick") and body is Node3D:
+			var offset: Vector3 = (body as Node3D).global_position - slam_center
+			if Vector2(offset.x, offset.z).length() <= slam_radius and absf(offset.y) <= 1.5:
+				body.kick(_facing(), 1.4)
+
+
+## Call the police: the gesture first, then the car drives in from behind Cyt
+## along the direction Cyt is facing. See scripts/vehicles/police_car.gd.
+func play_special() -> void:
+	if not _skill_ready("q"):
+		return
+	if _char_id == "john":
+		if _start_cross_shield():
+			_begin_skill("q", john_shield_cooldown, john_shield_duration)
+		return
+	if _char_id == "paksum":
+		if _start_paksum_dash():
+			_begin_skill("q", paksum_dash_cooldown, 0.0)
+		return
+	if _char_id == "fulk":
+		if _fulk == null:
+			return
+		# Ground slam goes in the direction he is already facing; only the
+		# ultimate dash aims with the cursor.
+		if _fulk.start_slam(false):
+			_root_for(FulkRig.SLAM_TIME)
+		return
+	if _char_id == "yoga":
+		if _yoga == null:
+			return
+		if bool(_yoga.start_drink()):
+			_begin_skill("q", yoga_drink_cooldown, yoga_drink_duration)
+			_root_for(float(YogaRig.DRINK_TIME))
+			_drunk_left = yoga_drink_duration
+			_drunk_wander_timer = 0.0
+			_yoga.set_drunk(true)
+			if _drunk_overlay != null:
+				_drunk_overlay.set_active(true)
+		return
+	if _char_id == "kaho":
+		_kaho_command_special()
+		return
+	if _char_id != "cyt":
+		return
+	var aim: Vector3 = aim_flat_direction(global_position)
+	_turn_visual_to(aim)
+	if _start_action(SPECIAL_CLIP):
+		_begin_skill("q", cyt_special_cooldown, 0.0)
+		_call_police_car(aim)
+
+
+## Cyt: right hand raised in front of the face, then an 8 s domain expansion.
+## John: 10 s static ultimate (book, cross, halo) with flight and free throws.
+func play_ult() -> void:
+	if not _skill_ready("r"):
+		return
+	if _char_id == "john":
+		if _john != null and bool(_john.start_ult()):
+			_begin_skill("r", john_ult_cooldown, float(JohnRig.ULT_TIME))
+		return
+	if _char_id == "paksum":
+		if _start_paksum_ult():
+			_begin_skill("r", paksum_ult_cooldown, float(PaksumRig.ULT_TIME))
+		return
+	if _char_id == "fulk":
+		if _fulk != null and bool(_fulk.start_ult()):
+			_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
+		return
+	if _char_id == "yoga":
+		if _yoga == null:
+			return
+		if bool(_yoga.start_ult()):
+			_begin_skill("r", yoga_ult_cooldown, yoga_ult_duration)
+			_yoga_ult_left = yoga_ult_duration
+			_yoga_vomit_cd = 0.0
+			# The ultimate also makes him drunk: same random stagger movement
+			# and the same screen filter as the special, for the whole window.
+			_drunk_left = yoga_ult_duration
+			_drunk_wander_timer = 0.0
+			_yoga.set_drunk(true)
+			if _drunk_overlay != null:
+				_drunk_overlay.set_active(true)
+		return
+	if _char_id == "kaho":
+		_kaho_command_ult()
+		return
+	if _char_id != "cyt":
+		return
+	if _start_action(ULT_CLIP, false):
+		_begin_skill("r", cyt_ult_cooldown, domain_duration)
+		_spawn_domain()
+
+
+## Roots the body until `seconds` pass (or the character is switched). Used by
+## the rig-driven characters, whose attacks do not go through an AnimationPlayer
+## clip that could report `animation_finished`.
+func _root_for(seconds: float) -> void:
+	_acting = true
+	_action_rooted = true
+	_root_seq += 1
+	var seq := _root_seq
+	await get_tree().create_timer(seconds).timeout
+	if not is_inside_tree():
+		return
+	if seq == _root_seq:
+		_acting = false
+
+
+func _start_cross_shield() -> bool:
+	if _shield != null and is_instance_valid(_shield):
+		return false
+	var shield: Node3D = CrossShieldScript.new()
+	shield.duration = john_shield_duration
+	shield.radius = john_shield_radius
+	shield.holder = self
+	get_parent().add_child(shield)
+	shield.global_position = global_position
+	_shield = shield
+	return true
+
+
+func _start_paksum_dash() -> bool:
+	if _paksum == null or bool(_paksum.dashing):
+		return false
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var wish := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, _yaw)
+	var dir: Vector3 = wish.normalized() if wish.length() > 0.01 else _facing()
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		dir = Vector3.FORWARD
+	_dash_dir = dir.normalized()
+	_dash_side = Vector3(-_dash_dir.z, 0.0, _dash_dir.x)
+	# While ZONE is active the special becomes the enhanced snake strafe.
+	var enhanced: bool = _paksum_ult and bool(_paksum.in_ult)
+	_dash_strafe = enhanced
+	_dash_left = paksum_strafe_time if enhanced else paksum_dash_time
+	_paksum.start_dash(_dash_left)
+	return true
+
+
+func _start_paksum_ult() -> bool:
+	if _paksum == null or bool(_paksum.in_ult) or bool(_paksum.dashing):
+		return false
+	# ZONE only turns the buff on; the special is upgraded separately when cast.
+	_ult_time = 0.0
+	_paksum_ult = true
+	_paksum.start_ult()
+	return true
+
+
+## Fulk's Hulk-mode attack: dash toward the world point under the cursor, but
+## only while airborne (so he has to jump first) and only when the cursor
+## actually rests on something solid ("if cursor didn't touch ground or stuff,
+## he can't slam"). The dash ends in a big slam; the ult stays active.
+func _start_fulk_dash() -> void:
+	if _fulk == null or _fulk_dash:
+		return
+	# The Hulk dash is airborne-only: jumping first is the constraint that stops
+	# him from spamming slams on the ground.
+	if is_on_floor():
+		return
+	# The camera draws a ray through the cursor/crosshair; the dash only works
+	# when that ray actually touches the ground (or any other solid). Fulk
+	# shoots himself straight at the hit point (full 3D direction), then slams
+	# on arrival.
+	var hit: Dictionary = aim_hit()
+	if hit.is_empty():
+		return
+	var target: Vector3 = hit["position"]
+	var from: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
+	var to: Vector3 = target - from
+	var dist: float = to.length()
+	if dist < 0.05:
+		# Aiming at his own feet: slam right here; the ult stays active.
+		_dash_dir = _facing()
+		_fulk.ultimate_slam_effect()
+		return
+	_dash_dir = to / dist
+	_fulk_dash_target = target
+	var flat_aim: Vector3 = Vector3(_dash_dir.x, 0.0, _dash_dir.z)
+	if flat_aim.length() > 0.01:
+		_visual.rotation.y = atan2(-flat_aim.x, -flat_aim.z)
+	var t: float = clampf(dist / maxf(fulk_dash_speed, 0.1), fulk_dash_min_time, fulk_dash_max_time)
+	_dash_left = t
+	_fulk_dash = true
+	_fulk.start_dash(t)
+
+
+func _spawn_domain() -> void:
+	if not is_inside_tree():
+		return
+	if get_tree().get_nodes_in_group("domain_zone").size() > 0:
+		return
+	var dome := DomainExpansionScript.new()
+	dome.radius = domain_radius
+	dome.duration = domain_duration
+	get_parent().add_child(dome)
+	dome.global_position = Vector3(global_position.x, 0.0, global_position.z)
+
+
+func _start_action(clip: String, root: bool = true) -> bool:
+	if _anim == null or _acting or not _anim.has_animation(clip):
+		return false
+	_acting = true
+	_action_rooted = root
+	_action_clip = clip
+	_anim.speed_scale = 1.0
+	_anim.play(clip)
+	return true
+
+
+## True when the player is actually asking to move. Read from the input map, not
+## from velocity: a shove or a slide should not start the legs running.
+func _wants_run_legs() -> bool:
+	var dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	return dir.length() > 0.1
+
+
+func _on_animation_finished(anim_name: StringName) -> void:
+	if String(anim_name) == _action_clip:
+		_acting = false
+		_action_clip = ""
+
+
+func _call_police_car(direction: Vector3 = Vector3.ZERO) -> void:
+	# Horizontal aim toward the cursor, captured when the special is cast.
+	var facing: Vector3 = direction
+	if facing.length() < 0.01:
+		facing = _facing()
+	facing.y = 0.0
+	facing = facing.normalized()
+	await get_tree().create_timer(car_spawn_delay).timeout
+	if not is_inside_tree():
+		return
+	var car := PoliceCarScene.instantiate() as Node3D
+	if car == null:
+		return
+	car.position = global_position - facing * car_spawn_distance
+	get_parent().add_child(car)
+	if car.has_method("launch"):
+		car.launch(facing)
+
+
+## The direction the character model is pointing, in world space.
+func _facing() -> Vector3:
+	return -_visual.global_basis.z
+
+
+# --- targeting (cursor aim) ---------------------------------------------------
+# Attacks and aimed abilities use these helpers so they follow roughly where
+# the cursor is (the screen centre while the mouse is captured).
+
+## Result of the cursor ray (empty Dictionary when the cursor hits nothing).
+func aim_hit(max_distance: float = 60.0) -> Dictionary:
+	var viewport := get_viewport()
+	var cam := viewport.get_camera_3d()
+	if cam == null:
+		return {}
+	var screen_pos: Vector2 = viewport.get_mouse_position()
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		screen_pos = viewport.get_visible_rect().size * 0.5
+	var origin: Vector3 = cam.project_ray_origin(screen_pos)
+	var normal: Vector3 = cam.project_ray_normal(screen_pos)
+	var end: Vector3 = origin + normal * max_distance
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return {}
+	var query := PhysicsRayQueryParameters3D.create(origin, end)
+	query.exclude = [get_rid()]
+	query.collide_with_areas = false
+	return space.intersect_ray(query)
+
+
+## World point under the cursor: casts a ray from the active camera through the
+## cursor position and returns the first solid hit, or a far point along the
+## ray when it hits nothing.
+func aim_point(max_distance: float = 60.0) -> Vector3:
+	var hit: Dictionary = aim_hit(max_distance)
+	if not hit.is_empty():
+		return hit["position"]
+	var viewport := get_viewport()
+	var cam := viewport.get_camera_3d()
+	if cam == null:
+		return global_position + _facing() * max_distance * 0.25
+	var screen_pos: Vector2 = viewport.get_mouse_position()
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		screen_pos = viewport.get_visible_rect().size * 0.5
+	return cam.project_ray_origin(screen_pos) + cam.project_ray_normal(screen_pos) * max_distance
+
+
+## Unit direction from `from` (world) toward the cursor's world point.
+func aim_direction(from: Vector3, max_distance: float = 60.0) -> Vector3:
+	var d: Vector3 = aim_point(max_distance) - from
+	if d.length() < 0.05:
+		return _facing()
+	return d.normalized()
+
+
+## Same, flattened to XZ for ground effects (e.g. the police car).
+func aim_flat_direction(from: Vector3, max_distance: float = 60.0) -> Vector3:
+	var d: Vector3 = aim_point(max_distance) - from
+	d.y = 0.0
+	if d.length() < 0.05:
+		return _facing()
+	return d.normalized()
+
+
+## Turn the body toward a horizontal direction so attacks read as aimed.
+func _turn_visual_to(dir: Vector3) -> void:
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length() > 0.01:
+		_visual.rotation.y = atan2(-flat.x, -flat.z)
+
+
+## Builds the clips that have no authored asset yet - the stand-in idle, the
+## wheel slam and the two gestures - into one "generated" library.
+func _build_generated_clips() -> void:
+	var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skeleton == null:
+		push_warning("Player: no Skeleton3D, cannot build generated clips.")
+		return
+	var source_lib := _anim.get_animation_library("")
+	if source_lib == null or not source_lib.has_animation(_run_clip):
+		push_warning("Player: run clip is not in the default animation library.")
+		return
+	var source: Animation = source_lib.get_animation(_run_clip)
+
+	var lib := AnimationLibrary.new()
+	if use_generated_idle:
+		lib.add_animation("Idle", IdlePoseBuilder.build(skeleton, source))
+		_has_idle = true
+	lib.add_animation("AttackWheel", AttackWheelBuilder.build(skeleton, source, true))
+	lib.add_animation("AttackWheelStand", AttackWheelBuilder.build(skeleton, source, false))
+	lib.add_animation("SpecialCall", GesturePoseBuilder.build_special(skeleton, source))
+	lib.add_animation("UltDomain", GesturePoseBuilder.build_ult(skeleton, source))
+	_anim.add_animation_library("generated", lib)
+
+
+func _apply_camera_rotation() -> void:
+	_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
+
+
+func _resolve_clip() -> String:
+	# Prefer a run cycle, otherwise take whatever the file shipped with.
+	var fallback := ""
+	for lib_name in _anim.get_animation_library_list():
+		var lib := _anim.get_animation_library(lib_name)
+		for clip in lib.get_animation_list():
+			if clip.to_lower().contains("run"):
+				return clip
+			if fallback == "":
+				fallback = clip
+	return fallback
+
+
+# --- skill cooldowns + HUD ---------------------------------------------------
+
+func _skill_key(kind: String) -> String:
+	return "%s_%s" % [_char_id, kind]
+
+
+func _skill_ready(kind: String) -> bool:
+	var k: String = _skill_key(kind)
+	return float(_skill_cd.get(k, 0.0)) <= 0.0 and float(_skill_dur.get(k, 0.0)) <= 0.0
+
+
+## Starts a skill's timer bookkeeping. A skill with a duration starts its
+## cooldown only when the duration runs out.
+func _begin_skill(kind: String, cooldown: float, duration: float) -> void:
+	var k: String = _skill_key(kind)
+	_skill_total[k] = maxf(cooldown, 0.0)
+	_skill_dur_total[k] = maxf(duration, 0.0)
+	_skill_dur[k] = maxf(duration, 0.0)
+	_skill_cd[k] = 0.0 if duration > 0.0 else maxf(cooldown, 0.0)
+
+
+func _tick_skills(delta: float) -> void:
+	for k in _skill_dur.keys():
+		var d: float = float(_skill_dur[k])
+		if d > 0.0:
+			d = maxf(0.0, d - delta)
+			_skill_dur[k] = d
+			if d <= 0.0:
+				_skill_cd[k] = float(_skill_total.get(k, 0.0))
+	for k in _skill_cd.keys():
+		var c: float = float(_skill_cd[k])
+		if c > 0.0:
+			_skill_cd[k] = maxf(0.0, c - delta)
+	if _kaho_attack_cd > 0.0:
+		_kaho_attack_cd = maxf(0.0, _kaho_attack_cd - delta)
+	_update_skill_hud()
+
+
+func _update_skill_hud() -> void:
+	if _skill_hud == null:
+		return
+	var qk: String = "%s_q" % _char_id
+	var rk: String = "%s_r" % _char_id
+	var q_enabled: bool = true
+	var r_enabled: bool = true
+	if _char_id == "kaho":
+		q_enabled = _kaho_robots.size() > 0
+		r_enabled = _kaho_robots.size() < kaho_robot_max
+	_skill_hud.update_slots(
+		float(_skill_cd.get(qk, 0.0)), float(_skill_total.get(qk, 0.0)),
+		float(_skill_dur.get(qk, 0.0)), float(_skill_dur_total.get(qk, 0.0)), q_enabled,
+		float(_skill_cd.get(rk, 0.0)), float(_skill_total.get(rk, 0.0)),
+		float(_skill_dur.get(rk, 0.0)), float(_skill_dur_total.get(rk, 0.0)), r_enabled,
+	)
+
+
+# --- Kaho: spider-bot summons ------------------------------------------------
+
+func _clear_kaho_robots() -> void:
+	for bot in _kaho_robots:
+		if is_instance_valid(bot):
+			bot.queue_free()
+	_kaho_robots.clear()
+	_kaho_trail.clear()
+
+
+func _update_kaho_trail() -> void:
+	if _char_id != "kaho":
+		return
+	var p: Vector3 = global_position
+	if _kaho_trail.is_empty():
+		_kaho_trail.append(p)
+		return
+	var last: Vector3 = _kaho_trail[_kaho_trail.size() - 1]
+	if Vector2(p.x - last.x, p.z - last.z).length() >= KAHO_TRAIL_STEP:
+		_kaho_trail.append(p)
+		while _kaho_trail.size() > KAHO_TRAIL_MAX:
+			_kaho_trail.pop_front()
+
+
+## Point on the walked trail that lies `back` metres behind the player.
+func kaho_trail_point(back: float) -> Vector3:
+	var head: Vector3 = global_position
+	if _kaho_trail.is_empty():
+		return head - _facing() * back
+	var newest: Vector3 = _kaho_trail[_kaho_trail.size() - 1]
+	var d: float = Vector2(head.x - newest.x, head.z - newest.z).length()
+	if back <= d:
+		return head.lerp(newest, back / maxf(d, 0.0001))
+	var acc: float = d
+	var cur: Vector3 = newest
+	for i in range(_kaho_trail.size() - 2, -1, -1):
+		var a: Vector3 = _kaho_trail[i]
+		var seg: float = Vector2(cur.x - a.x, cur.z - a.z).length()
+		if acc + seg >= back:
+			return cur.lerp(a, (back - acc) / maxf(seg, 0.0001))
+		acc += seg
+		cur = a
+	# Trail too short: extend from the oldest point, or straight behind him.
+	var dir: Vector3 = Vector3.ZERO
+	if _kaho_trail.size() >= 2:
+		dir = _kaho_trail[0] - _kaho_trail[1]
+		dir.y = 0.0
+	if dir.length() < 0.01:
+		dir = -_facing()
+	dir.y = 0.0
+	dir = dir.normalized()
+	return _kaho_trail[0] + dir * (back - acc)
+
+
+func _spawn_kaho_robot() -> bool:
+	if _kaho_robots.size() >= kaho_robot_max:
+		return false
+	var bot: Node3D = SpiderBotScene.instantiate() as Node3D
+	if bot == null:
+		return false
+	get_parent().add_child(bot)
+	var slot_index: int = _kaho_robots.size()
+	bot.call("setup", self, slot_index)
+	var pos: Vector3 = kaho_trail_point(float(bot.call("current_slot_distance")))
+	pos.y = global_position.y
+	bot.global_position = pos
+	if bot.has_signal("finished"):
+		bot.connect("finished", Callable(self, "_on_kaho_robot_finished"))
+	_kaho_robots.append(bot)
+	return true
+
+
+func _on_kaho_robot_finished(bot: Node3D) -> void:
+	_kaho_robots.erase(bot)
+	_reindex_kaho_robots()
+	_update_skill_hud()
+
+
+func _reindex_kaho_robots() -> void:
+	for i in _kaho_robots.size():
+		var bot = _kaho_robots[i]
+		if is_instance_valid(bot):
+			bot.set("slot", i)
+			bot.set("slot_distance", 1.35 + 1.35 * float(i))
+
+
+## Kaho's normal attack: every robot fires one laser beam toward the cursor
+## in 3D (the beam follows the aim point's height, so it can shoot up/down
+## like John's cross throw). No root: Kaho keeps moving.
+## Gated by `kaho_attack_cooldown` so holding the button cannot spam beams.
+func _kaho_command_attack() -> void:
+	if _kaho_robots.is_empty():
+		return
+	if _kaho_attack_cd > 0.0:
+		return
+	if _kaho == null or not bool((_kaho as Node3D).call("start_command", float(KahoRig.ATTACK_TIME))):
+		return
+	_kaho_attack_cd = kaho_attack_cooldown
+	for bot in _kaho_robots:
+		if is_instance_valid(bot) and bool(bot.get("alive")):
+			var bot_pos: Vector3 = (bot as Node3D).global_position
+			var dir: Vector3 = aim_direction(bot_pos + Vector3(0.0, 0.42, 0.0))
+			(bot as Node3D).call("shoot_beam", dir)
+
+
+## Kaho's special: the newest robot dashes toward the cursor and explodes.
+func _kaho_command_special() -> void:
+	if _kaho_robots.is_empty():
+		return
+	var bot: Node3D = null
+	for i in range(_kaho_robots.size() - 1, -1, -1):
+		var cand: Node3D = _kaho_robots[i] as Node3D
+		if cand != null and bool(cand.get("alive")) and not bool(cand.get("dashing")):
+			bot = cand
+			break
+	if bot == null:
+		return
+	var dir: Vector3 = aim_flat_direction(bot.global_position)
+	if bool(bot.call("start_explode_dash", dir)):
+		if _kaho != null and bool((_kaho as Node3D).call("start_command", float(KahoRig.COMMAND_TIME))):
+			_root_for(float(KahoRig.COMMAND_TIME))
+
+
+## Kaho's ultimate: summon one more robot (up to `kaho_robot_max`).
+func _kaho_command_ult() -> void:
+	if not _skill_ready("r"):
+		return
+	if _spawn_kaho_robot():
+		_begin_skill("r", kaho_robot_cooldown, 0.0)
+		if _kaho != null and bool((_kaho as Node3D).call("start_command", float(KahoRig.COMMAND_TIME))):
+			_root_for(float(KahoRig.COMMAND_TIME))
+		_update_skill_hud()
+
+
+func kaho_fire_laser(origin: Vector3, dir: Vector3) -> void:
+	var laser: Node3D = KahoLaserScene.instantiate() as Node3D
+	if laser == null:
+		return
+	get_parent().add_child(laser)
+	laser.global_position = origin
+	laser.set("damage", kaho_laser_damage)
+	laser.call("launch", dir)
+
+
+## Expanding sphere flash for a robot explosion.
+func kaho_boom(center: Vector3, radius: float) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.5
+	mesh.height = 1.0
+	mesh.radial_segments = 16
+	mesh.rings = 8
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.62, 0.20, 0.75)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	get_parent().add_child(mi)
+	mi.global_position = center
+	var s: float = maxf(radius / 0.5, 0.2)
+	var tw: Tween = create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(s, s, s), 0.22).from(Vector3(0.2, 0.2, 0.2)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.28).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)

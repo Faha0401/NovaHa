@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_1ose1"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/Bush_2_fractured.glb" id="2_muf76"]
+
+[node name="Bush_2" type="Node3D" unique_id=1958997715]
+script = ExtResource("1_1ose1")
+debris_mass = 4.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=601719522 instance=ExtResource("2_muf76")]

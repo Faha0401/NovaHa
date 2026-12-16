@@ -1,0 +1,11 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/characters/Cyt/ability/Police Sports.glb" id="1_car"]
+[ext_resource type="Script" path="res://scripts/vehicles/police_car.gd" id="2_script"]
+
+[node name="PoliceCar" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="Model" type="Node3D" parent="."]
+
+[node name="PoliceSports" parent="Model" instance=ExtResource("1_car")]

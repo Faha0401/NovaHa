@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_owj7n"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/Rock_Moss_3_fractured.glb" id="2_5ok21"]
+
+[node name="Rock_Moss_3" type="Node3D" unique_id=133083207]
+script = ExtResource("1_owj7n")
+debris_mass = 10.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=880822937 instance=ExtResource("2_5ok21")]

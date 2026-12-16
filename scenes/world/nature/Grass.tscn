@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_qk68r"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/Grass_fractured.glb" id="2_yaybl"]
+
+[node name="Grass" type="Node3D" unique_id=286211584]
+script = ExtResource("1_qk68r")
+debris_mass = 1.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=818324943 instance=ExtResource("2_yaybl")]

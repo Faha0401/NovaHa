@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_ofleb"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/street_props/Prop_StreetLamp_fractured.glb" id="2_418ld"]
+
+[node name="Prop_StreetLamp" type="Node3D" unique_id=1604154429]
+script = ExtResource("1_ofleb")
+debris_mass = 6.971569285056944
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1494494848 instance=ExtResource("2_418ld")]
+transform = Transform3D(0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0)

@@ -1,0 +1,23 @@
+# Godot 4 editor cache, import artifacts, and machine-local editor state.
+# Everything in here is regenerated from the source files on open/import,
+# so it must never be committed.
+.godot/
+
+# Export output (keep build artefacts out of the repo)
+/build/
+/export/
+/dist/
+
+# Windows / macOS junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Agent scratch notes — working context, not part of the project
+dev-notes/
+/addons
+
+# Python bytecode caches
+__pycache__/
+*.pyc

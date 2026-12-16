@@ -1,0 +1,574 @@
+extends Node3D
+##
+## Yoga's procedural rig (the drunk man). The T-pose glb ships a Mixamo-style
+## skeleton and no animations; every pose is built here from PoseBuilder deltas
+## and two-bone arm IK.
+##
+##  - idle       : normal standing pose with a tipsy sway.
+##  - walking    : drunk stagger - torso rolls side to side, head bobs, arms
+##                 out for balance and wobbling steps (refs 1-3).
+##  - normal atk : a full-body overhand throw with the right arm (rest of the
+##                 body does a real idle->twist->release, not John's T-pose).
+##                 The beer can is spawned at the release point.
+##  - special    : drinks a beer (right hand raises the can to the mouth,
+##                 head back) for DRINK_TIME; while the controller's drunk
+##                 window is active the walking stays the same drunk stagger.
+##  - ultimate   : swaps the visible model to Yoga_yeah.glb (the tongue-out
+##                 "yeah" posture) and heaves forward in a throw-up loop for
+##                 ULT_TIME seconds. He can still stagger around (drunk walk,
+##                 legs swing on the yeah skeleton) and puke on attack
+##                 (`vomit_pulse()` adds a bigger forward lurch).
+##
+## Skeleton space of this Tripo export: arms run along +-Z, the face looks down
+## +X (skeleton-local). RIG_FIX maps skeleton space to character space
+## (x right, y up, z back; front = -z) - detected from the rest T-pose.
+##
+
+signal spawned_can(origin: Vector3, facing: Vector3)
+
+const PB := preload("res://scripts/characters/pose_builder.gd")
+const CAN_SCENE := preload("res://assets/models/props/beer_can/antartika_beer_can_closed.glb")
+const YEAH_SCENE := preload("res://assets/models/characters/Yoga/Yoga_yeah.glb")
+
+const ATTACK_TIME := 0.62
+const THROW_WINDUP_END := 0.18
+const THROW_FLING_END := 0.32
+const THROW_RELEASE := 0.34
+const DRINK_TIME := 0.8
+const ULT_TIME := 10.0
+
+const BONE_SUFFIXES: Array = [
+	"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
+	"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
+	"RightShoulder", "RightArm", "RightForeArm", "RightHand",
+	"LeftUpLeg", "LeftLeg", "LeftFoot",
+	"RightUpLeg", "RightLeg", "RightFoot",
+]
+
+# Arm targets in CHARACTER space (x right, y up, z back; front = -z), model
+# units (0.98 m model -> x1.75 in game).
+const IDLE_HAND_L := Vector3(-0.150, 0.345, -0.010)
+const IDLE_HAND_R := Vector3(0.150, 0.345, -0.010)
+const IDLE_ELBOW_L := Vector3(-1.0, -0.1, 0.2)
+const IDLE_ELBOW_R := Vector3(1.0, -0.1, 0.2)
+
+const WALK_ELBOW_L := Vector3(-1.0, 0.25, 0.15)
+const WALK_ELBOW_R := Vector3(1.0, 0.25, 0.15)
+
+const THROW_WINDUP_R := Vector3(0.170, 0.560, 0.095)
+const THROW_FLING_R := Vector3(0.060, 0.490, -0.130)
+const THROW_ELBOW_R := Vector3(1.0, 0.3, 0.4)
+const THROW_BALANCE_L := Vector3(-0.190, 0.420, -0.110)
+const THROW_BALANCE_L2 := Vector3(-0.150, 0.410, 0.050)
+
+const DRINK_HAND_R := Vector3(0.050, 0.495, -0.110)
+const DRINK_ELBOW_R := Vector3(1.0, -0.2, 0.2)
+
+var in_ult: bool = false
+var drunk: bool = false
+
+var _skel: Skeleton3D
+var _model: Node3D
+var _visual: Node3D
+var _base_root: Node3D
+var _yeah_root: Node3D
+var _yeah_skel: Skeleton3D
+
+var _space: Dictionary = {}
+var _idx: Dictionary = {}
+var _rest_rot: Array[Quaternion] = []
+var _rest_global: Array[Quaternion] = []
+var _rest_head: Array[Vector3] = []
+
+var _yeah_space: Dictionary = {}
+var _yeah_idx: Dictionary = {}
+var _yeah_rest_global: Array[Quaternion] = []
+var _yeah_rest_head: Array[Vector3] = []
+
+var _rig_fix: Quaternion = Quaternion.IDENTITY
+
+var _hand_r_char: Vector3 = Vector3.ZERO
+var _hand_l_char: Vector3 = Vector3.ZERO
+
+var _time: float = 0.0
+var _speed: float = 0.0
+var _phase: float = 0.0
+var _throw_time: float = -1.0
+var _throw_released: bool = false
+var _throw_dir: Vector3 = Vector3.ZERO
+var _drink_time: float = -1.0
+var _ult_time: float = 0.0
+var _heave: float = 0.0
+
+var _can: Node3D
+
+
+func setup(skeleton: Skeleton3D, model_container: Node3D, visual: Node3D) -> void:
+	_skel = skeleton
+	_model = model_container
+	_visual = visual
+	if _model.get_child_count() > 0:
+		_base_root = _model.get_child(0) as Node3D
+
+	_skel.reset_bone_poses()
+	_skel.force_update_all_bone_transforms()
+	_space = PB.space(_skel)
+	var count: int = _skel.get_bone_count()
+	_rest_rot.clear()
+	_rest_global.clear()
+	_rest_head.clear()
+	for i in count:
+		_rest_rot.append(_skel.get_bone_pose_rotation(i))
+	for i in count:
+		_rest_global.append(_skel.get_bone_global_pose(i).basis.get_rotation_quaternion())
+		_rest_head.append(_skel.get_bone_global_pose(i).origin)
+	for suffix in BONE_SUFFIXES:
+		for i in count:
+			if _skel.get_bone_name(i).ends_with(suffix):
+				_idx[suffix] = i
+				break
+
+	# Detect the armature rotation from the rest T-pose (arms lie along +-Z in
+	# skeleton-local space). The left arm must land on character -X.
+	var arm_bone: int = int(_idx.get("LeftArm", -1))
+	var hand_bone: int = int(_idx.get("LeftHand", -1))
+	if arm_bone >= 0 and hand_bone >= 0:
+		var span: Vector3 = _rest_head[hand_bone] - _rest_head[arm_bone]
+		if absf(span.z) > absf(span.x):
+			_rig_fix = Quaternion(Vector3.UP, -PI * 0.5 * signf(span.z))
+	_hand_r_char = _rig_fix * Vector3(_rest_head[int(_idx.get("RightHand", 0))])
+	_hand_l_char = _rig_fix * Vector3(_rest_head[int(_idx.get("LeftHand", 0))])
+
+	# Second model for the ultimate (the pre-posed "yeah" posture).
+	if YEAH_SCENE != null:
+		_yeah_root = YEAH_SCENE.instantiate() as Node3D
+		if _yeah_root != null:
+			_yeah_root.visible = false
+			_model.add_child(_yeah_root)
+			_yeah_skel = _yeah_root.find_child("Skeleton3D", true, false) as Skeleton3D
+			if _yeah_skel != null:
+				_yeah_skel.reset_bone_poses()
+				_yeah_skel.force_update_all_bone_transforms()
+				_yeah_space = PB.space(_yeah_skel)
+				var ycount: int = _yeah_skel.get_bone_count()
+				_yeah_rest_global.clear()
+				_yeah_rest_head.clear()
+				for i in ycount:
+					_yeah_rest_global.append(
+						_yeah_skel.get_bone_global_pose(i).basis.get_rotation_quaternion()
+					)
+					_yeah_rest_head.append(_yeah_skel.get_bone_global_pose(i).origin)
+				for suffix in BONE_SUFFIXES:
+					for i in ycount:
+						if _yeah_skel.get_bone_name(i).ends_with(suffix):
+							_yeah_idx[suffix] = i
+							break
+
+	_can = CAN_SCENE.instantiate() as Node3D
+	if _can != null:
+		add_child(_can)
+		_can.scale = Vector3.ONE * 0.075
+		_can.visible = false
+
+
+func _process(delta: float) -> void:
+	if _skel == null:
+		return
+	_advance(delta)
+	_pose()
+	_skel.force_update_all_bone_transforms()
+	if _yeah_skel != null and _yeah_root.visible:
+		_yeah_skel.force_update_all_bone_transforms()
+	_update_props()
+
+
+# --- public triggers --------------------------------------------------------
+
+func set_speed(speed: float) -> void:
+	_speed = speed
+
+
+func start_throw(direction: Vector3 = Vector3.ZERO) -> bool:
+	if _throw_time >= 0.0 or in_ult:
+		return false
+	_throw_time = 0.0
+	_throw_released = false
+	_throw_dir = direction
+	return true
+
+
+func start_drink() -> bool:
+	if _drink_time >= 0.0 or in_ult:
+		return false
+	_drink_time = 0.0
+	return true
+
+
+## True while the throw animation is playing (see John's `is_throwing`):
+## keeps the aimed facing locked against the movement steering.
+func is_throwing() -> bool:
+	return _throw_time >= 0.0
+
+
+func set_drunk(on: bool) -> void:
+	drunk = on
+
+
+## Extra heave used by the ultimate's throw-up attack (a bigger forward lurch
+## that decays back into the idle heave loop).
+func vomit_pulse() -> void:
+	_heave = 1.0
+
+
+func start_ult() -> bool:
+	if in_ult:
+		return false
+	in_ult = true
+	_ult_time = 0.0
+	_throw_time = -1.0
+	_drink_time = -1.0
+	_set_ult_visible(true)
+	return true
+
+
+func stop_ult() -> void:
+	if not in_ult:
+		return
+	in_ult = false
+	_ult_time = 0.0
+	_set_ult_visible(false)
+
+
+func _set_ult_visible(on: bool) -> void:
+	if _base_root != null:
+		_base_root.visible = not on
+	if _yeah_root != null:
+		_yeah_root.visible = on
+
+
+# --- timers -----------------------------------------------------------------
+
+func _advance(delta: float) -> void:
+	_time += delta
+
+	if in_ult:
+		_ult_time += delta
+		if _ult_time >= ULT_TIME:
+			in_ult = false
+			_ult_time = 0.0
+			_set_ult_visible(false)
+
+	if _throw_time >= 0.0:
+		_throw_time += delta
+		if not _throw_released and _throw_time >= THROW_RELEASE:
+			_throw_released = true
+			_release_can()
+		if _throw_time >= ATTACK_TIME:
+			_throw_time = -1.0
+			_throw_released = false
+
+	if _drink_time >= 0.0:
+		_drink_time += delta
+		if _drink_time >= DRINK_TIME:
+			_drink_time = -1.0
+
+	_heave = maxf(0.0, _heave - delta * 2.4)
+
+	# Walking is allowed during the ultimate too (the controller staggers him
+	# around like the drunk special); the yeah body just swings its legs.
+	# Attacks do not root him either, so the legs keep running while throwing.
+	var moving: bool = _speed > 0.15
+	if moving:
+		_phase += delta * TAU * clampf(_speed / 2.0, 1.2, 3.6)
+	else:
+		_phase = 0.0
+
+
+# --- pose -------------------------------------------------------------------
+
+func _pose() -> void:
+	_skel.reset_bone_poses()
+	if in_ult and _yeah_skel != null:
+		_pose_ult()
+		return
+	if _throw_time >= 0.0:
+		_pose_throw()
+	elif _drink_time >= 0.0:
+		_pose_drink()
+	elif _speed > 0.15:
+		_pose_walk()
+	else:
+		_pose_idle()
+
+
+func _pose_idle() -> void:
+	var sway := sin(_time * 1.6)
+	var sway2 := sin(_time * 1.1 + 0.7)
+	_set_rot("Spine", PB.axis_delta(2.0, 3.0 * sway, 0.0))
+	_set_rot("Spine1", PB.axis_delta(1.5, 2.0 * sway, 0.0))
+	_set_rot("Spine2", PB.axis_delta(1.0, 1.5 * sway, 0.0))
+	_set_rot("Neck", PB.axis_delta(1.0, -1.5 * sway, 0.0))
+	_set_rot("Head", PB.axis_delta(2.0 + 1.5 * sway2, -2.0 * sway, 0.0))
+	_set_rot("LeftUpLeg", PB.axis_delta(2.0, -4.0, 0.0))
+	_set_rot("RightUpLeg", PB.axis_delta(2.0, 4.0, 0.0))
+	_set_rot("LeftLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+	_set_rot("RightLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+	_pose_arm("Left", IDLE_HAND_L + Vector3(0.0, 0.0, 0.006 * sway), IDLE_ELBOW_L)
+	_pose_arm("Right", IDLE_HAND_R + Vector3(0.0, 0.0, -0.006 * sway), IDLE_ELBOW_R)
+
+
+## Drunk stagger: torso rolls, uneven wobbling steps, arms out for balance.
+func _pose_walk() -> void:
+	var s := sin(_phase)
+	var sway := sin(_phase * 0.5 + 0.4)
+	var sway2 := cos(_phase * 0.5 + 0.4)
+
+	_set_rot("Spine", PB.axis_delta(5.0, 10.0 * sway, 4.0 * s))
+	_set_rot("Spine1", PB.axis_delta(4.0, 8.0 * sway, 2.0 * s))
+	_set_rot("Spine2", PB.axis_delta(3.0, 6.0 * sway, 0.0))
+	_set_rot("Neck", PB.axis_delta(-2.0, -4.0 * sway, 0.0))
+	_set_rot("Head", PB.axis_delta(-4.0 - 3.0 * sin(_phase * 1.6), -6.0 * sway, 0.0))
+
+	_set_rot("LeftUpLeg", PB.axis_delta(26.0 * s, 6.0, 0.0))
+	_set_rot("RightUpLeg", PB.axis_delta(-26.0 * s, -6.0, 0.0))
+	_set_rot("LeftLeg", PB.axis_delta(-(10.0 + 40.0 * maxf(0.0, -s)), 0.0, 0.0))
+	_set_rot("RightLeg", PB.axis_delta(-(10.0 + 40.0 * maxf(0.0, s)), 0.0, 0.0))
+
+	var l_tgt := Vector3(
+		-0.215 + 0.030 * sway2,
+		0.430 + 0.060 * sin(_phase * 1.0 + 0.7),
+		-0.020 + 0.045 * sin(_phase * 1.3)
+	)
+	var r_tgt := Vector3(
+		0.215 + 0.030 * sway2,
+		0.430 - 0.060 * sin(_phase * 1.1),
+		-0.020 + 0.045 * sin(_phase * 1.5 + 0.6)
+	)
+	_pose_arm("Left", l_tgt, WALK_ELBOW_L)
+	_pose_arm("Right", r_tgt, WALK_ELBOW_R)
+
+
+## Full-body overhand throw with the right arm. Everything else keeps acting
+## like the normal idle/step pose (legs in a small stride, left arm balancing,
+## torso twisting into the throw).
+func _pose_throw() -> void:
+	var t: float = _throw_time
+	var base_r: Vector3 = IDLE_HAND_R
+	var arm_t: Vector3
+	var elbow_t: Vector3
+	var arm_l: Vector3
+	var yaw: float
+	var lean: float
+	if t < THROW_WINDUP_END:
+		var u: float = _smooth(clampf(t / THROW_WINDUP_END, 0.0, 1.0))
+		arm_t = base_r.lerp(THROW_WINDUP_R, u)
+		elbow_t = IDLE_ELBOW_R.lerp(THROW_ELBOW_R, u)
+		arm_l = IDLE_HAND_L.lerp(THROW_BALANCE_L, u)
+		yaw = -16.0 * u
+		lean = -6.0 * u
+	elif t < THROW_FLING_END:
+		var u2: float = clampf((t - THROW_WINDUP_END) / (THROW_FLING_END - THROW_WINDUP_END), 0.0, 1.0)
+		u2 = u2 * u2
+		arm_t = THROW_WINDUP_R.lerp(THROW_FLING_R, u2)
+		elbow_t = THROW_ELBOW_R
+		arm_l = THROW_BALANCE_L.lerp(THROW_BALANCE_L2, u2)
+		yaw = -16.0 + 30.0 * u2
+		lean = -6.0 + 16.0 * u2
+	else:
+		var u3: float = clampf((t - THROW_FLING_END) / (ATTACK_TIME - THROW_FLING_END), 0.0, 1.0)
+		var rec: float = _smooth(u3)
+		arm_t = THROW_FLING_R.lerp(base_r, rec)
+		elbow_t = THROW_ELBOW_R.lerp(IDLE_ELBOW_R, rec)
+		arm_l = THROW_BALANCE_L2.lerp(IDLE_HAND_L, rec)
+		yaw = 14.0 * (1.0 - rec)
+		lean = 10.0 * (1.0 - rec)
+
+	_set_rot("Spine", PB.axis_delta(lean * 0.45, 4.0, yaw * 0.45))
+	_set_rot("Spine1", PB.axis_delta(lean * 0.30, 2.0, yaw * 0.35))
+	_set_rot("Spine2", PB.axis_delta(lean * 0.25, 0.0, yaw * 0.20))
+	_set_rot("Neck", PB.axis_delta(-lean * 0.25, 0.0, -yaw * 0.30))
+	_set_rot("Head", PB.axis_delta(-lean * 0.25, 0.0, -yaw * 0.30))
+
+	# Legs: drunk stagger steps while he keeps walking, planted stance when
+	# throwing in place (normal attacks no longer root the body).
+	if _speed > 0.15:
+		var sg := sin(_phase)
+		_set_rot("LeftUpLeg", PB.axis_delta(26.0 * sg, 6.0, 0.0))
+		_set_rot("RightUpLeg", PB.axis_delta(-26.0 * sg, -6.0, 0.0))
+		_set_rot("LeftLeg", PB.axis_delta(-(10.0 + 40.0 * maxf(0.0, -sg)), 0.0, 0.0))
+		_set_rot("RightLeg", PB.axis_delta(-(10.0 + 40.0 * maxf(0.0, sg)), 0.0, 0.0))
+	else:
+		# Normal leg stance: left foot a little forward, knees soft.
+		_set_rot("LeftUpLeg", PB.axis_delta(12.0, 0.0, 0.0))
+		_set_rot("RightUpLeg", PB.axis_delta(-10.0, 0.0, 0.0))
+		_set_rot("LeftLeg", PB.axis_delta(-14.0, 0.0, 0.0))
+		_set_rot("RightLeg", PB.axis_delta(-8.0, 0.0, 0.0))
+
+	_pose_arm("Right", arm_t, elbow_t)
+	_pose_arm("Left", arm_l, IDLE_ELBOW_L)
+
+
+## Special: right hand lifts the can to his mouth while the head tips back.
+func _pose_drink() -> void:
+	var t: float = _drink_time
+	var raise: float = _smooth(clampf(t / 0.25, 0.0, 1.0))
+	var leave: float = 1.0
+	if t > DRINK_TIME - 0.2:
+		leave = _smooth(clampf((DRINK_TIME - t) / 0.2, 0.0, 1.0))
+	var u: float = raise * leave
+	var arm_r: Vector3 = IDLE_HAND_R.lerp(DRINK_HAND_R, u)
+	var elbow_r: Vector3 = IDLE_ELBOW_R.lerp(DRINK_ELBOW_R, u)
+	_set_rot("Spine", PB.axis_delta(-5.0 * u, 0.0, 0.0))
+	_set_rot("Spine1", PB.axis_delta(-4.0 * u, 0.0, 0.0))
+	_set_rot("Spine2", PB.axis_delta(-2.0 * u, 0.0, 0.0))
+	_set_rot("Neck", PB.axis_delta(-10.0 * u, 0.0, 0.0))
+	_set_rot("Head", PB.axis_delta(-22.0 * u, 0.0, 0.0))
+	_set_rot("LeftUpLeg", PB.axis_delta(2.0, -4.0, 0.0))
+	_set_rot("RightUpLeg", PB.axis_delta(2.0, 4.0, 0.0))
+	_set_rot("LeftLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+	_set_rot("RightLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+	_pose_arm("Right", arm_r, elbow_r)
+	_pose_arm("Left", IDLE_HAND_L, IDLE_ELBOW_L)
+
+
+## Ultimate: Yoga_yeah.glb is already posed (tongue out, fingers up). The
+## spine/neck get an extra forward heave loop, a bigger lurch is added whenever
+## he pukes (attack), and the legs stagger along while he walks.
+func _pose_ult() -> void:
+	var pulse: float = 0.5 + 0.5 * sin(_ult_time * TAU / 0.6)
+	pulse = pulse * pulse
+	var lean: float = 8.0 + 22.0 * pulse + 34.0 * _heave
+	_set_yeah_rot("Spine", PB.axis_delta(lean * 0.5, 0.0, 0.0))
+	_set_yeah_rot("Spine1", PB.axis_delta(lean * 0.35, 0.0, 0.0))
+	_set_yeah_rot("Spine2", PB.axis_delta(lean * 0.25, 0.0, 0.0))
+	_set_yeah_rot("Neck", PB.axis_delta(6.0 * pulse + 12.0 * _heave, 0.0, 0.0))
+	_set_yeah_rot("Head", PB.axis_delta(10.0 * pulse + 10.0 * _heave, 0.0, 0.0))
+	if _speed > 0.15:
+		var s := sin(_phase)
+		_set_yeah_rot("LeftUpLeg", PB.axis_delta(22.0 * s, 6.0, 0.0))
+		_set_yeah_rot("RightUpLeg", PB.axis_delta(-22.0 * s, -6.0, 0.0))
+		_set_yeah_rot("LeftLeg", PB.axis_delta(-(8.0 + 32.0 * maxf(0.0, -s)), 0.0, 0.0))
+		_set_yeah_rot("RightLeg", PB.axis_delta(-(8.0 + 32.0 * maxf(0.0, s)), 0.0, 0.0))
+
+
+# --- pose helpers (character-space deltas) ----------------------------------
+
+func _set_rot(suffix: String, delta: Quaternion) -> void:
+	var i: int = int(_idx.get(suffix, -1))
+	if i < 0:
+		return
+	var q: Quaternion = _rig_fix * delta * _rig_fix.inverse()
+	_skel.set_bone_pose_rotation(i, PB.local_for(_space, _skel, i, q))
+
+
+func _set_yeah_rot(suffix: String, delta: Quaternion) -> void:
+	var i: int = int(_yeah_idx.get(suffix, -1))
+	if i < 0:
+		return
+	var q: Quaternion = _rig_fix * delta * _rig_fix.inverse()
+	_yeah_skel.set_bone_pose_rotation(i, PB.local_for(_yeah_space, _yeah_skel, i, q))
+
+
+## Two-bone IK for one arm. Targets are in character space; mapped through
+## `_rig_fix` into skeleton space here.
+func _pose_arm(side: String, target: Vector3, hint: Vector3) -> void:
+	# character space -> skeleton-local space (targets/hints are authored in
+	# character space, the bone positions live in skeleton-local space)
+	var target_s: Vector3 = _rig_fix.inverse() * target
+	var hint_s: Vector3 = _rig_fix.inverse() * hint
+	var arm: int = int(_idx.get(side + "Arm", -1))
+	var fore: int = int(_idx.get(side + "ForeArm", -1))
+	var hand: int = int(_idx.get(side + "Hand", -1))
+	if arm < 0 or fore < 0 or hand < 0:
+		return
+	var sh_pos: Vector3 = _rest_head[arm]
+	var v1: Vector3 = _rest_head[fore] - _rest_head[arm]
+	var v2: Vector3 = _rest_head[hand] - _rest_head[fore]
+	var l1: float = v1.length()
+	var l2: float = v2.length()
+	var to_t: Vector3 = target_s - sh_pos
+	var dist: float = clampf(to_t.length(), 0.02, l1 + l2 - 0.002)
+	var dir_st: Vector3 = to_t.normalized()
+	var cos_a: float = clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
+	var a: float = acos(cos_a)
+	var perp: Vector3 = hint_s - dir_st * hint_s.dot(dir_st)
+	if perp.length() < 0.0001:
+		perp = Vector3(0.0, -1.0, 0.0)
+	perp = perp.normalized()
+	var d_arm: Vector3 = (dir_st * cos(a) + perp * sin(a)).normalized()
+	var elbow: Vector3 = sh_pos + d_arm * l1
+	var hand_pos: Vector3 = sh_pos + dir_st * dist
+	var d_fore: Vector3 = (hand_pos - elbow).normalized()
+
+	var d_arm_q: Quaternion = _quat_between(v1.normalized(), d_arm)
+	var d_fore_q: Quaternion = _quat_between(v2.normalized(), d_fore)
+	var g_arm: Quaternion = d_arm_q * _rest_global[arm]
+	var g_fore: Quaternion = d_fore_q * _rest_global[fore]
+	var g_hand: Quaternion = d_fore_q * _rest_global[hand]
+	var parent: int = _skel.get_bone_parent(arm)
+	var g_parent: Quaternion = _rest_global[parent] if parent >= 0 else Quaternion.IDENTITY
+
+	_skel.set_bone_pose_rotation(arm, g_parent.inverse() * g_arm)
+	_skel.set_bone_pose_rotation(fore, g_arm.inverse() * g_fore)
+	_skel.set_bone_pose_rotation(hand, g_fore.inverse() * g_hand)
+
+
+func _quat_between(a: Vector3, b: Vector3) -> Quaternion:
+	a = a.normalized()
+	b = b.normalized()
+	var d: float = clampf(a.dot(b), -1.0, 1.0)
+	if d > 0.99999:
+		return Quaternion.IDENTITY
+	if d < -0.99999:
+		var axis: Vector3 = a.cross(Vector3.UP)
+		if axis.length() < 0.001:
+			axis = a.cross(Vector3.RIGHT)
+		return Quaternion(axis.normalized(), PI)
+	return Quaternion(a.cross(b).normalized(), acos(d))
+
+
+func _smooth(t: float) -> float:
+	return t * t * (3.0 - 2.0 * t)
+
+
+# --- hand props -------------------------------------------------------------
+
+func _palm_point(side: String) -> Vector3:
+	var hand: int = int(_idx.get(side + "Hand", -1))
+	var fore: int = int(_idx.get(side + "ForeArm", -1))
+	if hand < 0 or fore < 0:
+		return Vector3.ZERO
+	var hand_pos: Vector3 = _skel.get_bone_global_pose(hand).origin
+	var fore_pos: Vector3 = _skel.get_bone_global_pose(fore).origin
+	var dir := (hand_pos - fore_pos).normalized()
+	return hand_pos + dir * 0.04
+
+
+func _palm_world(side: String) -> Vector3:
+	return _skel.global_transform * _palm_point(side)
+
+
+func _release_can() -> void:
+	var rw: Vector3 = _palm_world("Right")
+	var facing: Vector3 = _throw_dir
+	if facing.length() < 0.001:
+		facing = -_visual.global_basis.z
+	facing = facing.normalized()
+	var origin: Vector3 = rw + facing * 0.22 + Vector3(0.0, 0.04, 0.0)
+	spawned_can.emit(origin, facing)
+
+
+func _update_props() -> void:
+	if _can == null:
+		return
+	var visible_now: bool = false
+	if not in_ult:
+		if _throw_time >= 0.0 and not _throw_released:
+			visible_now = true
+		elif _drink_time >= 0.0 and _drink_time < DRINK_TIME:
+			visible_now = true
+	_can.visible = visible_now
+	if visible_now:
+		var p: Vector3 = _palm_world("Right") + Vector3(0.0, 0.015, 0.0)
+		_can.global_position = p
+		_can.global_rotation = Vector3(0.0, _visual.global_rotation.y, 0.0)

@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_p46a2"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/created/basketball_court_fractured.glb" id="2_cfb0n"]
+
+[node name="basketball_court" type="Node3D" unique_id=1462752965]
+script = ExtResource("1_p46a2")
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1111146670 instance=ExtResource("2_cfb0n")]

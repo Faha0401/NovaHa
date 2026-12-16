@@ -1,0 +1,128 @@
+# NovaHa — Multiplayer Plan (casual 1v1 → 2–4 players, web-friendly, no paid server)
+
+Status: plan only, nothing implemented. Written 2026-12-15.
+
+## 0. Goals & constraints
+
+- 2–4 friends (start with **1v1**), fun/troll first, content-friendly — no ranked, no anti-cheat.
+- **Zero running cost.** No 24/7 server. One player's device is the authority (host).
+- **Web click-to-play** is the target distribution (link on itch.io / Cloudflare Pages), desktop build is the fallback and the easiest test path.
+- Cross-country, latency tolerance ~100–200 ms. No lockstep determinism — replicate *events* and *state*, not physics frames.
+- Test path: tomorrow 2 laptops on LAN → later cross-internet → finally browser ↔ browser.
+
+## 1. Topology: host-authoritative P2P
+
+One player is the **host (host-authoritative)**. The host runs the real game state:
+
+- player HP, cooldowns, action timers, match/score state
+- which destructible shards break, collapse chains, debris seeds
+- entities with gameplay effect (Kaho robots / lasers / boom, John crosses / shield, Paksum dash/ZONE, Cyt domain, Fulk cracks, police car, basketball)
+
+Everything else is a view + input:
+
+- Each client drives **its own character's movement locally** (CharacterBody3D, Jolt) and sends transform/velocity/animation at ~20 Hz. Remote copies are simulated proxies interpolated between updates (optional gentle correction if they drift > ~0.5 m). This hides latency for the mover and is plenty for a fun game.
+- Clients send **action requests** for combat (`request_attack/special/ult(aim_origin, aim_dir)`), the host validates (cooldown, alive, state) and broadcasts **result events** (attack start with params, hit confirm, damage, spawn entity, break shard, round state). Clients render the same visuals locally from those events.
+- Randomness is made network-safe: every break/boom/debris event carries a seed (or event id); `rand_from_seed(seed)` on every peer → same look, no sync traffic.
+- No host migration in v1: if the host leaves, the match ends.
+
+## 2. Transport per distribution
+
+| target | transport | needs server? | cost |
+|---|---|---|---|
+| Desktop, same LAN (tomorrow's test) | `ENetMultiplayerPeer` (UDP), direct IP:7777 | no | 0 |
+| Desktop, cross-country | ENet to host IP (port-forward/UPnP) or free UDP tunnel (playit.gg) | no | 0 |
+| Desktop + Web mixed / Web all-play easy path | **WebSocket relay** (Godot `WebSocketMultiplayerPeer`; small WS server that routes messages between peers, host = one player) | one tiny WS relay | ~0 on free Cloudflare Worker + Durable Objects (free plan has daily request/GB-second quotas plenty for a few friends); own VM ~$5/mo only if later public |
+| Web ↔ Web true P2P | **WebRTC data channels** via Godot `WebRTCPeerConnection` (host browser ↔ client browser); signaling + room code through the same free Worker (SDP/ICE exchange only), STUN = free public Google STUN, TURN only for strict/symmetric NAT (free tiers exist, small quota) | signaling only (not a game server) | ~0 |
+
+Key facts:
+
+- Browsers cannot do raw UDP/ENet. A browser can be a WebRTC peer or a WebSocket client; a browser cannot itself host a WS/ENet server. So:
+  - **all-web P2P** = WebRTC directly between two browsers (best click-to-play UX, no relay traffic after connect) — needs signaling + maybe TURN.
+  - **cross play desktop↔web / zero-P2P-risk** = WebSocket relay server (host authority still lives in one player's client; the relay just forwards RPCs).
+- Recommendation: build against a thin `NetSession` autoload (`host() / join(addr) / send_input() / rpc_*`) with **ENet** for desktop dev, then add a **WebSocket relay** (same protocol, cross-platform, cheapest to reason about), and optionally WebRTC P2P afterward as an optimization.
+- Godot 4.8 WebRTC must be verified with a 1-hour spike (WebRTCPeerConnection exists in web export; if `WebRTCMultiplayerPeer` is missing in 4.8, use a thin custom `MultiplayerPeer` over data channels, or just go with the WS relay).
+
+## 3. Code changes needed (what exists today → what multi-player needs)
+
+Current state: single-player only in `scripts/characters/player_controller.gd` (~1400 lines, owns movement, cursor aim, all 6 characters' abilities, cooldown HUD). Damage to the city is a direct local call `get_tree().call_group("destructible", "damage_at", center, radius, damage)`. `fractured_building.gd` breaks shards with local random debris. No HP, death, respawn, match state, or persistence anywhere.
+
+### 3.1 Net-boundary prep (do first, single-player still works)
+- `autoload/NetSession.gd`: host/join, peer list, `is_host()`, `my_id()`, input + event send/receive, all RPC entry points.
+- `autoload/NetCombat.gd`: the **only** road to damage:
+  - `world_damage(center, radius, damage, source_id)` → host applies to destructibles; clients never call `fractured_building.damage_at` directly.
+  - `hurt_players(center, radius, damage, knockback, attacker_id)` → host-only.
+- `PlayerStats` (on player): `player_id, display_name, hp (max 100), alive, respawn_at, kills, deaths, damage_dealt, character_id`.
+- Centralize character abilities: keep the pose/sim logic in the rig scripts, but every "effect" becomes an event (`attack_started`, `hit_sphere`, `spawn_entity`, `damage_tick`) so the host can run it for real and clients can replay it as visuals.
+- `fractured_building.gd`: add stable shard index, **seeded** debris velocities (`_spawn_debris(shard, impact, seed)`), and `break_shards(old_standing, new_standing, seed)` applied from events; collapse chain stays host-side.
+- `basketball.gd`: host-owned simulation; clients send kick impulses; transforms replicated ~20 Hz with interpolation.
+
+### 3.2 Combat rules
+- Hurtbox = existing capsule (r 0.35, h 1.75), plus per-ability shapes on the host:
+  - Fulk punch/slam → sphere at impact point (special r≈3.5, ult slam r≈5.5 sphere as already built);
+  - Cyt wheel slam → sphere; Cyt domain → trap zone (host clamps everyone inside);
+  - John cross throw → projectile capsule/ray; shield → rotating crosses with timed hits;
+  - Kaho robots/laser/boom → host moves bots, beams are instant rays, boom sphere;
+  - Paksum letter → melee cone/box; dash → sweep; ZONE strafe → periodic sphere ticks + destroys objects;
+  - Fulk ult dash → sweep from start to cursor ground point, final sphere.
+- Friendly fire: 1v1 always on; for 2v2+ add `team_id` and skip teammates (option `friendly_fire`).
+- Death: hp ≤ 0 → `died` event, 3 s respawn (invulnerable 1 s), reset cooldowns, spawn at a point away from other players.
+- Destroying the ground/objects killing players: only combat damage counts; falling off the map = death (later).
+
+### 3.3 Win/lose (new `GameMode`)
+- States: `Lobby → Countdown → Round → RoundEnd → MatchEnd → Lobby`.
+- Modes v1: **Deathmatch** — first to 5 kills or 3-minute timer (most kills wins). Rounds best-of-3 for content-friendly pacing.
+- Host owns the state machine; broadcasts state + timers; clients render lobby (6 characters, ready button), countdown, scoreboard, kill feed, winner banner, rematch vote.
+- Disconnect: player removed, others get a notice; if host disconnects → match ends.
+- Round reset: clear debris/projectiles/active zones, reset balls & crate positions (store initial transforms of movable props), reset cooldown HUDs.
+
+### 3.4 Persistence (no backend in v1)
+- `user://settings.cfg` (ConfigFile): volume, mouse sensitivity, key binds.
+- `user://profile.json`: player name, last character, stats (wins/losses/kills/deaths per character), match history (host-side only).
+- On Web: `user://` maps to IndexedDB → persists in the browser automatically (cleared only if the user wipes site data). No server needed.
+- Optional later: free-tier cloud (Cloudflare Worker + D1/KV, Supabase) for global leaderboards — out of scope now.
+- Room codes: desktop uses IP:port; web uses a 6-char room code (host creates → code → friend types it → signaling exchanges SDP/ICE).
+
+### 3.5 Web build details
+- Install export templates (not on the machine yet): Editor → Manage Export Templates → Download (~1 GB).
+- Preset: Web, Compatibility renderer (already used), Thread Support **off** unless hosting on a platform that sends COOP/COEP headers (itch.io does, Cloudflare Pages can via `_headers`; GitHub Pages does not).
+- Project total 213.8 MB (assets 60.7 MB) — add `dev-notes/`, `tools/`, unused sources to export exclude filters; show a loading bar on first load.
+- CANNOT run from `file://` — use a local HTTP server or itch.io.
+- WebRTC needs HTTPS (itch.io/Cloudflare Pages are HTTPS) and a user gesture for audio + mouse lock → "Click to play" button doubles as that.
+- Mixed desktop↔web matches need the WS relay (different transports otherwise).
+
+## 4. Work plan (order, rough effort)
+
+**Phase 0 — Prep (before/with last character)**
+- 6th character (already planned), then net-prep refactors: `NetSession` + `NetCombat` + `PlayerStats` + `GameMode` state machine + seeded destruction, all still single-player. Verify with existing probes; main scene smoke clean.
+- Effort: 1–2 days.
+
+**Phase 1 — LAN prototype (desktop ENet)**
+- Autoload NetSession, main menu "Host / Join (IP)" + lobby with character select (existing HUD shows chars 1–6), spawn one player node per peer (`player_<peer_id>`), movement + animation state sync (~20 Hz), remote interpolation.
+- Test on 2 laptops on the same Wi-Fi (host firewall allow UDP 7777).
+- Effort: 1–2 days.
+
+**Phase 2 — Combat & destruction authority (the big one)**
+- Action-request RPCs for all 6 characters; host validates and runs effects; hit detection on players & world; damage/death/respawn; event broadcast (attack start params, hit, break shard, spawn/despawn entity, seeded debris); basketball sync; round-reset cleanup.
+- Effort: 2–3 days (do 1 character at a time, starting with Fulk & John melee/throw, then projectiles & zones; add a debug "infinite HP" test mode).
+
+**Phase 3 — Match flow & HUD**
+- Lobby ready, rounds, scoreboard, kill feed, winner/rematch, disconnect handling, settings/profile persistence.
+- Effort: 1–2 days.
+
+**Phase 4 — Web export + relay/P2P**
+- Export templates, web build, local server test; WebRTC spike (1 hour) → decide WebRTC P2P vs WS relay; room code + signaling Worker (free); test browser ↔ browser; test cross-country with friend.
+- Effort: 1–2 days + friend testing.
+
+**Phase 5 — Polish**: latency smoothing, rejoin, sounds, emotes, spectator, more modes (2v2, "destroy the city" score, hide & seek etc. — troll-game friendly).
+
+## 5. Risks / unknowns
+- WebRTC API support in Godot 4.8 web export — verify early; WS relay is the safe fallback.
+- Strict/symmetric NAT (mobile hotspot, some ISPs) breaks direct WebRTC → TURN (free quota) or WS relay.
+- Web single-threaded performance: city has many destructibles/shaders; measure FPS in browser early; consider reducing shadow quality / disabling debris counts on Web via quality setting.
+- Web first load size (≈30–80 MB); loading screen needed; test on the friend's connection.
+- Pointer lock & audio gesture requirements in browsers.
+- Host authority correctness: every ability currently calls world damage directly — all must be routed through NetCombat; do it before adding network code so single-player stays testable.
+
+## 6. What we will NOT need
+- No dedicated 24/7 game server, no matchmaking service, no database server, no paid hosting, for 1v1–2v2 with a friend.
+- Paid cost only appears if we later want: public random matchmaking, hundreds of concurrent players, or 24/7 ranked persistence — then a small VPS (~$5/mo) or Cloudflare paid tier.

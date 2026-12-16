@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_2opee"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/BirchTree_4_fractured.glb" id="2_hvkqj"]
+
+[node name="BirchTree_4" type="Node3D" unique_id=980995978]
+script = ExtResource("1_2opee")
+debris_mass = 20.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1378779394 instance=ExtResource("2_hvkqj")]

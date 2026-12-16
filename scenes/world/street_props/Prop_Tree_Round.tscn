@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_680dm"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/street_props/Prop_Tree_Round_fractured.glb" id="2_7qlhh"]
+
+[node name="Prop_Tree_Round" type="Node3D" unique_id=1789422489]
+script = ExtResource("1_680dm")
+debris_mass = 9.231186289548077
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1509083605 instance=ExtResource("2_7qlhh")]
+transform = Transform3D(0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0)

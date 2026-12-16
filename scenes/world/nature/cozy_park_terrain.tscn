@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_8qay7"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/cozy/park_terrain_fractured.glb" id="2_x51wn"]
+
+[node name="cozy_park_terrain" type="Node3D" unique_id=917375001]
+script = ExtResource("1_8qay7")
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1620872400 instance=ExtResource("2_x51wn")]
+transform = Transform3D(0.4, 0, 0, 0, 0.4, 0, 0, 0, 0.4, 0, 0, 0)

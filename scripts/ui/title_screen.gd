@@ -1,0 +1,174 @@
+extends Node3D
+##
+## 3D Title Screen:
+## - City background with a zoomed-in random character standing on the right
+## - Large "NovaHa" title near 1/3 down on the left
+## - Sliding button stages:
+##     Main: PLAY / SETTINGS / QUIT
+##     Play: CREATE ROOM / JOIN ROOM / COMING SOON / COMING SOON / BACK
+## - Blurred LobbyOverlay for Create Room / Join Room / Waiting List
+##
+
+const UiStyle := preload("res://scripts/ui/ui_style.gd")
+const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
+const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
+const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
+
+const SLIDE_OFF_X := -580.0
+
+const CHARACTER_MODELS: Dictionary = {
+	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
+	"john": "res://assets/models/characters/JohnMa/JohnMa.glb",
+	"kaho": "res://assets/models/characters/Kaho/Kaho.glb",
+	"paksum": "res://assets/models/characters/Paksum/Pakzi.glb",
+	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
+	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
+}
+
+@onready var _char_anchor: Node3D = $CharacterAnchor
+@onready var _camera: Camera3D = $TitleCamera
+@onready var _theme_root: Control = $UI/ThemeRoot
+@onready var _title_label: Label = $UI/ThemeRoot/LeftColumn/TitleLabel
+@onready var _main_buttons: VBoxContainer = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons
+@onready var _play_buttons: VBoxContainer = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons
+@onready var _play_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/PlayButton
+@onready var _settings_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/SettingsButton
+@onready var _quit_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/QuitButton
+@onready var _create_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/CreateRoomButton
+@onready var _join_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/JoinRoomButton
+@onready var _coming1_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/ComingSoon1
+@onready var _coming2_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/ComingSoon2
+@onready var _back_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/BackButton
+@onready var _controls_btn: Button = $UI/ThemeRoot/ControlsButton
+@onready var _modal_backdrop: ColorRect = $UI/ThemeRoot/ModalBackdrop
+@onready var _modal_center: CenterContainer = $UI/ThemeRoot/ModalCenter
+
+var _settings_panel: PanelContainer
+var _controls_panel: PanelContainer
+var _lobby_overlay: Control
+var _current_char_id: String = "cyt"
+var _base_yaw: float = -0.40
+var _time: float = 0.0
+var _slide_tween: Tween = null
+
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _camera != null:
+		_camera.look_at(Vector3(-0.05, 1.38, 28.9), Vector3.UP)
+	_spawn_random_character()
+	_setup_ui()
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _char_anchor != null:
+		_char_anchor.rotation.y = _base_yaw + sin(_time * 1.1) * 0.12
+
+
+func get_lobby_overlay() -> Control:
+	return _lobby_overlay
+
+
+func _spawn_random_character() -> void:
+	var ids := CHARACTER_MODELS.keys()
+	_set_preview_character(ids[randi() % ids.size()])
+
+
+func _set_preview_character(char_id: String) -> void:
+	if not CHARACTER_MODELS.has(char_id):
+		return
+	_current_char_id = char_id
+	for child in _char_anchor.get_children():
+		child.queue_free()
+	var path: String = CHARACTER_MODELS[char_id]
+	if ResourceLoader.exists(path):
+		var packed: PackedScene = load(path)
+		if packed != null:
+			_char_anchor.add_child(packed.instantiate())
+	_char_anchor.scale = Vector3.ONE * 1.75
+	_base_yaw = _char_anchor.rotation.y
+
+
+func _setup_ui() -> void:
+	UiStyle.style_label(_title_label, 108, Color.WHITE, 24)
+
+	UiStyle.style_button(_play_btn, Color(0.22, 0.76, 0.34), 40, 12)
+	UiStyle.style_button(_settings_btn, Color(0.22, 0.56, 0.92), 38, 12)
+	UiStyle.style_button(_quit_btn, Color(0.88, 0.28, 0.28), 38, 12)
+
+	UiStyle.style_button(_create_room_btn, Color(0.22, 0.76, 0.34), 34, 11)
+	UiStyle.style_button(_join_room_btn, Color(0.22, 0.56, 0.92), 34, 11)
+	UiStyle.style_button(_coming1_btn, Color(0.35, 0.37, 0.42), 28, 9)
+	UiStyle.style_button(_coming2_btn, Color(0.35, 0.37, 0.42), 28, 9)
+	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
+
+	UiStyle.style_button(_controls_btn, Color(0.95, 0.62, 0.14), 28, 10)
+
+	if OS.has_feature("web"):
+		_quit_btn.visible = false
+
+	_play_buttons.visible = false
+	_play_buttons.position.x = SLIDE_OFF_X
+
+	_play_btn.pressed.connect(func() -> void: _slide_menu(_main_buttons, _play_buttons))
+	_back_btn.pressed.connect(func() -> void: _slide_menu(_play_buttons, _main_buttons))
+	_settings_btn.pressed.connect(_on_settings_pressed)
+	_quit_btn.pressed.connect(_on_quit_pressed)
+	_controls_btn.pressed.connect(_on_controls_pressed)
+	_create_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_create_room(_current_char_id))
+	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
+
+	_settings_panel = SettingsPanelScript.new()
+	_settings_panel.visible = false
+	_settings_panel.closed.connect(_close_modals)
+	_modal_center.add_child(_settings_panel)
+
+	_controls_panel = ControlsPanelScript.new()
+	_controls_panel.visible = false
+	_controls_panel.closed.connect(_close_modals)
+	_modal_center.add_child(_controls_panel)
+
+	_lobby_overlay = LobbyOverlayScript.new()
+	_lobby_overlay.character_selected.connect(_set_preview_character)
+	_theme_root.add_child(_lobby_overlay)
+
+	_close_modals()
+
+
+func _slide_menu(outgoing: Control, incoming: Control) -> void:
+	if _slide_tween != null and _slide_tween.is_valid():
+		_slide_tween.kill()
+	incoming.visible = true
+	incoming.position.x = SLIDE_OFF_X
+	_slide_tween = create_tween()
+	_slide_tween.tween_property(outgoing, "position:x", SLIDE_OFF_X, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	_slide_tween.tween_callback(func() -> void: outgoing.visible = false)
+	_slide_tween.tween_property(incoming, "position:x", 0.0, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _on_settings_pressed() -> void:
+	_modal_backdrop.visible = true
+	_modal_center.visible = true
+	_settings_panel.visible = true
+	_controls_panel.visible = false
+
+
+func _on_controls_pressed() -> void:
+	_modal_backdrop.visible = true
+	_modal_center.visible = true
+	_controls_panel.visible = true
+	_settings_panel.visible = false
+
+
+func _on_quit_pressed() -> void:
+	get_tree().quit()
+
+
+func _close_modals() -> void:
+	_modal_backdrop.visible = false
+	_modal_center.visible = false
+	if _settings_panel != null:
+		_settings_panel.visible = false
+	if _controls_panel != null:
+		_controls_panel.visible = false

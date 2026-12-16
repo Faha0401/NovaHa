@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_r8ysp"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/cozy/street_lamp_fractured.glb" id="2_lbl4j"]
+
+[node name="cozy_street_lamp" type="Node3D" unique_id=77797875]
+script = ExtResource("1_r8ysp")
+debris_mass = 5.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1798889936 instance=ExtResource("2_lbl4j")]

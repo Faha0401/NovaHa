@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_m6mjk"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/street_props/Veh_BoxTruck_fractured.glb" id="2_bpa0b"]
+
+[node name="Veh_BoxTruck" type="Node3D" unique_id=1818667072]
+script = ExtResource("1_m6mjk")
+debris_mass = 11.552020816463937
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=311949989 instance=ExtResource("2_bpa0b")]
+transform = Transform3D(0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0, 0.33333334, 0, 0, 0)

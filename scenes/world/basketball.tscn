@@ -1,0 +1,24 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/basketball.gd" id="1_ball"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/misc/Basketball2.glb" id="2_glb"]
+
+[sub_resource type="SphereShape3D" id="1_sphere"]
+radius = 0.14
+
+[sub_resource type="PhysicsMaterial" id="2_ballmat"]
+friction = 0.9
+bounce = 0.66
+
+[node name="Basketball" type="RigidBody3D" groups=["kickable"]]
+collision_layer = 1
+collision_mask = 19
+mass = 0.6
+physics_material_override = SubResource("2_ballmat")
+script = ExtResource("1_ball")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+shape = SubResource("1_sphere")
+
+[node name="Model" type="Node3D" parent="." instance=ExtResource("2_glb")]
+transform = Transform3D(0.141, 0, 0, 0, 0.141, 0, 0, 0, 0.141, -0.1672, -0.3607, 0)

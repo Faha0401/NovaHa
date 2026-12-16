@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_bo60m"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/WoodLog_Moss_fractured.glb" id="2_pyb8n"]
+
+[node name="WoodLog_Moss" type="Node3D" unique_id=21703609]
+script = ExtResource("1_bo60m")
+debris_mass = 6.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=354549483 instance=ExtResource("2_pyb8n")]

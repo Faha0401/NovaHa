@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_7txbb"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/trash_A_fractured.glb" id="2_rtlqm"]
+
+[node name="TrashA" type="Node3D" unique_id=209143140]
+script = ExtResource("1_7txbb")
+debris_mass = 1.5
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=2131892166 instance=ExtResource("2_rtlqm")]
+transform = Transform3D(1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0)

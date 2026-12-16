@@ -1,0 +1,85 @@
+extends Node3D
+##
+## Kaho's robot laser shot. A glowing beam that flies straight (21 m/s, 1.4x
+## the original 15 m/s) for 1.15 s (~24 m of travel), damaging destructible
+## shards and punting kickable props along its length, then freeing itself.
+##
+
+@export var speed: float = 21.0
+@export var lifetime: float = 1.15
+@export var damage: float = 60.0
+@export var hit_radius: float = 0.9
+@export var beam_length: float = 3.2
+@export var beam_width: float = 0.09
+
+var _dir: Vector3 = Vector3.FORWARD
+var _left: float = 0.0
+var _mesh_holder: Node3D = null
+
+
+func _ready() -> void:
+	_build_mesh()
+	set_physics_process(false)
+
+
+func _build_mesh() -> void:
+	_mesh_holder = Node3D.new()
+	add_child(_mesh_holder)
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(1.0, 0.95, 1.0, 1.0)
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow_mat.albedo_color = Color(1.0, 0.35, 0.75, 0.62)
+	glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var glow := MeshInstance3D.new()
+	var glow_mesh := BoxMesh.new()
+	glow_mesh.size = Vector3(beam_width * 2.2, beam_width * 2.2, beam_length)
+	glow.mesh = glow_mesh
+	glow.material_override = glow_mat
+	glow.position = Vector3(0.0, 0.0, -beam_length * 0.5)
+	_mesh_holder.add_child(glow)
+
+	var core := MeshInstance3D.new()
+	var core_mesh := BoxMesh.new()
+	core_mesh.size = Vector3(beam_width * 0.7, beam_width * 0.7, beam_length)
+	core.mesh = core_mesh
+	core.material_override = core_mat
+	core.position = Vector3(0.0, 0.0, -beam_length * 0.5)
+	_mesh_holder.add_child(core)
+
+
+func launch(direction: Vector3) -> void:
+	var dir := direction.normalized()
+	if dir.length() < 0.001:
+		dir = Vector3.FORWARD
+	_dir = dir
+	# Keep looking_at stable when the beam is aimed almost straight up/down.
+	var up := Vector3.UP
+	if absf(_dir.dot(up)) > 0.98:
+		up = Vector3.RIGHT
+	global_basis = Basis.looking_at(_dir, up)
+	_left = lifetime
+	set_physics_process(true)
+
+
+func _physics_process(delta: float) -> void:
+	_left -= delta
+	global_position += _dir * speed * delta
+	# The beam extends from `global_position` forward along `_dir`; test the
+	# middle of its length.
+	var center: Vector3 = global_position + _dir * (beam_length * 0.5)
+	get_tree().call_group("destructible", "damage_at", center, hit_radius, damage)
+	for body in get_tree().get_nodes_in_group("kickable"):
+		var body3d: Node3D = body as Node3D
+		if body3d != null and body3d.has_method("kick"):
+			var off: Vector3 = body3d.global_position - center
+			if Vector2(off.x, off.z).length() <= hit_radius + 0.3 and absf(off.y) <= 1.6:
+				body3d.call("kick", _dir, 1.1)
+	if _mesh_holder != null and _left < 0.15:
+		var k: float = clampf(_left / 0.15, 0.0, 1.0)
+		_mesh_holder.scale = Vector3(k, k, 1.0)
+	if _left <= 0.0:
+		queue_free()

@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_u1q4n"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/created/skyscraper_A_fractured.glb" id="2_qveqy"]
+
+[node name="skyscraper_A" type="Node3D" unique_id=563660514]
+script = ExtResource("1_u1q4n")
+debris_mass = 80.0
+collapse_layers = 1
+
+[node name="Model" type="Node3D" parent="." unique_id=426673533 instance=ExtResource("2_qveqy")]

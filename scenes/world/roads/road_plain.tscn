@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/environment/Building Set A/base.gltf" id="1_631cf"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_vx5g4"]
+size = Vector3(3.3333333, 0.16666667, 3.3333333)
+
+[node name="RoadPlain" type="StaticBody3D" unique_id=893208856]
+collision_mask = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1338628010 instance=ExtResource("1_631cf")]
+transform = Transform3D(1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=202257645]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.083333336, 0)
+shape = SubResource("BoxShape3D_vx5g4")

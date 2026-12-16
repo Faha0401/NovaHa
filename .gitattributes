@@ -1,2 +1,42 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# ---------------------------------------------------------------------------
+# Binary assets. Without these, `* text=auto` above makes git treat a .glb as
+# text and rewrite its line endings on checkout - which silently corrupts the
+# model. Never normalise, never diff these as text.
+# ---------------------------------------------------------------------------
+*.glb binary
+*.gltf binary
+*.bin binary
+*.blend binary
+*.fbx binary
+*.obj binary
+*.dae binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.ttf binary
+*.otf binary
+*.scn binary
+*.res binary
+
+# ---------------------------------------------------------------------------
+# Text formats git should normalise (explicit, so the rules above cannot leak)
+# ---------------------------------------------------------------------------
+*.gd text eol=lf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.import text eol=lf
+*.godot text eol=lf
+*.cfg text eol=lf
+*.md text eol=lf
+*.atlas text eol=lf
+.gitattributes text eol=lf

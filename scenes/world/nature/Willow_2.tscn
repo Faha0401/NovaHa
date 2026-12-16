@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_3t8cu"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/Willow_2_fractured.glb" id="2_ey1gx"]
+
+[node name="Willow_2" type="Node3D" unique_id=1428395836]
+script = ExtResource("1_3t8cu")
+debris_mass = 20.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=182252623 instance=ExtResource("2_ey1gx")]

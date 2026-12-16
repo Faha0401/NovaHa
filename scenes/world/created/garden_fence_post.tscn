@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_jwgwq"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/created/garden_fence_post_fractured.glb" id="2_vtw22"]
+
+[node name="GardenFencePost" type="Node3D" unique_id=899447718]
+script = ExtResource("1_jwgwq")
+debris_mass = 2.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=2144391030 instance=ExtResource("2_vtw22")]

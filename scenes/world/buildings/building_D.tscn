@@ -1,0 +1,25 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/building_D_fractured.glb" id="1_fractured"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Building Set A/base.gltf" id="2_base"]
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="3_fractured"]
+
+[sub_resource type="BoxShape3D" id="1_base_col"]
+size = Vector3(3.333333, 0.166667, 3.333333)
+
+[node name="BuildingD" type="Node3D"]
+script = ExtResource("3_fractured")
+
+[node name="Model" parent="." instance=ExtResource("1_fractured")]
+transform = Transform3D(1.666667, 0, 0, 0, 1.666667, 0, 0, 0, 1.666667, 0, 0, 0)
+
+[node name="Base" parent="." instance=ExtResource("2_base")]
+transform = Transform3D(1.666667, 0, 0, 0, 1.666667, 0, 0, 0, 1.666667, 0, 0, 0)
+
+[node name="StaticBody3D" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="BaseSlab" type="CollisionShape3D" parent="StaticBody3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0833335, 0)
+shape = SubResource("1_base_col")

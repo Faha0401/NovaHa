@@ -1,0 +1,144 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/title_screen.gd" id="1_title"]
+[ext_resource type="PackedScene" path="res://scenes/world/city.tscn" id="2_city"]
+[ext_resource type="Theme" path="res://assets/ui/cartoon_theme.tres" id="3_theme"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
+sky_top_color = Color(0.28, 0.4, 0.56, 1)
+sky_horizon_color = Color(0.66, 0.71, 0.76, 1)
+ground_bottom_color = Color(0.12, 0.13, 0.15, 1)
+ground_horizon_color = Color(0.55, 0.58, 0.6, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.45, 0.5, 0.58, 1)
+ambient_light_energy = 0.35
+tonemap_mode = 3
+fog_enabled = true
+fog_light_color = Color(0.62, 0.68, 0.74, 1)
+fog_density = 0.0025
+
+[node name="TitleScreen" type="Node3D"]
+script = ExtResource("1_title")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8253356, -0.45928895, 0.328443, 0, 0.5816831, 0.8134155, -0.5646425, -0.6713408, 0.4800838, 0, 0, 0)
+shadow_enabled = true
+
+[node name="City" parent="." instance=ExtResource("2_city")]
+
+[node name="CharacterAnchor" type="Node3D" parent="."]
+transform = Transform3D(0.921061, 0, -0.389418, 0, 1, 0, 0.389418, 0, 0.921061, 0.95, 0.122, 29.2)
+
+[node name="TitleCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.15, 1.55, 31.65)
+current = true
+fov = 52.0
+
+[node name="UI" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="ThemeRoot" type="Control" parent="UI"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("3_theme")
+
+[node name="LeftColumn" type="VBoxContainer" parent="UI/ThemeRoot"]
+offset_left = 54.0
+offset_top = 126.0
+offset_right = 520.0
+offset_bottom = 690.0
+theme_override_constants/separation = 22
+
+[node name="TitleLabel" type="Label" parent="UI/ThemeRoot/LeftColumn"]
+text = "NovaHa"
+
+[node name="MenuStage" type="Control" parent="UI/ThemeRoot/LeftColumn"]
+custom_minimum_size = Vector2(420, 410)
+
+[node name="MenuButtons" type="VBoxContainer" parent="UI/ThemeRoot/LeftColumn/MenuStage"]
+offset_right = 400.0
+offset_bottom = 300.0
+theme_override_constants/separation = 18
+
+[node name="PlayButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons"]
+custom_minimum_size = Vector2(400, 86)
+text = "PLAY"
+
+[node name="SettingsButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons"]
+custom_minimum_size = Vector2(400, 82)
+text = "SETTINGS"
+
+[node name="QuitButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons"]
+custom_minimum_size = Vector2(400, 82)
+text = "QUIT"
+
+[node name="PlayButtons" type="VBoxContainer" parent="UI/ThemeRoot/LeftColumn/MenuStage"]
+visible = false
+offset_right = 400.0
+offset_bottom = 390.0
+theme_override_constants/separation = 14
+
+[node name="CreateRoomButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(400, 74)
+text = "CREATE ROOM"
+
+[node name="JoinRoomButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(400, 74)
+text = "JOIN ROOM"
+
+[node name="ComingSoon1" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(400, 64)
+disabled = true
+text = "COMING SOON"
+
+[node name="ComingSoon2" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(400, 64)
+disabled = true
+text = "COMING SOON"
+
+[node name="BackButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(220, 56)
+text = "BACK"
+
+[node name="ControlsButton" type="Button" parent="UI/ThemeRoot"]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -268.0
+offset_top = -92.0
+offset_right = -28.0
+offset_bottom = -26.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "CONTROLS"
+
+[node name="ModalBackdrop" type="ColorRect" parent="UI/ThemeRoot"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.05, 0.08, 0.62)
+
+[node name="ModalCenter" type="CenterContainer" parent="UI/ThemeRoot"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2

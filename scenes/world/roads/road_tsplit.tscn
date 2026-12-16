@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/environment/Building Set A/road_tsplit.gltf" id="1_aokm6"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_c615i"]
+size = Vector3(3.3333333, 0.12166667, 3.3333333)
+
+[node name="RoadTsplit" type="StaticBody3D" unique_id=1874153396]
+collision_mask = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=942714533 instance=ExtResource("1_aokm6")]
+transform = Transform3D(1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=628313131]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.060833335, 0)
+shape = SubResource("BoxShape3D_c615i")

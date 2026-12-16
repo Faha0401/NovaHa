@@ -1,0 +1,160 @@
+extends CanvasLayer
+##
+## Multiplayer-safe Pause Menu:
+## - Never sets get_tree().paused = true (world/players keep running).
+## - Applies a full-screen blur + dark tint filter behind the cartoon menu.
+## - Toggles on Esc; frees mouse when open and re-captures on Resume.
+##
+
+const UiStyle := preload("res://scripts/ui/ui_style.gd")
+const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
+const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
+
+const BLUR_SHADER := """
+shader_type canvas_item;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float blur_amount : hint_range(0.0, 1.0) = 1.0;
+
+void fragment() {
+	vec2 px = SCREEN_PIXEL_SIZE * (2.5 * blur_amount);
+	vec3 col = vec3(0.0);
+	for (int i = -1; i <= 1; i++) {
+		for (int j = -1; j <= 1; j++) {
+			col += texture(screen_tex, SCREEN_UV + vec2(float(i), float(j)) * px).rgb;
+		}
+	}
+	col /= 9.0;
+	col = mix(col, vec3(0.04, 0.06, 0.10), 0.42 * blur_amount);
+	COLOR = vec4(col, 1.0);
+}
+"""
+
+var _is_open: bool = false
+var _blur_rect: ColorRect
+var _center: CenterContainer
+var _menu_panel: PanelContainer
+var _settings_panel: PanelContainer
+var _controls_panel: PanelContainer
+
+
+func _ready() -> void:
+	layer = 30
+	_build_ui()
+	_set_open(false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if _settings_panel.visible or _controls_panel.visible:
+			_show_main_pause()
+		else:
+			_set_open(not _is_open)
+		get_viewport().set_input_as_handled()
+
+
+func _build_ui() -> void:
+	var copy := BackBufferCopy.new()
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	add_child(copy)
+
+	_blur_rect = ColorRect.new()
+	_blur_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_blur_rect.mouse_filter = Control.MOUSE_FILTER_STOP
+	var mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = BLUR_SHADER
+	mat.shader = sh
+	mat.set_shader_parameter("blur_amount", 1.0)
+	_blur_rect.material = mat
+	add_child(_blur_rect)
+
+	_center = CenterContainer.new()
+	_center.theme = UiStyle.get_theme()
+	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_center)
+
+	_menu_panel = PanelContainer.new()
+	_menu_panel.custom_minimum_size = Vector2(420, 0)
+	_menu_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.11, 0.14, 0.21, 0.96), 20, 5, 8))
+	_center.add_child(_menu_panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 16)
+	_menu_panel.add_child(col)
+
+	var title := Label.new()
+	title.text = "PAUSED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(title, 48, Color.WHITE, 16)
+	col.add_child(title)
+
+	var resume_btn := _make_btn("RESUME", Color(0.22, 0.76, 0.34))
+	resume_btn.pressed.connect(func() -> void: _set_open(false))
+	col.add_child(resume_btn)
+
+	var settings_btn := _make_btn("SETTINGS", Color(0.22, 0.56, 0.92))
+	settings_btn.pressed.connect(_show_settings)
+	col.add_child(settings_btn)
+
+	var controls_btn := _make_btn("CONTROLS", Color(0.95, 0.62, 0.14))
+	controls_btn.pressed.connect(_show_controls)
+	col.add_child(controls_btn)
+
+	var menu_btn := _make_btn("MAIN MENU", Color(0.88, 0.28, 0.28))
+	menu_btn.pressed.connect(_on_main_menu)
+	col.add_child(menu_btn)
+
+	_settings_panel = SettingsPanelScript.new()
+	_settings_panel.visible = false
+	_settings_panel.closed.connect(_show_main_pause)
+	_center.add_child(_settings_panel)
+
+	_controls_panel = ControlsPanelScript.new()
+	_controls_panel.visible = false
+	_controls_panel.closed.connect(_show_main_pause)
+	_center.add_child(_controls_panel)
+
+
+func _make_btn(text: String, color: Color) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(0, 68)
+	UiStyle.style_button(btn, color, 32, 11)
+	return btn
+
+
+func _set_open(open: bool) -> void:
+	_is_open = open
+	_blur_rect.visible = open
+	_center.visible = open
+	if open:
+		_show_main_pause()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		_settings_panel.visible = false
+		_controls_panel.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _show_main_pause() -> void:
+	_menu_panel.visible = true
+	_settings_panel.visible = false
+	_controls_panel.visible = false
+
+
+func _show_settings() -> void:
+	_menu_panel.visible = false
+	_settings_panel.visible = true
+	_controls_panel.visible = false
+
+
+func _show_controls() -> void:
+	_menu_panel.visible = false
+	_controls_panel.visible = true
+	_settings_panel.visible = false
+
+
+func _on_main_menu() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")

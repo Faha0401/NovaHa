@@ -1,0 +1,85 @@
+[gd_scene load_steps=11 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Mat_pave"]
+albedo_color = Color(0.5137255, 0.5568628, 0.5764706, 1)
+metallic = 0.0
+roughness = 0.4
+
+[sub_resource type="BoxMesh" id="Mesh_West"]
+material = SubResource("Mat_pave")
+size = Vector3(1.46667, 0.163667, 6.66667)
+
+[sub_resource type="BoxMesh" id="Mesh_East"]
+material = SubResource("Mat_pave")
+size = Vector3(0.8, 0.163667, 6.66667)
+
+[sub_resource type="BoxMesh" id="Mesh_North"]
+material = SubResource("Mat_pave")
+size = Vector3(4.4, 0.163667, 0.233333)
+
+[sub_resource type="BoxMesh" id="Mesh_South"]
+material = SubResource("Mat_pave")
+size = Vector3(4.4, 0.163667, 0.233333)
+
+[sub_resource type="BoxMesh" id="Mesh_Pad"]
+material = SubResource("Mat_pave")
+size = Vector3(4.4, 0.0636667, 6.2)
+
+[sub_resource type="BoxShape3D" id="Shape_West"]
+size = Vector3(1.46667, 0.163667, 6.66667)
+
+[sub_resource type="BoxShape3D" id="Shape_East"]
+size = Vector3(0.8, 0.163667, 6.66667)
+
+[sub_resource type="BoxShape3D" id="Shape_North"]
+size = Vector3(4.4, 0.163667, 0.233333)
+
+[sub_resource type="BoxShape3D" id="Shape_South"]
+size = Vector3(4.4, 0.163667, 0.233333)
+
+[sub_resource type="BoxShape3D" id="Shape_Pad"]
+size = Vector3(4.4, 0.0636667, 6.2)
+
+[node name="CourtApron" type="StaticBody3D" unique_id=1900000101]
+collision_mask = 0
+
+[node name="West" type="MeshInstance3D" parent="." unique_id=1900000103]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.06667, 0.0818333, 14)
+mesh = SubResource("Mesh_West")
+
+[node name="WestShape" type="CollisionShape3D" parent="." unique_id=1900000207]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.06667, 0.0818333, 14)
+shape = SubResource("Shape_West")
+
+[node name="East" type="MeshInstance3D" parent="." unique_id=1900000111]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.6, 0.0818333, 14)
+mesh = SubResource("Mesh_East")
+
+[node name="EastShape" type="CollisionShape3D" parent="." unique_id=1900000215]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.6, 0.0818333, 14)
+shape = SubResource("Shape_East")
+
+[node name="North" type="MeshInstance3D" parent="." unique_id=1900000119]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0818333, 10.7833)
+mesh = SubResource("Mesh_North")
+
+[node name="NorthShape" type="CollisionShape3D" parent="." unique_id=1900000223]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0818333, 10.7833)
+shape = SubResource("Shape_North")
+
+[node name="South" type="MeshInstance3D" parent="." unique_id=1900000127]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0818333, 17.2167)
+mesh = SubResource("Mesh_South")
+
+[node name="SouthShape" type="CollisionShape3D" parent="." unique_id=1900000231]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0818333, 17.2167)
+shape = SubResource("Shape_South")
+
+[node name="Pad" type="MeshInstance3D" parent="." unique_id=1900000135]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0318333, 14)
+mesh = SubResource("Mesh_Pad")
+
+[node name="PadShape" type="CollisionShape3D" parent="." unique_id=1900000239]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0.0318333, 14)
+shape = SubResource("Shape_Pad")
+

@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/environment/Building Set A/road_junction.gltf" id="1_v0w1n"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_2elw4"]
+size = Vector3(3.3333333, 0.12166667, 3.3333333)
+
+[node name="RoadJunction" type="StaticBody3D" unique_id=306380467]
+collision_mask = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=434659307 instance=ExtResource("1_v0w1n")]
+transform = Transform3D(1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0, 1.6666666, 0, 0, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=517317932]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.060833335, 0)
+shape = SubResource("BoxShape3D_2elw4")

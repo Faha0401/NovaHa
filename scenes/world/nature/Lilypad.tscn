@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/fractured_building.gd" id="1_p5sep"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/fractured/nature/Lilypad_fractured.glb" id="2_ug87i"]
+
+[node name="Lilypad" type="Node3D" unique_id=1972670789]
+script = ExtResource("1_p5sep")
+debris_mass = 1.0
+collapse_layers = 0
+
+[node name="Model" type="Node3D" parent="." unique_id=1670347642 instance=ExtResource("2_ug87i")]
