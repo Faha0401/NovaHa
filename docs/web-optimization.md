@@ -107,3 +107,40 @@ Baseline facts we already measured (2026-12-16):
   `[editor_plugins] enabled=PackedStringArray()` in `project.godot` while exporting,
   then restore.
 - Web build requires HTTP(S) (not `file://`); threads off (no COOP/COEP on GitHub Pages).
+
+## 8. Round 1 — intact-merge + shadow budget (2026-12-16)
+
+Measured on the desktop build (RTX 3060, 1280x720 window, `tools/_perf.gd` probe,
+headless scene breakdown):
+
+| metric | before | after |
+|---|---|---|
+| draw calls / frame | 15,449 | 2,441 |
+| primitives / frame | 4,567,236 | 4,009,878 |
+| avg FPS (6 s, idle city) | 53.6 | 120.2 (vsync cap) |
+| static bodies / shapes | 2,408 / 2,414 | 2,408 / 2,414 (unchanged) |
+| mesh instances (nodes) | 2,410 | 2,410 shards (hidden) + 328 `IntactMesh` |
+| video memory | 118.3 MB | 165.8 MB |
+
+What changed:
+- **`scripts/world/fractured_building.gd`** — intact visual merge. At `_ready` all shard
+  `MeshInstance3D`s are merged per material into one `ArrayMesh` (via `SurfaceTool.append_from`,
+  cached per scene path so instances share it) and added as `IntactMesh`; shard views are
+  hidden (`visible = false`, collision is unaffected). The first `_break` calls
+  `_show_shards()` which shows the remaining shard views again and frees `IntactMesh` —
+  damage/debris/collapse behaviour is unchanged. Small objects (< 300 tris) don't cast
+  shadows into the sun cascade.
+- **`scenes/main.tscn`**: Sun `directional_shadow_max_distance` 100 → 45 m; all cameras
+  `far` 4000 → 180 m (the map is ~120 m across).
+- **`project.godot`**: `rendering/lights_and_shadows/directional_shadow/size=2048`
+  (`size.mobile=1024`).
+- The web "Fast Web GFX" toggle (settings) still disables the sun shadow entirely and
+  sets `scaling_3d/scale = 0.78` on top of this.
+
+City triangle budget (sum of all rendered geometry, fractured interiors included):
+Cars 1.19 M (37 cars, ~32 k tris each — the worst offender), Buildings 0.88 M,
+Props 0.49 M, TrafficLights 0.19 M, Park 0.17 M, Lights 0.15 M, Nature 0.11 M.
+Next round candidates: decimate the heavy car/prop fracture meshes or reuse intact
+low-poly source meshes for `IntactMesh`; merge static `Roads`/`Fill` tiles with a
+MultiMesh; cap debris rigid bodies; merge per-shard colliders into one trimesh per
+object (2,408 static bodies today).

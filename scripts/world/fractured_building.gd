@@ -60,6 +60,12 @@ class Shard:
 var _shards: Array[Shard] = []
 var _ready_done: bool = false
 
+## Merged "as-authored" mesh shared between instances of the same scene, so
+## the 18-24 shard meshes of an intact building/object cost one draw instead of
+## dozens (web perf: intact city was 2.4k shard meshes / 15k draw calls).
+static var _merged_cache: Dictionary = {}
+var _intact_view: MeshInstance3D = null
+
 
 func _ready() -> void:
 	add_to_group("destructible")
@@ -77,14 +83,18 @@ func _collect_shards() -> void:
 		var view := node as MeshInstance3D
 		if view == null or view.mesh == null:
 			continue
+		if view.name == "IntactMesh":
+			continue
 		views.append(view)
 		total_faces += view.mesh.get_faces().size() / 3
 	var use_convex: bool = views.size() > 0 and total_faces / views.size() > convex_hull_avg_tris
+	var xfs: Array[Transform3D] = []
 	for view in views:
 		var shard := Shard.new()
 		shard.view = view
 		shard.mesh = view.mesh
 		var xf := global_transform.affine_inverse() * view.global_transform
+		xfs.append(xf)
 		shard.bounds = xf * view.mesh.get_aabb()
 		shard.center = shard.bounds.get_center()
 
@@ -111,6 +121,57 @@ func _collect_shards() -> void:
 		view.add_child(body)
 		shard.collider = body
 		_shards.append(shard)
+	_build_intact_visual(views, xfs, total_faces)
+
+
+## Merge every shard mesh into one ArrayMesh (one surface per material) and
+## hide the shard meshes while the object is intact. The first break swaps
+## back to the individual shards (and frees the merged mesh instance).
+func _build_intact_visual(views: Array[MeshInstance3D], xfs: Array[Transform3D], total_faces: int) -> void:
+	if views.is_empty():
+		return
+	var key := get_scene_file_path()
+	var merged: ArrayMesh = _merged_cache.get(key, null) if key != "" else null
+	if merged == null:
+		var inv := global_transform.affine_inverse()
+		var tools: Dictionary = {}
+		for i in views.size():
+			var mesh: Mesh = views[i].mesh
+			var xf := inv * views[i].global_transform
+			for s in mesh.get_surface_count():
+				var mat: Material = mesh.surface_get_material(s)
+				var st: SurfaceTool = tools.get(mat, null)
+				if st == null:
+					st = SurfaceTool.new()
+					st.set_material(mat)
+					tools[mat] = st
+				st.append_from(mesh, s, xf)
+		merged = ArrayMesh.new()
+		for mat in tools:
+			(tools[mat] as SurfaceTool).commit(merged)
+		if key != "":
+			_merged_cache[key] = merged
+	var node := MeshInstance3D.new()
+	node.name = "IntactMesh"
+	node.mesh = merged
+	# Small props do not need to cast shadows into the directional cascade.
+	node.cast_shadow = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if total_faces < 300
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	)
+	add_child(node)
+	_intact_view = node
+	for v in views:
+		v.visible = false
+
+
+func _show_shards() -> void:
+	for s in _shards:
+		if not s.broken:
+			s.view.visible = true
+	if _intact_view != null:
+		_intact_view.queue_free()
+		_intact_view = null
 
 
 ## Called through the "destructible" group (slam, police car, tests).
@@ -134,6 +195,7 @@ func _break(shard: Shard, impact_world: Vector3, depth: int = 0) -> void:
 	if shard.broken:
 		return
 	shard.broken = true
+	_show_shards()
 	_spawn_debris(shard, impact_world)
 	if shard.collider != null:
 		shard.collider.queue_free()

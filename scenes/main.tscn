@@ -33,6 +33,7 @@ environment = SubResource("Env")
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1151484570]
 transform = Transform3D(0.8253356, -0.45928895, 0.328443, 0, 0.5816831, 0.8134155, -0.5646425, -0.6713408, 0.4800838, 0, 0, 0)
 shadow_enabled = true
+directional_shadow_max_distance = 45.0
 
 [node name="Level" type="Node3D" parent="." unique_id=1517403854]
 
@@ -46,6 +47,7 @@ transform = Transform3D(1, 0, 0, 0, 0.978148, -0.207912, 0, 0.207912, 0.978148, 
 editor_description = "Game-view preview camera: exact spawn pose of the player's third-person camera (pivot y 2.55, pitch -12, spring 2.6, fov 70). Select this node and click Preview (eye icon) in the 3D viewport to compose the city exactly as the game shows it. Not used at runtime (current = false; the Player camera stays active)."
 current = false
 fov = 70.0
+far = 180.0
 
 [node name="PauseMenu" parent="." instance=ExtResource("3_pause")]
 
