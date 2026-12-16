@@ -154,6 +154,22 @@ Modes `br`, `brawl`, `brzone`; also verified through the live Worker. The
 UI/spawn/winner-camera probe is `tools/pvp2_probe.gd` (`--role=host|client`).
 Details: [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §10.
 
+### Dev test gate
+
+Run the whole PvP probe suite (net, desync, `pvp_probe` modes `br`/`brawl`/`brzone`,
+`pvp2_probe`, `fx_probe`) with one command from PowerShell:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_pvp_checks.ps1
+```
+
+It starts a local room server (picks a free port unless `-Port 17777` is given), runs
+each probe with a timeout, prints per-probe check counts plus any failures, and exits
+non-zero unless every check passes. Requires Windows PowerShell 5.1+ (or PowerShell 7)
+and Godot 4.8; a full run takes about 1.5-2 minutes (allow 2-4 minutes on slower
+machines). Override the Godot executable with `-Godot <path>` or `$env:NOVAHA_GODOT`;
+see also `-TimeoutSec` and `-KeepTemp`.
+
 **"Could not connect to server"** when you click CREATE ROOM just means no room
 server is running at the default address (`ws://127.0.0.1:7777`) — the web page
 is static, it cannot start a server. To play on several devices on the same

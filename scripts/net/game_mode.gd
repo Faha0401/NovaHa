@@ -46,8 +46,18 @@ const SUDDEN_DEATH_TIME := 20.0
 const BR_GRACE := 15.0
 const ZONE_TICK := 0.25
 const ZONE_DPS := 10.0
-const ZONE_START_RADIUS := 36.0
-const ZONE_START_CENTER := Vector3(0.0, 0.0, 20.0)
+## Playable city footprint in world x/z (see scenes/world/city.tscn): the paved
+## block grid (x -25..18.3, z -9.3..30.7 = road, pavement, park and court
+## tiles). Two road spurs poke out to x=-28.3 (West A, z 14..17.3) and z=34.0
+## (Branch03, x -1.7..1.7); they stay walkable but are outside the ring rect.
+const WALK_MIN := Vector2(-25.0, -9.3)
+const WALK_MAX := Vector2(18.3, 30.7)
+## BR ring: the centre is clamped inside WALK_MIN..WALK_MAX and the radius so
+## the whole circle stays in the playable rect (<= distance to the nearest
+## edge). Start = rect centre, radius = largest inscribed circle (20 m, half
+## the 40 m z extent); the old 36 m ring covered ground far outside the city.
+const ZONE_START_RADIUS := 20.0
+const ZONE_START_CENTER := Vector3((WALK_MIN.x + WALK_MAX.x) * 0.5, 0.0, (WALK_MIN.y + WALK_MAX.y) * 0.5)
 const ZONE_MIN_RADIUS := 6.0
 const ZONE_HEIGHT := 24.0
 
@@ -77,26 +87,29 @@ const ZONE_STEPS: Array[Dictionary] = [
 	{"kind": "hold", "time": 12.0},
 ]
 
-# Fixed spawn points on the road network (y is above the road surface so the
-# CharacterBody3D drops onto it cleanly).
+# Fixed spawn points on the road network, inside WALK_MIN..WALK_MAX and clear
+# of building footprints, parked cars and props (y is above the road surface
+# so the CharacterBody3D drops onto it cleanly). All pairs are >= 7 m apart and
+# every point is >= 4 m from the map's default spawn at (0, 1.2, 30).
 const SPAWN_POINTS: Array[Vector3] = [
-	Vector3(-24.0, 1.2, 19.0),
-	Vector3(-12.0, 1.2, 19.0),
-	Vector3(12.0, 1.2, 19.0),
-	Vector3(24.0, 1.2, 19.0),
-	Vector3(0.0, 1.2, 26.0),
-	Vector3(0.0, 1.2, 38.0),
-	Vector3(0.0, 1.2, 19.0),
+	Vector3(-20.0, 1.2, 15.65),  # West A road (z 14..17.3)
+	Vector3(-12.0, 1.2, 19.0),   # main road west loop
+	Vector3(12.0, 1.2, 19.0),    # main road east
+	Vector3(0.0, 1.2, 9.0),      # north loop road
+	Vector3(0.0, 1.2, 26.0),     # south branch road (4 m from the default spawn)
+	Vector3(0.0, 1.2, -4.35),    # far-north road
+	Vector3(0.0, 1.2, 19.0),     # main road centre
 ]
 
-# Health pack spots on the road surface.
+# Health pack spots on the road surface, inside the walkable bounds and clear
+# of building footprints / parked cars (so every pickup is reachable).
 const PACK_POINTS: Array[Vector3] = [
-	Vector3(-28.0, 0.62, 19.0),
-	Vector3(28.0, 0.62, 19.0),
-	Vector3(0.0, 0.62, 24.0),
-	Vector3(0.0, 0.62, 34.0),
-	Vector3(0.0, 0.62, 44.0),
-	Vector3(-8.0, 0.62, 19.0),
+	Vector3(-20.0, 0.62, 12.35), # West B road
+	Vector3(16.65, 0.62, 15.65), # east loop road
+	Vector3(0.0, 0.62, 22.35),   # branch road north
+	Vector3(10.0, 0.62, 22.35),  # south road V2
+	Vector3(-6.65, 0.62, 19.0),  # main road west
+	Vector3(10.0, 0.62, -4.35),  # far-north road east
 ]
 
 # PvP damage table per attack script (weapon string -> damage).
@@ -204,6 +217,7 @@ var _sd_from_radius := 0.0
 
 func _ready() -> void:
 	add_to_group("game_mode")
+	_audit_city_tables()
 	_rng.randomize()
 	_player = get_parent().get_node_or_null("Player") as Node3D
 	_net_game = get_tree().get_first_node_in_group("net_game")
@@ -591,8 +605,7 @@ func _host_begin_match() -> void:
 		_respawn_left[p.id] = 0.0
 	_zone_step = 0
 	_zone_step_t = 0.0
-	_zone_center = ZONE_START_CENTER
-	_zone_radius = ZONE_START_RADIUS
+	_set_zone(ZONE_START_CENTER, ZONE_START_RADIUS)
 	_zone_from_center = _zone_center
 	_zone_from_radius = _zone_radius
 	_zone_to_center = _zone_center
@@ -783,11 +796,13 @@ func _host_update_zone(delta: float) -> void:
 		return
 	if _sudden_death:
 		# Sudden death: the ring keeps closing to zero, then the whole map is
-		# outside the zone so the round always ends.
+		# outside the zone so the round always ends. Bounds are re-applied every
+		# tick so the ring can never leave the city while it closes.
 		_sd_left = maxf(0.0, _sd_left - delta)
-		_zone_radius = _sd_from_radius * (_sd_left / SUDDEN_DEATH_TIME)
+		var sd_radius: float = _sd_from_radius * (_sd_left / SUDDEN_DEATH_TIME)
 		if _sd_left <= 0.0:
-			_zone_radius = 0.0
+			sd_radius = 0.0
+		_set_zone(_zone_center, sd_radius)
 		_zone_damage(delta)
 		return
 	if _zone_step >= ZONE_STEPS.size():
@@ -798,8 +813,7 @@ func _host_update_zone(delta: float) -> void:
 	var kind := str(step.get("kind", "hold"))
 	if kind == "shrink":
 		var u: float = clampf(_zone_step_t / maxf(dur, 0.001), 0.0, 1.0)
-		_zone_center = _zone_from_center.lerp(_zone_to_center, u)
-		_zone_radius = lerpf(_zone_from_radius, _zone_to_radius, u)
+		_set_zone(_zone_from_center.lerp(_zone_to_center, u), lerpf(_zone_from_radius, _zone_to_radius, u))
 	if _zone_step_t >= dur:
 		if _zone_step < ZONE_STEPS.size() - 1:
 			_zone_step += 1
@@ -850,13 +864,26 @@ func _enter_zone_step() -> void:
 		new_radius = clampf(new_radius, ZONE_MIN_RADIUS, _zone_from_radius)
 		_zone_to_radius = new_radius
 		# Next center must lie inside both circles (old and new) so the zone
-		# never jumps; pick a random point within the overlap.
+		# never jumps; pick a random point within the overlap, then clamp it
+		# into the walkable rect (clamping shrinks the offset, so the centre
+		# stays inside the old circle as well).
 		var max_off: float = maxf(0.0, _zone_from_radius - new_radius)
 		if max_off > 0.01:
 			var ang: float = _rng.randf() * TAU
 			var dist: float = sqrt(_rng.randf()) * max_off
 			_zone_to_center = _zone_from_center + Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
-		_zone_to_center.y = 0.0
+		var target2 := _clamp_to_walk(_zone_to_center.x, _zone_to_center.z)
+		_zone_to_center = Vector3(target2.x, 0.0, target2.y)
+		# The whole new circle must stay inside the city: also bound the radius
+		# by the distance from the chosen centre to the nearest walkable edge.
+		var max_target_r: float = _zone_max_radius(target2.x, target2.y)
+		if new_radius > max_target_r:
+			new_radius = max_target_r
+		if new_radius < ZONE_MIN_RADIUS:
+			# Too close to an edge for the minimum ring: stay at the old centre.
+			_zone_to_center = Vector3(_zone_from_center.x, 0.0, _zone_from_center.z)
+			new_radius = minf(new_radius, _zone_max_radius(_zone_from_center.x, _zone_from_center.z))
+		_zone_to_radius = maxf(0.0, new_radius)
 	_zone_tick_accum = 0.0
 
 
@@ -872,9 +899,10 @@ func _host_update_packs(delta: float) -> void:
 				if pos == null:
 					continue
 				var p: Vector3 = pos
-				var dx: float = p.x - PACK_POINTS[i].x
-				var dz: float = p.z - PACK_POINTS[i].z
-				var dy: float = p.y - PACK_POINTS[i].y
+				var pp: Vector3 = _validate_pack_point(PACK_POINTS[i])
+				var dx: float = p.x - pp.x
+				var dz: float = p.z - pp.z
+				var dy: float = p.y - pp.y
 				if dx * dx + dz * dz <= PACK_PICK_RADIUS * PACK_PICK_RADIUS and absf(dy) <= 2.2:
 					if float(_hp.get(id, MAX_HP)) < MAX_HP - 0.01:
 						_set_hp(id, minf(MAX_HP, float(_hp.get(id, MAX_HP)) + PACK_HEAL))
@@ -1030,7 +1058,7 @@ func _host_respawn(id: int) -> void:
 	_prot_left[id] = PROTECT_TIME
 	_respawn_left[id] = 0.0
 	_stun_left[id] = 0.0
-	var pos: Vector3 = _pick_spawn(id)
+	var pos: Vector3 = _validate_spawn_point(_pick_spawn(id))
 	_broadcast({"k": "sp", "i": id, "p": [pos.x, pos.y, pos.z], "n": PROTECT_TIME})
 	if id == _local_id:
 		_apply_local_respawn(pos)
@@ -1051,14 +1079,14 @@ func _assign_spawns() -> void:
 	for p in _roster:
 		var idx: int = int(order[slot % order.size()])
 		slot += 1
-		var pos: Vector3 = SPAWN_POINTS[idx]
+		var pos: Vector3 = _validate_spawn_point(SPAWN_POINTS[idx])
 		_spawn_pack.append([int(p.id), pos.x, pos.y, pos.z])
 
 
 func _host_place_own_spawn() -> void:
 	for e in _spawn_pack:
 		if int(e[0]) == _local_id:
-			_apply_local_respawn(Vector3(float(e[1]), float(e[2]), float(e[3])))
+			_apply_local_respawn(_validate_spawn_point(Vector3(float(e[1]), float(e[2]), float(e[3]))))
 			return
 
 
@@ -1068,7 +1096,7 @@ func _pick_spawn(id: int) -> Vector3:
 			if int(e[0]) == id:
 				return Vector3(float(e[1]), float(e[2]), float(e[3]))
 	# Brawl respawn: prefer the point farthest from other living players.
-	var best: Vector3 = SPAWN_POINTS[_rng.randi_range(0, SPAWN_POINTS.size() - 1)]
+	var best: Vector3 = _validate_spawn_point(SPAWN_POINTS[_rng.randi_range(0, SPAWN_POINTS.size() - 1)])
 	if _mode == "brawl":
 		var best_score := -1.0
 		for cand in SPAWN_POINTS:
@@ -1083,8 +1111,8 @@ func _pick_spawn(id: int) -> Vector3:
 				mn = minf(mn, d)
 			if mn > best_score:
 				best_score = mn
-				best = cand
-	return best
+				best = _validate_spawn_point(cand)
+	return _validate_spawn_point(best)
 
 
 const PUDDLE_LIFETIME := 14.5
@@ -1639,7 +1667,7 @@ func _setup_pack_nodes() -> void:
 	for i in range(PACK_POINTS.size()):
 		var holder := Node3D.new()
 		holder.name = "Pack%d" % i
-		holder.position = PACK_POINTS[i]
+		holder.position = _validate_pack_point(PACK_POINTS[i])
 		var a := MeshInstance3D.new()
 		var box := BoxMesh.new()
 		box.size = Vector3(0.55, 0.18, 0.18)
@@ -1666,6 +1694,71 @@ func _spin_packs(delta: float) -> void:
 		var n: Node3D = _pack_nodes[i]
 		n.rotate_y(delta * 1.6)
 		n.visible = bool(_pack_active[i]) and _state == "active"
+
+
+# ------------------------------------------------------------ city bounds
+# Lightweight safety net around the city footprint (WALK_MIN..WALK_MAX): every
+# spawn/pack/zone value is clamped into the walkable rect at use time, so a
+# stale or bad table value can never drop a player outside the map or push the
+# BR ring past the city edge. Host-side data stays authoritative and
+# deterministic (same inputs -> same clamped result).
+
+## Clamp a ground position (x, z) into the walkable rectangle.
+func _clamp_to_walk(x: float, z: float) -> Vector2:
+	return Vector2(clampf(x, WALK_MIN.x, WALK_MAX.x), clampf(z, WALK_MIN.y, WALK_MAX.y))
+
+
+## Largest ring radius whose whole circle stays inside the walkable rect when
+## centred at (x, z). Zero if the centre is on the rect boundary.
+func _zone_max_radius(x: float, z: float) -> float:
+	var c: Vector2 = _clamp_to_walk(x, z)
+	return maxf(0.0, minf(minf(c.x - WALK_MIN.x, WALK_MAX.x - c.x), minf(c.y - WALK_MIN.y, WALK_MAX.y - c.y)))
+
+
+## Validate a ring: centre clamped into the walkable rect, radius non-negative
+## and small enough that the circle never leaves the city.
+func _validate_zone(center: Vector3, radius: float) -> Dictionary:
+	var c: Vector2 = _clamp_to_walk(center.x, center.z)
+	return {
+		"center": Vector3(c.x, 0.0, c.y),
+		"radius": clampf(radius, 0.0, _zone_max_radius(c.x, c.y)),
+	}
+
+
+## Assign the zone through validation (single write point for the host ring).
+func _set_zone(center: Vector3, radius: float) -> void:
+	var z: Dictionary = _validate_zone(center, radius)
+	_zone_center = z["center"]
+	_zone_radius = z["radius"]
+
+
+## Validate a spawn point: ground position inside the walkable rect and a safe
+## height above the road surface (spawns are authored at y = 1.2).
+func _validate_spawn_point(p: Vector3) -> Vector3:
+	var c: Vector2 = _clamp_to_walk(p.x, p.z)
+	return Vector3(c.x, clampf(p.y, 1.2, 6.0), c.y)
+
+
+## Validate a health-pack spot: ground position inside the walkable rect and a
+## sane pickup height (packs are authored at y = 0.62, just above the road).
+func _validate_pack_point(p: Vector3) -> Vector3:
+	var c: Vector2 = _clamp_to_walk(p.x, p.z)
+	return Vector3(c.x, clampf(p.y, 0.3, 3.0), c.y)
+
+
+## Startup sanity check: warn (without failing) when a const table holds a point
+## outside the walkable rect or the zone constants exceed the city bounds; the
+## runtime clamps above already protect the match.
+func _audit_city_tables() -> void:
+	for i in range(SPAWN_POINTS.size()):
+		if _validate_spawn_point(SPAWN_POINTS[i]) != SPAWN_POINTS[i]:
+			push_warning("[GameMode] SPAWN_POINTS[%d] %s is outside the walkable bounds; clamped at use time." % [i, str(SPAWN_POINTS[i])])
+	for i in range(PACK_POINTS.size()):
+		if _validate_pack_point(PACK_POINTS[i]) != PACK_POINTS[i]:
+			push_warning("[GameMode] PACK_POINTS[%d] %s is outside the walkable bounds; clamped at use time." % [i, str(PACK_POINTS[i])])
+	var z0: Dictionary = _validate_zone(ZONE_START_CENTER, ZONE_START_RADIUS)
+	if z0["center"] != ZONE_START_CENTER or not is_equal_approx(float(z0["radius"]), ZONE_START_RADIUS):
+		push_warning("[GameMode] Zone start constants exceed the city bounds; clamped at use time.")
 
 
 # --------------------------------------------------------------- helpers
