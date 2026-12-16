@@ -43,7 +43,8 @@ const PROTOCOL_VERSION := 1
 const CONNECT_TIMEOUT_MS := 8000
 const MAIN_SCENE := "res://scenes/main.tscn"
 const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
-const SPAWN_OFFSET_X := 3.2 * 75.0
+const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
+const SPAWN_OFFSET_X := 2.2
 
 var auto_enter_game: bool = true
 
@@ -116,7 +117,7 @@ func list_rooms() -> void:
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_send({"t": "list"})
 	else:
-		rooms_updated.emit(_rooms)
+		_send_when_connected(default_server_url(), {"t": "list"})
 
 
 func set_ready(is_ready: bool) -> void:
@@ -209,6 +210,8 @@ func resolve_target(target: String) -> Dictionary:
 	var t := target.strip_edges()
 	var url := default_server_url()
 	var code := ""
+	if t == "":
+		return {"url": url, "code": code}
 	if t.contains("://"):
 		var scheme_end := t.find("://") + 3
 		var slash := t.find("/", scheme_end)
@@ -375,7 +378,8 @@ func _apply_player_selection_if_ready() -> void:
 			idx = i
 			break
 	if idx > 0 and pl is Node3D:
-		(pl as Node3D).global_position = Vector3(-SPAWN_OFFSET_X * idx, 1.2, 30.0)
+		var off := _spawn_offset(idx)
+		(pl as Node3D).global_position = SPAWN_ORIGIN + off
 
 
 # --- lobby UI hookup (no UI files edited) ----------------------------------
@@ -541,6 +545,9 @@ func _normalize_url(raw: String) -> String:
 		s = "ws://" + s.substr(7)
 	elif s.begins_with("https://"):
 		s = "wss://" + s.substr(8)
+	var scheme_end := s.find("://")
+	if scheme_end == -1 or s.length() <= scheme_end + 3:
+		return DEFAULT_SERVER_URL
 	return s
 
 
@@ -575,6 +582,15 @@ func _my_player() -> Dictionary:
 		if int(p.get("id", -1)) == _client_id:
 			return p
 	return {}
+
+
+## Spawn spread: host at origin, others alternating left/right along X.
+func _spawn_offset(idx: int) -> Vector3:
+	if idx <= 0:
+		return Vector3.ZERO
+	var side := 1.0 if idx % 2 == 1 else -1.0
+	var slot := int((idx + 1) / 2)
+	return Vector3(side * float(slot) * SPAWN_OFFSET_X, 0.0, 0.0)
 
 
 func _web_query_param(param_name: String) -> String:

@@ -58,7 +58,11 @@ func _ready() -> void:
 		elif arg == "--quiet":
 			_verbose = false
 	var env_port := OS.get_environment("NOVAHA_PORT")
-	if env_port != "" and _port == DEFAULT_PORT and OS.get_cmdline_user_args().all(func(a: String) -> bool: return not a.begins_with("--port=")):
+	var has_port_arg := false
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			has_port_arg = true
+	if env_port != "" and not has_port_arg:
 		_port = int(env_port)
 	var err := _tcp.listen(_port, _bind_addr)
 	if err != OK:

@@ -1,6 +1,6 @@
 # NovaHa — Multiplayer Plan (casual 1v1 → 2–4 players, web-friendly, no paid server)
 
-Status: plan only, nothing implemented. Written 2026-12-15.
+Status: **room/lobby layer implemented** (section 7, 2026-12-16). Combat sync / GameMode / match flow still plan only. Written 2026-12-15.
 
 ## 0. Goals & constraints
 
@@ -126,3 +126,38 @@ Current state: single-player only in `scripts/characters/player_controller.gd` (
 ## 6. What we will NOT need
 - No dedicated 24/7 game server, no matchmaking service, no database server, no paid hosting, for 1v1–2v2 with a friend.
 - Paid cost only appears if we later want: public random matchmaking, hundreds of concurrent players, or 24/7 ranked persistence — then a small VPS (~$5/mo) or Cloudflare paid tier.
+
+## 7. Implemented: room server v1 (WebSocket lobby + relay) — 2026-12-16
+
+Files: `scripts/net/room_server.gd`, `scenes/net/room_server.tscn`, `autoload/NetSession.gd` (registered as autoload in `project.godot`). Headless probe: `tools/_netprobe.gd` (server + 4 clients) and `tools/_uinet.tscn` (title-screen lobby → main scene) — both `ALL PASS`.
+
+Run the room server (desktop / laptop, NOT in the browser):
+```
+godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777
+```
+`--bind=` / env `NOVAHA_PORT` also work. It prints `[room_server] listening ws://0.0.0.0:7777 ...`.
+
+Client side (`NetSession` autoload) — server URL resolution order:
+1. env `NOVAHA_SERVER` (desktop) or web page query `?server=ws(s)://host:port` (e.g. `https://faha0401.github.io/NovaHa/?server=wss://my-tunnel.example.com`)
+2. project setting `network/server_url` (optional)
+3. default `ws://127.0.0.1:7777`
+
+What already works end-to-end (no UI files edited — NetSession hooks the existing `title_screen.get_lobby_overlay()` handoff API from Antigravity):
+- **CREATE ROOM**: title screen → `create_room_requested` → host room created on server, 6-char code returned, waiting room shows `ROOM: CODE`, HOSTING • n/6 PLAYERS, live player list (`name [HOST] / char / READY|WAIT`), 6-char picker updates the server (`char`).
+- **JOIN ROOM**: join panel polls the default server for open rooms (`set_available_rooms`), clicking a room or typing a **6-char code** joins; typing **`IP:port`** connects to that server directly and joins its only open room (no code needed); a full `ws(s)://host:port/CODE` URL also works.
+- **READY toggle**, character swap, **LEAVE ROOM**, host-only **START GAME** (server checks all players ready; rejects non-host with a clear error).
+- **START**: server broadcasts `{t:"started", room}` → both clients change scene to `scenes/main.tscn`, the lobby-selected character is applied to `Player.select_character(...)`, spawns are spread by roster index (host at the default spot, others ±2.2 m steps along X). **The lobby preview character** (selected via the 6-character picker in the waiting room / the title screen's character) is what spawns — the server only sees the `char` field on create/join/char messages.
+- **Host leaving / disconnecting** closes the room and tells members `Host left — room closed`; bad code/full/started/not-ready errors surface via `set_error`.
+- **In-game packet relay** is ready: `NetSession.send_game({...})` on the host (or any member) forwards `{t:"game", from, d}` to the other room members via signal `game_message(from_id, data)` only after the match has started.
+
+Server protocol (JSON text over WebSocket, 1 object per message):
+- client → `{t:"create", name, char}`, `{t:"join", code, name, char}` (empty code = the only open room), `{t:"leave"}`, `{t:"ready", ready}`, `{t:"char", char}`, `{t:"start"}`, `{t:"list"}`, `{t:"game", d}`, `{t:"ping"}`
+- server → `{t:"welcome", id, ver}`, `{t:"room", room}` (members only), `{t:"rooms", rooms}` (lobby clients), `{t:"started", room}`, `{t:"left", reason}`, `{t:"error", message}`, `{t:"game", from, d}`
+- `room = {code, host, started, max, players:[{id, name, char, host, ready}]}`; 6 players max, 16-char names, chars limited to cyt/john/kaho/paksum/fulk/yoga.
+
+Not yet (next phases): in-game spawning of remote player copies, position sync, host-authoritative combat (`NetCombat`/`GameMode`), HP/death/respawn/scoreboard, rejoin, public hosted `wss://` server deployment (the web page needs `wss://` — local `ws://127.0.0.1:7777` works only when both the web build and server run on the same machine via http/localhost; for two browsers over the internet put the room server behind a TLS tunnel, e.g. `cloudflared tunnel --url http://127.0.0.1:7777`, and open `...?server=wss://<tunnel-host>`).
+
+Local test recipe (2 bots / 2 tabs):
+- Desktop: run server + 2 game instances (`--path .` twice).
+- Web build: serve `export/web` (`python -m http.server 8800 -d export/web`), run server, open `http://127.0.0.1:8800/` (and `?server=ws://127.0.0.1:7777` optional) in 2 browser tabs.
+- Hosted https page: needs `?server=wss://...` pointing to a TLS-exposed room server.

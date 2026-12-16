@@ -12,8 +12,9 @@ You spawn in a city block — a plaza fountain in the middle, eight breakable
 buildings in two compact rows ahead of the spawn (front row z=14: A, C, H, B, D;
 back row z=6: E, F, G; 4.2 m spacing), boundary blocks at the map ends, some
 crates to jump on. Each building instance is scaled to 1/3 of the 5× scene
-(A/B ≈2.6 m, C–G ≈3.8 m, H ≈4.9 m tall). Cyt runs around it. There are no
-abilities and no networking yet.
+(A/B ≈2.6 m, C–G ≈3.8 m, H ≈4.9 m tall). Six playable characters with abilities;
+the lobby room layer (WebSocket room server + `NetSession` autoload) is wired —
+see "Multiplayer room layer" below and [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7. In-game player sync / combat authority are not in yet.
 
 The block is a regular static scene, `scenes/world/city.tscn` (instanced under
 `Main/Level/City`), so buildings and boxes are visible and editable in the Godot
@@ -40,6 +41,22 @@ deselect to go back to the free editor camera.
 | Ctrl | Fly down while John Ma's ultimate is active (Space flies up) |
 | V | Toggle first-person view (camera at eye height, head mesh removed, body/hands kept, crosshair shown) |
 | Esc | Free the cursor (click to re-capture) |
+
+## Multiplayer room layer (v1)
+
+`autoload/NetSession.gd` + `scripts/net/room_server.gd` drive the title-screen
+lobby (create room / join room / ready / character pick / host start) and relay
+`send_game(...)` packets inside a started room over WebSocket. Run the room
+server (desktop / laptop — not in the browser):
+
+```
+godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777
+```
+
+The client picks its server from `NOVAHA_SERVER` (desktop) or the page query
+`?server=ws(s)://host:port` (web); default `ws://127.0.0.1:7777`. A hosted https
+page needs a `wss://` server. In-game player/combat sync is the next phase —
+protocol and details in [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7.
 
 ## Folder map
 
