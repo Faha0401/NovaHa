@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/ui/title_screen.gd" id="1_title"]
 [ext_resource type="PackedScene" path="res://scenes/world/city.tscn" id="2_city"]
 [ext_resource type="Theme" path="res://assets/ui/cartoon_theme.tres" id="3_theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -142,3 +143,5 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+
+[node name="PerfOverlay" parent="." instance=ExtResource("4_perf")]

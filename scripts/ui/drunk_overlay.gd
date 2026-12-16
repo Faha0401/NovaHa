@@ -42,6 +42,35 @@ void fragment() {
 }
 """
 
+const SHADER_CODE_WEB := """
+shader_type canvas_item;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec2 c = uv - vec2(0.5);
+	float r = length(c);
+	float t = TIME;
+	uv += vec2(sin(uv.y * 9.0 + t * 2.6), cos(uv.x * 7.0 + t * 2.1)) * (0.010 * intensity);
+	vec2 px = SCREEN_PIXEL_SIZE * (1.8 + 5.5 * intensity);
+	vec3 col = texture(screen_tex, uv).rgb;
+	col += texture(screen_tex, uv + vec2(px.x, 0.0)).rgb;
+	col += texture(screen_tex, uv - vec2(px.x, 0.0)).rgb;
+	col += texture(screen_tex, uv + vec2(0.0, px.y)).rgb;
+	col += texture(screen_tex, uv - vec2(0.0, px.y)).rgb;
+	col *= 0.2;
+	vec2 guv = uv + vec2(sin(t * 1.4), cos(t * 1.1)) * (0.006 * intensity) + c * (0.02 * intensity);
+	col = mix(col, texture(screen_tex, guv).rgb, 0.35 * intensity);
+	col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), 0.20 * intensity);
+	col *= mix(vec3(1.0), vec3(1.06, 0.97, 0.84), intensity);
+	float vig = smoothstep(0.92, 0.30, r);
+	col *= mix(1.0, mix(0.42, 1.0, vig), intensity);
+	COLOR = vec4(col, 1.0);
+}
+"""
+
 var _rect: ColorRect
 var _mat: ShaderMaterial
 var _intensity: float = 0.0
@@ -61,7 +90,7 @@ func _ready() -> void:
 	_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mat = ShaderMaterial.new()
 	var sh := Shader.new()
-	sh.code = SHADER_CODE
+	sh.code = SHADER_CODE_WEB if OS.has_feature("web") else SHADER_CODE
 	_mat.shader = sh
 	_mat.set_shader_parameter("intensity", 0.0)
 	_rect.material = _mat

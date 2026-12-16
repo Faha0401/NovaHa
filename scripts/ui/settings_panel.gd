@@ -1,7 +1,8 @@
 extends PanelContainer
 ##
 ## Shared Settings modal used by both the Title Screen and Pause Menu.
-## Persists audio bus volumes and fullscreen mode to user://settings.cfg.
+## Persists audio bus volumes, fullscreen mode, and web/low-quality graphics
+## preset to user://settings.cfg.
 ##
 
 signal closed
@@ -11,6 +12,28 @@ const SETTINGS_PATH := "user://settings.cfg"
 
 var _sliders: Dictionary = {}
 var _fullscreen_check: CheckButton
+var _low_quality_check: CheckButton
+
+
+static func is_low_quality_active() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK and cfg.has_section_key("graphics", "low_quality"):
+		return bool(cfg.get_value("graphics", "low_quality", OS.has_feature("web")))
+	return OS.has_feature("web")
+
+
+static func apply_saved_graphics(tree: SceneTree) -> void:
+	if tree == null or tree.root == null:
+		return
+	var low := is_low_quality_active()
+	var vp := tree.root
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.78 if low else 1.0
+	vp.msaa_3d = Viewport.MSAA_DISABLED if low else Viewport.MSAA_2X
+	var scene := tree.current_scene
+	if scene != null:
+		for light in scene.find_children("*", "DirectionalLight3D", true, false):
+			(light as DirectionalLight3D).shadow_enabled = not low
 
 
 func _ready() -> void:
@@ -46,6 +69,22 @@ func _ready() -> void:
 	_fullscreen_check.button_pressed = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	_fullscreen_check.toggled.connect(_on_fullscreen_toggled)
 	fs_row.add_child(_fullscreen_check)
+
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 12)
+	root.add_child(gfx_row)
+
+	var gfx_label := Label.new()
+	gfx_label.text = "Fast Web GFX"
+	gfx_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiStyle.style_label(gfx_label, 24, Color.WHITE, 8)
+	gfx_row.add_child(gfx_label)
+
+	_low_quality_check = CheckButton.new()
+	_low_quality_check.focus_mode = Control.FOCUS_NONE
+	_low_quality_check.button_pressed = is_low_quality_active()
+	_low_quality_check.toggled.connect(_on_low_quality_toggled)
+	gfx_row.add_child(_low_quality_check)
 
 	var close_btn := Button.new()
 	close_btn.text = "BACK"
@@ -95,6 +134,11 @@ func _on_fullscreen_toggled(enabled: bool) -> void:
 	_save_settings()
 
 
+func _on_low_quality_toggled(_enabled: bool) -> void:
+	_save_settings()
+	apply_saved_graphics(get_tree())
+
+
 func _on_close_pressed() -> void:
 	visible = false
 	closed.emit()
@@ -106,6 +150,7 @@ func _save_settings() -> void:
 		var slider: HSlider = _sliders[bus_name]
 		cfg.set_value("audio", bus_name, slider.value)
 	cfg.set_value("display", "fullscreen", _fullscreen_check.button_pressed)
+	cfg.set_value("graphics", "low_quality", _low_quality_check.button_pressed)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -123,3 +168,5 @@ func _load_settings() -> void:
 			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
 	var fs: bool = bool(cfg.get_value("display", "fullscreen", false))
 	_fullscreen_check.set_pressed_no_signal(fs)
+	var low: bool = bool(cfg.get_value("graphics", "low_quality", OS.has_feature("web")))
+	_low_quality_check.set_pressed_no_signal(low)

@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://scenes/world/city.tscn" id="1_greybox"]
 [ext_resource type="PackedScene" path="res://scenes/characters/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="3_pause"]
+[ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -47,3 +48,5 @@ current = false
 fov = 70.0
 
 [node name="PauseMenu" parent="." instance=ExtResource("3_pause")]
+
+[node name="PerfOverlay" parent="." instance=ExtResource("4_perf")]

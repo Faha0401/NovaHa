@@ -1,0 +1,414 @@
+extends Node
+##
+## NovaHa room server (headless) — WebSocket relay + room registry.
+##
+## Run (desktop / server, NOT in browser):
+##   godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777
+##
+## The server never simulates gameplay. It owns lobby state (rooms, players,
+## ready flags, character picks) and relays opaque `game` packets inside a room.
+## One client is marked host (room creator); the host is the gameplay authority
+## (see docs/multiplayer-plan.md). JSON messages, one object per WebSocket text.
+##
+## Client -> server
+##   {t:"create", name, char}          -> creates a room (code returned in "room")
+##   {t:"join",   code, name, char}    -> join by code; empty code = the only open room
+##   {t:"leave"}                       -> leave current room (stay connected)
+##   {t:"ready",  ready}               -> set ready flag
+##   {t:"char",   char}                -> set character id
+##   {t:"start"}                       -> host only: start when all players ready
+##   {t:"list"}                        -> ask for rooms list
+##   {t:"game",   d}                   -> relayed to other players in the same started room
+##   {t:"ping"}                        -> replies {t:"pong"}
+## Server -> client
+##   {t:"welcome", id, ver}
+##   {t:"room", room}                  -> full room state for its members
+##   {t:"rooms", rooms}                -> [{code, host, players, max}] (for lobby)
+##   {t:"started", room}               -> broadcast when the match starts
+##   {t:"left", reason}                -> you are out of the room (stay connected)
+##   {t:"error", message}              -> request was rejected
+##   {t:"game", from, d}               -> relayed packet
+##
+
+const MAX_PLAYERS := 6
+const PROTOCOL_VERSION := 1
+const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+const HANDSHAKE_TIMEOUT := 10.0
+const MAX_NAME_LEN := 16
+const DEFAULT_PORT := 7777
+
+var _tcp := TCPServer.new()
+var _clients: Dictionary = {}   # client_id(int) -> { ws, id, handshake_t, name, char, ready, room }
+var _rooms: Dictionary = {}     # code(String) -> { code, host(int), started(bool), players(Array[int]) }
+var _next_id: int = 1
+var _port: int = DEFAULT_PORT
+var _bind_addr: String = "0.0.0.0"
+var _clock: float = 0.0
+var _verbose: bool = true
+
+
+func _ready() -> void:
+	name = "RoomServer"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--port="):
+			_port = int(arg.trim_prefix("--port="))
+		elif arg.begins_with("--bind="):
+			_bind_addr = arg.trim_prefix("--bind=")
+		elif arg == "--quiet":
+			_verbose = false
+	var env_port := OS.get_environment("NOVAHA_PORT")
+	if env_port != "" and _port == DEFAULT_PORT and OS.get_cmdline_user_args().all(func(a: String) -> bool: return not a.begins_with("--port=")):
+		_port = int(env_port)
+	var err := _tcp.listen(_port, _bind_addr)
+	if err != OK:
+		push_error("[room_server] failed to listen on %s:%d (error %d)" % [_bind_addr, _port, err])
+		print("[room_server] FAILED to listen on %s:%d (error %d)" % [_bind_addr, _port, err])
+		get_tree().quit(1)
+		return
+	print("[room_server] listening ws://%s:%d  PROTOCOL=%d  MAX_PLAYERS=%d" % [_bind_addr, _port, PROTOCOL_VERSION, MAX_PLAYERS])
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	_accept_connections()
+	_poll_clients()
+
+
+func _accept_connections() -> void:
+	while _tcp.is_connection_available():
+		var stream: StreamPeerTCP = _tcp.take_connection()
+		if stream == null:
+			break
+		var ws := WebSocketPeer.new()
+		ws.inbound_buffer_size = 131072
+		ws.outbound_buffer_size = 131072
+		var err := ws.accept_stream(stream)
+		if err != OK:
+			_log("accept_stream failed: %d" % err)
+			continue
+		var id := _next_id
+		_next_id += 1
+		_clients[id] = {
+			"ws": ws,
+			"id": id,
+			"handshake_t": _clock,
+			"name": "Player",
+			"char": "cyt",
+			"ready": false,
+			"room": "",
+		}
+
+
+func _poll_clients() -> void:
+	for id in _clients.keys():
+		var c: Dictionary = _clients[id]
+		var ws: WebSocketPeer = c.ws
+		ws.poll()
+		var state := ws.get_ready_state()
+		if state == WebSocketPeer.STATE_CONNECTING:
+			if _clock - float(c.handshake_t) > HANDSHAKE_TIMEOUT:
+				_log("client %d handshake timeout" % id)
+				_disconnect_client(id, "handshake timeout")
+			continue
+		if state == WebSocketPeer.STATE_OPEN:
+			if not c.has("welcomed"):
+				c["welcomed"] = true
+				_send(id, {"t": "welcome", "id": id, "ver": PROTOCOL_VERSION})
+				_send(id, {"t": "rooms", "rooms": _rooms_wire()})
+			while ws.get_available_packet_count() > 0:
+				var pkt := ws.get_packet()
+				var text := pkt.get_string_from_utf8()
+				var parsed: Variant = JSON.parse_string(text)
+				if typeof(parsed) != TYPE_DICTIONARY:
+					_send(id, {"t": "error", "message": "Bad packet"})
+					continue
+				_handle_message(id, parsed)
+			continue
+		if state == WebSocketPeer.STATE_CLOSING:
+			continue
+		if state == WebSocketPeer.STATE_CLOSED:
+			_disconnect_client(id, "connection closed")
+
+
+func _disconnect_client(id: int, reason: String) -> void:
+	if not _clients.has(id):
+		return
+	var c: Dictionary = _clients[id]
+	if str(c.room) != "":
+		_leave_room(id, "disconnected")
+	var ws: WebSocketPeer = c.ws
+	if ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		ws.close(1000, reason)
+	_clients.erase(id)
+	_log("client %d dropped (%s), %d online" % [id, reason, _clients.size()])
+
+
+func _send(id: int, msg: Dictionary) -> void:
+	if not _clients.has(id):
+		return
+	var ws: WebSocketPeer = _clients[id].ws
+	if ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	ws.send_text(JSON.stringify(msg))
+
+
+func _send_error(id: int, message: String) -> void:
+	_send(id, {"t": "error", "message": message})
+
+
+func _handle_message(id: int, msg: Dictionary) -> void:
+	if not _clients.has(id):
+		return
+	var c: Dictionary = _clients[id]
+	var t := str(msg.get("t", ""))
+	match t:
+		"ping":
+			_send(id, {"t": "pong"})
+		"list":
+			_send(id, {"t": "rooms", "rooms": _rooms_wire()})
+		"create":
+			if str(c.room) != "":
+				_send_error(id, "Already in a room")
+				return
+			c.name = _clean_name(str(msg.get("name", "Player")))
+			c.char = _clean_char(str(msg.get("char", "cyt")))
+			c.ready = true
+			_create_room(id)
+		"join":
+			if str(c.room) != "":
+				_send_error(id, "Already in a room")
+				return
+			c.name = _clean_name(str(msg.get("name", "Player")))
+			c.char = _clean_char(str(msg.get("char", "cyt")))
+			c.ready = false
+			_join_room(id, str(msg.get("code", "")).to_upper())
+		"leave":
+			if str(c.room) == "":
+				_send(id, {"t": "left", "reason": "You are not in a room"})
+				return
+			_leave_room(id, "You left the room")
+		"ready":
+			if str(c.room) == "":
+				return
+			c.ready = bool(msg.get("ready", false))
+			_broadcast_room(str(c.room))
+		"char":
+			c.char = _clean_char(str(msg.get("char", "cyt")))
+			if str(c.room) != "":
+				_broadcast_room(str(c.room))
+		"start":
+			_start_room(id)
+		"game":
+			_relay_game(id, msg)
+		_:
+			_send_error(id, "Unknown message type: " + t)
+
+
+# --- rooms -----------------------------------------------------------------
+
+func _new_code() -> String:
+	for _attempt in 200:
+		var code := ""
+		for _i in 6:
+			code += CODE_CHARS[randi() % CODE_CHARS.length()]
+		if not _rooms.has(code):
+			return code
+	return "ROOM%02d" % (Time.get_ticks_msec() % 100)
+
+
+func _create_room(host_id: int) -> void:
+	var code := _new_code()
+	_rooms[code] = {
+		"code": code,
+		"host": host_id,
+		"started": false,
+		"players": [host_id],
+	}
+	_clients[host_id].room = code
+	_log("room %s created by client %d (%s)" % [code, host_id, str(_clients[host_id].name)])
+	_broadcast_room(code)
+	_broadcast_rooms()
+
+
+func _join_room(id: int, raw_code: String) -> void:
+	var code := raw_code.strip_edges()
+	if code == "":
+		# "IP:PORT" without a room code: join the only open room if there is one.
+		var open: Array = []
+		for k in _rooms:
+			if not bool(_rooms[k].started) and _rooms[k].players.size() < MAX_PLAYERS:
+				open.append(k)
+		if open.size() == 1:
+			code = str(open[0])
+		elif open.is_empty():
+			_send_error(id, "No open room on that server")
+			return
+		else:
+			_send_error(id, "Type the room code (%d open rooms)" % open.size())
+			return
+	if not _rooms.has(code):
+		_send_error(id, "Room %s not found" % code)
+		return
+	var room: Dictionary = _rooms[code]
+	if bool(room.started):
+		_send_error(id, "Room %s already started" % code)
+		return
+	if room.players.size() >= MAX_PLAYERS:
+		_send_error(id, "Room %s is full" % code)
+		return
+	room.players.append(id)
+	_clients[id].room = code
+	_log("client %d (%s) joined room %s (%d/%d)" % [id, str(_clients[id].name), code, room.players.size(), MAX_PLAYERS])
+	_broadcast_room(code)
+	_broadcast_rooms()
+
+
+func _leave_room(id: int, reason: String) -> void:
+	if not _clients.has(id):
+		return
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code):
+		c.room = ""
+		return
+	var room: Dictionary = _rooms[code]
+	var was_host: bool = int(room.host) == id
+	room.players.erase(id)
+	c.room = ""
+	c.ready = false
+	_send(id, {"t": "left", "reason": reason})
+	if was_host:
+		# v1: no host migration — the room closes when the host leaves.
+		for pid in room.players.duplicate():
+			if _clients.has(pid):
+				_clients[pid].room = ""
+				_clients[pid].ready = false
+				_send(int(pid), {"t": "left", "reason": "Host left — room closed"})
+		_rooms.erase(code)
+		_log("room %s closed (host %d left)" % [code, id])
+	else:
+		if room.players.is_empty():
+			_rooms.erase(code)
+			_log("room %s closed (empty)" % code)
+		else:
+			_broadcast_room(code)
+			_log("client %d left room %s (%d left)" % [id, code, room.players.size()])
+	_broadcast_rooms()
+
+
+func _start_room(id: int) -> void:
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code):
+		_send_error(id, "You are not in a room")
+		return
+	var room: Dictionary = _rooms[code]
+	if int(room.host) != id:
+		_send_error(id, "Only the host can start the game")
+		return
+	if bool(room.started):
+		return
+	var not_ready: Array = []
+	for pid in room.players:
+		if not bool(_clients[pid].ready):
+			not_ready.append(str(_clients[pid].name))
+	if not_ready.is_empty() == false:
+		_send_error(id, "Waiting for %s to be ready" % ", ".join(not_ready))
+		return
+	room.started = true
+	_log("room %s started with %d player(s)" % [code, room.players.size()])
+	var wire := _room_wire(code)
+	for pid in room.players:
+		_send(int(pid), {"t": "started", "room": wire})
+	_broadcast_rooms()
+
+
+func _relay_game(id: int, msg: Dictionary) -> void:
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code) or not bool(_rooms[code].started):
+		return
+	var data: Variant = msg.get("d", {})
+	for pid in _rooms[code].players:
+		if int(pid) == id:
+			continue
+		_send(int(pid), {"t": "game", "from": id, "d": data})
+
+
+func _room_wire(code: String) -> Dictionary:
+	var room: Dictionary = _rooms[code]
+	var players: Array = []
+	for pid in room.players:
+		if not _clients.has(int(pid)):
+			continue
+		var c: Dictionary = _clients[int(pid)]
+		players.append({
+			"id": int(pid),
+			"name": str(c.name),
+			"char": str(c.char),
+			"host": int(pid) == int(room.host),
+			"ready": bool(c.ready),
+		})
+	return {
+		"code": code,
+		"host": int(room.host),
+		"started": bool(room.started),
+		"max": MAX_PLAYERS,
+		"players": players,
+	}
+
+
+func _rooms_wire() -> Array:
+	var out: Array = []
+	for code in _rooms:
+		var room: Dictionary = _rooms[code]
+		if bool(room.started):
+			continue
+		var wire := _room_wire(code)
+		var host_name := "Host"
+		for p in wire.players:
+			if bool(p.host):
+				host_name = str(p.name)
+				break
+		out.append({
+			"code": code,
+			"host": host_name,
+			"players": wire.players.size(),
+			"max": MAX_PLAYERS,
+		})
+	return out
+
+
+func _broadcast_room(code: String) -> void:
+	if not _rooms.has(code):
+		return
+	var wire := _room_wire(code)
+	for pid in _rooms[code].players:
+		_send(int(pid), {"t": "room", "room": wire})
+
+
+func _broadcast_rooms() -> void:
+	var rooms := _rooms_wire()
+	for id in _clients:
+		if str(_clients[id].room) == "":
+			_send(int(id), {"t": "rooms", "rooms": rooms})
+
+
+func _clean_name(raw: String) -> String:
+	var n := raw.strip_edges().replace("\n", " ").replace("\r", " ")
+	if n == "":
+		n = "Player"
+	if n.length() > MAX_NAME_LEN:
+		n = n.substr(0, MAX_NAME_LEN)
+	return n
+
+
+func _clean_char(raw: String) -> String:
+	var c := raw.strip_edges().to_lower()
+	return c if CHARS.has(c) else "cyt"
+
+
+func _log(text: String) -> void:
+	if _verbose:
+		print("[room_server] " + text)

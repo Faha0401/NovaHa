@@ -26,6 +26,7 @@ const CHARACTER_MODELS: Dictionary = {
 }
 
 @onready var _char_anchor: Node3D = $CharacterAnchor
+@onready var _city: Node3D = $City
 @onready var _camera: Camera3D = $TitleCamera
 @onready var _theme_root: Control = $UI/ThemeRoot
 @onready var _title_label: Label = $UI/ThemeRoot/LeftColumn/TitleLabel
@@ -54,10 +55,19 @@ var _slide_tween: Tween = null
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	SettingsPanelScript.apply_saved_graphics(get_tree())
+	_strip_title_city_colliders()
 	if _camera != null:
 		_camera.look_at(Vector3(-0.05, 1.38, 28.9), Vector3.UP)
 	_spawn_random_character()
 	_setup_ui()
+
+
+func _strip_title_city_colliders() -> void:
+	if _city == null:
+		return
+	for body in _city.find_children("ShardCollider", "StaticBody3D", true, false):
+		body.queue_free()
 
 
 func _process(delta: float) -> void:

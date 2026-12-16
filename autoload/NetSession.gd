@@ -1,0 +1,585 @@
+extends Node
+##
+## NetSession — WebSocket client for NovaHa's room server.
+##
+## Autoload ("NetSession"). The browser cannot host sockets, so all lobby/room
+## traffic goes through a small authoritative WebSocket room server
+## (`scripts/net/room_server.gd`, run headless):
+##   godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777
+##
+## Server URL resolution order:
+##   1. `?server=ws(s)://host:port` query parameter on the page (web) / env
+##      NOVAHA_SERVER (desktop)
+##   2. project setting `network/server_url` (if set)
+##   3. default ws://127.0.0.1:7777
+##
+## It drives the existing lobby UI by hooking `title_screen.get_lobby_overlay()`
+## (signals: create_room_requested / join_room_requested / leave_room_requested
+## / ready_toggled / character_selected / start_match_requested / closed, and
+## methods set_room_state / set_available_rooms / set_error) — no UI edits needed.
+##
+## Public API (core / UI / later in-game netcode):
+##   create_room(player_name, char_id)
+##   join_room(target, player_name, char_id)  # target = "CODE" | "IP:PORT" | "ws://..."
+##   leave_room(), list_rooms(), set_ready(bool), set_character(id)
+##   request_start(), send_game(dict), disconnect_server()
+##   is_connected_server(), is_in_room(), is_host(), my_id(), room_code(), my_char()
+## Signals:
+##   status_changed(status), room_updated(room), rooms_updated(rooms),
+##   error_occurred(message), room_left(reason), game_started(room),
+##   game_message(from_id, data)
+##
+
+signal status_changed(status: String)
+signal room_updated(room: Dictionary)
+signal rooms_updated(rooms: Array)
+signal error_occurred(message: String)
+signal room_left(reason: String)
+signal game_started(room: Dictionary)
+signal game_message(from_id: int, data: Dictionary)
+
+const DEFAULT_SERVER_URL := "ws://127.0.0.1:7777"
+const PROTOCOL_VERSION := 1
+const CONNECT_TIMEOUT_MS := 8000
+const MAIN_SCENE := "res://scenes/main.tscn"
+const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const SPAWN_OFFSET_X := 3.2 * 75.0
+
+var auto_enter_game: bool = true
+
+var _ws: WebSocketPeer = null
+var _ws_url: String = ""
+var _last_state: int = -1
+var _pending: Dictionary = {}
+var _connecting: bool = false
+var _connect_ms: int = 0
+var _client_id: int = 0
+var _status: String = "idle"
+var _room: Dictionary = {}
+var _rooms: Array = []
+var _local_name: String = "Player"
+var _local_char: String = "cyt"
+var _apply_char_pending: bool = false
+var _overlay: Control = null
+var _overlay_hooked: bool = false
+var _last_list_ms: int = 0
+
+
+func _ready() -> void:
+	name = "NetSession"
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _process(_delta: float) -> void:
+	_poll_socket()
+	_ensure_overlay()
+	_poll_join_list()
+	_apply_player_selection_if_ready()
+
+
+# --- public API ------------------------------------------------------------
+
+func default_server_url() -> String:
+	var env := OS.get_environment("NOVAHA_SERVER").strip_edges()
+	if env != "":
+		return _normalize_url(env)
+	var query := _web_query_param("server").strip_edges()
+	if query != "":
+		return _normalize_url(query)
+	if ProjectSettings.has_setting("network/server_url"):
+		var s := str(ProjectSettings.get_setting("network/server_url")).strip_edges()
+		if s != "":
+			return _normalize_url(s)
+	return DEFAULT_SERVER_URL
+
+
+func create_room(player_name: String, char_id: String) -> void:
+	_local_name = _clean_name(player_name)
+	_local_char = _clean_char(char_id)
+	var url := default_server_url()
+	_send_when_connected(url, {"t": "create", "name": _local_name, "char": _local_char})
+
+
+func join_room(target: String, player_name: String, char_id: String) -> void:
+	_local_name = _clean_name(player_name)
+	_local_char = _clean_char(char_id)
+	var resolved := resolve_target(target)
+	_send_when_connected(str(resolved.url), {"t": "join", "code": str(resolved.code), "name": _local_name, "char": _local_char})
+
+
+func leave_room() -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_send({"t": "leave"})
+
+
+func list_rooms() -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_send({"t": "list"})
+	else:
+		rooms_updated.emit(_rooms)
+
+
+func set_ready(is_ready: bool) -> void:
+	if is_in_room():
+		_send({"t": "ready", "ready": is_ready})
+
+
+func set_character(char_id: String) -> void:
+	var cid := _clean_char(char_id)
+	_local_char = cid
+	if is_in_room():
+		_send({"t": "char", "char": cid})
+
+
+func request_start() -> void:
+	if is_in_room():
+		_send({"t": "start"})
+
+
+func send_game(data: Dictionary) -> void:
+	if is_in_room() and bool(_room.get("started", false)):
+		_send({"t": "game", "d": data})
+
+
+func disconnect_server() -> void:
+	if _ws != null:
+		var st := _ws.get_ready_state()
+		if st == WebSocketPeer.STATE_OPEN or st == WebSocketPeer.STATE_CONNECTING:
+			_ws.close(1000, "bye")
+		_ws = null
+	_ws_url = ""
+	_pending = {}
+	_connecting = false
+	_last_state = -1
+	_client_id = 0
+	_room = {}
+	_apply_char_pending = false
+	_set_status("idle")
+
+
+func is_connected_server() -> bool:
+	return _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN
+
+
+func is_in_room() -> bool:
+	return not _room.is_empty()
+
+
+func is_host() -> bool:
+	return is_in_room() and int(_room.get("host", -1)) == _client_id
+
+
+func my_id() -> int:
+	return _client_id
+
+
+func room_code() -> String:
+	return str(_room.get("code", ""))
+
+
+func my_char() -> String:
+	var p := _my_player()
+	if not p.is_empty():
+		return _clean_char(str(p.get("char", _local_char)))
+	return _local_char
+
+
+func my_name() -> String:
+	var p := _my_player()
+	if not p.is_empty():
+		return str(p.get("name", _local_name))
+	return _local_name
+
+
+func get_room() -> Dictionary:
+	return _room
+
+
+func get_rooms() -> Array:
+	return _rooms
+
+
+func get_status() -> String:
+	return _status
+
+
+## Resolve what the player typed in "ROOM CODE OR IP:PORT" (or a full ws URL).
+## Returns {"url": String, "code": String}.
+func resolve_target(target: String) -> Dictionary:
+	var t := target.strip_edges()
+	var url := default_server_url()
+	var code := ""
+	if t.contains("://"):
+		var scheme_end := t.find("://") + 3
+		var slash := t.find("/", scheme_end)
+		if slash != -1:
+			code = t.substr(slash + 1).strip_edges().to_upper()
+			url = t.substr(0, slash)
+		else:
+			url = t
+		url = _normalize_url(url)
+	elif t.contains(":") and not _looks_like_code(t):
+		# IP:PORT (server address, no room code — server picks the only open room)
+		url = _normalize_url("ws://" + t)
+	elif _looks_like_code(t):
+		code = t.to_upper()
+	else:
+		# hostname or unknown token: treat as server address
+		url = _normalize_url("ws://" + t)
+	return {"url": url, "code": code}
+
+
+# --- socket plumbing -------------------------------------------------------
+
+func _send_when_connected(url: String, msg: Dictionary) -> void:
+	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_room = {}
+		_send(msg)
+		return
+	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
+		_pending = msg
+		return
+	disconnect_server()
+	_pending = msg
+	_ws_url = url
+	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 131072
+	_ws.outbound_buffer_size = 131072
+	_last_state = -1
+	_connecting = true
+	_connect_ms = Time.get_ticks_msec()
+	_set_status("connecting")
+	var err := _ws.connect_to_url(url)
+	if err != OK:
+		_fail("Cannot open connection to %s (error %d)" % [url, err])
+
+
+func _poll_socket() -> void:
+	if _ws == null:
+		return
+	_ws.poll()
+	var st := _ws.get_ready_state()
+	if st == WebSocketPeer.STATE_CONNECTING:
+		if _connecting and Time.get_ticks_msec() - _connect_ms > CONNECT_TIMEOUT_MS:
+			_fail("Server not reachable at %s" % _ws_url)
+		_last_state = st
+		return
+	if st == WebSocketPeer.STATE_OPEN:
+		if _last_state != WebSocketPeer.STATE_OPEN:
+			_last_state = st
+			_connecting = false
+			_set_status("connected")
+			if not _pending.is_empty():
+				var p := _pending.duplicate()
+				_pending = {}
+				_send(p)
+		while _ws.get_available_packet_count() > 0:
+			var text := _ws.get_packet().get_string_from_utf8()
+			var parsed: Variant = JSON.parse_string(text)
+			if typeof(parsed) == TYPE_DICTIONARY:
+				_handle_message(parsed)
+		return
+	if st == WebSocketPeer.STATE_CLOSING:
+		return
+	# STATE_CLOSED
+	var was_open := _last_state == WebSocketPeer.STATE_OPEN
+	var was_connecting := _connecting
+	_ws = null
+	_ws_url = ""
+	_pending = {}
+	_connecting = false
+	_last_state = -1
+	_client_id = 0
+	_room = {}
+	_apply_char_pending = false
+	if was_open:
+		_set_status("idle")
+		_error("Disconnected from server")
+	elif was_connecting:
+		_fail("Could not connect to server %s" % _ws_url)
+
+
+func _send(msg: Dictionary) -> void:
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	_ws.send_text(JSON.stringify(msg))
+
+
+func _handle_message(msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"welcome":
+			_client_id = int(msg.get("id", 0))
+		"room":
+			_room = msg.get("room", {})
+			_set_status("in_room")
+			_update_overlay_room()
+			room_updated.emit(_room)
+		"rooms":
+			_rooms = msg.get("rooms", [])
+			rooms_updated.emit(_rooms)
+			_overlay_call("set_available_rooms", [_rooms])
+		"started":
+			_room = msg.get("room", {})
+			_room["started"] = true
+			_update_overlay_room()
+			game_started.emit(_room)
+			_enter_game()
+		"left":
+			var reason := str(msg.get("reason", "Left room"))
+			var was_in_room := is_in_room()
+			_room = {}
+			if is_connected_server():
+				_set_status("connected")
+			room_left.emit(reason)
+			if was_in_room and _overlay_valid():
+				_overlay.call("set_error", reason)
+		"error":
+			_error(str(msg.get("message", "Server error")))
+		"game":
+			game_message.emit(int(msg.get("from", 0)), msg.get("d", {}))
+		"pong":
+			pass
+		_:
+			pass
+
+
+func _enter_game() -> void:
+	if not auto_enter_game:
+		return
+	_apply_char_pending = true
+	var cs := get_tree().current_scene
+	if cs != null and cs.scene_file_path == MAIN_SCENE:
+		return
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+func _apply_player_selection_if_ready() -> void:
+	if not _apply_char_pending:
+		return
+	var cs := get_tree().current_scene
+	if cs == null or cs.scene_file_path != MAIN_SCENE:
+		return
+	var pl: Node = cs.get_node_or_null("Player")
+	if pl == null:
+		pl = cs.find_child("Player", true, false)
+	if pl == null:
+		return
+	_apply_char_pending = false
+	if pl.has_method("select_character"):
+		pl.call("select_character", my_char())
+	# Spread players at spawn by roster order (host stays at the default spot).
+	var idx := 0
+	var players: Array = _room.get("players", [])
+	for i in players.size():
+		if int(players[i].get("id", -1)) == _client_id:
+			idx = i
+			break
+	if idx > 0 and pl is Node3D:
+		(pl as Node3D).global_position = Vector3(-SPAWN_OFFSET_X * idx, 1.2, 30.0)
+
+
+# --- lobby UI hookup (no UI files edited) ----------------------------------
+
+func _ensure_overlay() -> void:
+	var cs := get_tree().current_scene
+	if cs == null or not cs.has_method("get_lobby_overlay"):
+		if _overlay_valid():
+			_overlay = null
+			_overlay_hooked = false
+		return
+	var ov: Variant = cs.call("get_lobby_overlay")
+	if ov == null or not is_instance_valid(ov):
+		return
+	if _overlay_valid() and _overlay == ov and _overlay_hooked:
+		return
+	_overlay = ov
+	_overlay_hooked = true
+	_hook("create_room_requested", _on_ui_create_room)
+	_hook("join_room_requested", _on_ui_join_room)
+	_hook("leave_room_requested", _on_ui_leave_room)
+	_hook("ready_toggled", _on_ui_ready_toggled)
+	_hook("character_selected", _on_ui_character_selected)
+	_hook("start_match_requested", _on_ui_start_match)
+	_hook("closed", _on_ui_closed)
+	if is_in_room():
+		_update_overlay_room()
+	_overlay_call("set_available_rooms", [_rooms])
+
+
+func _overlay_valid() -> bool:
+	return _overlay != null and is_instance_valid(_overlay)
+
+
+## While the Join Room panel is open, keep a connection to the default server
+## and refresh the listed rooms (2 s) so `set_available_rooms` has data to show.
+func _poll_join_list() -> void:
+	if not _overlay_valid() or is_in_room():
+		return
+	if not _overlay.visible:
+		return
+	var join_panel: Variant = _overlay.get("_join_panel")
+	if join_panel == null or not (join_panel is CanvasItem):
+		return
+	if not (join_panel as CanvasItem).visible:
+		return
+	var url := default_server_url()
+	if _ws == null or _ws_url != url:
+		_send_when_connected(url, {"t": "list"})
+		_last_list_ms = Time.get_ticks_msec()
+		return
+	if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and Time.get_ticks_msec() - _last_list_ms >= 2000:
+		_last_list_ms = Time.get_ticks_msec()
+		_send({"t": "list"})
+
+
+func _hook(sig: String, cb: Callable) -> void:
+	if not _overlay_valid():
+		return
+	if not _overlay.has_signal(sig):
+		return
+	if not _overlay.is_connected(sig, cb):
+		_overlay.connect(sig, cb)
+
+
+func _overlay_call(method: String, args: Array) -> void:
+	if _overlay_valid() and _overlay.has_method(method):
+		_overlay.callv(method, args)
+
+
+func _overlay_selected_char() -> String:
+	if _overlay_valid():
+		var c: Variant = _overlay.get("_selected_char")
+		if c != null and str(c) != "":
+			return _clean_char(str(c))
+	return _local_char
+
+
+func _on_ui_create_room(player_name: String) -> void:
+	create_room(player_name, _overlay_selected_char())
+
+
+func _on_ui_join_room(room_code_or_addr: String, player_name: String) -> void:
+	join_room(room_code_or_addr, player_name, _overlay_selected_char())
+
+
+func _on_ui_leave_room() -> void:
+	leave_room()
+
+
+func _on_ui_ready_toggled(is_ready: bool) -> void:
+	set_ready(is_ready)
+
+
+func _on_ui_character_selected(char_id: String) -> void:
+	set_character(char_id)
+
+
+func _on_ui_start_match() -> void:
+	request_start()
+
+
+func _on_ui_closed() -> void:
+	if not is_in_room():
+		disconnect_server()
+
+
+func _update_overlay_room() -> void:
+	if not is_in_room():
+		return
+	if not _overlay_valid():
+		return
+	var players_ui: Array = []
+	for p in _room.get("players", []):
+		players_ui.append({
+			"name": str(p.get("name", "Player")),
+			"char_id": str(p.get("char", "cyt")),
+			"is_host": bool(p.get("host", false)),
+			"ready": bool(p.get("ready", false)),
+		})
+	var status_text := ""
+	if is_host():
+		status_text = "HOSTING • %d/6 PLAYERS" % players_ui.size()
+	else:
+		status_text = "JOINED • %d/6 PLAYERS" % players_ui.size()
+	_overlay_call("set_room_state", [room_code(), is_host(), players_ui, status_text])
+
+
+# --- helpers ---------------------------------------------------------------
+
+func _set_status(s: String) -> void:
+	if _status != s:
+		_status = s
+		status_changed.emit(_status)
+
+
+func _error(message: String) -> void:
+	error_occurred.emit(message)
+	_overlay_call("set_error", [message])
+
+
+func _fail(message: String) -> void:
+	if _ws != null:
+		_ws.close()
+	_ws = null
+	_ws_url = ""
+	_pending = {}
+	_connecting = false
+	_last_state = -1
+	_client_id = 0
+	_room = {}
+	_set_status("idle")
+	_error(message)
+
+
+func _normalize_url(raw: String) -> String:
+	var s := raw.strip_edges()
+	if s == "":
+		return DEFAULT_SERVER_URL
+	if not s.contains("://"):
+		s = "ws://" + s
+	if s.begins_with("http://"):
+		s = "ws://" + s.substr(7)
+	elif s.begins_with("https://"):
+		s = "wss://" + s.substr(8)
+	return s
+
+
+func _looks_like_code(t: String) -> bool:
+	if t.length() != 6:
+		return false
+	for i in 6:
+		var ch := t[i]
+		if not ((ch >= "A" and ch <= "Z") or (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9")):
+			return false
+	return true
+
+
+func _clean_name(raw: String) -> String:
+	var n := raw.strip_edges()
+	if n == "":
+		n = "Player"
+	if n.length() > 16:
+		n = n.substr(0, 16)
+	return n
+
+
+func _clean_char(raw: String) -> String:
+	var c := raw.strip_edges().to_lower()
+	return c if CHARS.has(c) else "cyt"
+
+
+func _my_player() -> Dictionary:
+	if not is_in_room():
+		return {}
+	for p in _room.get("players", []):
+		if int(p.get("id", -1)) == _client_id:
+			return p
+	return {}
+
+
+func _web_query_param(param_name: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var js := "(() => { try { return new URLSearchParams(window.location.search).get('%s') || ''; } catch (e) { return ''; } })()" % param_name
+	var v: Variant = JavaScriptBridge.eval(js, true)
+	return str(v) if v != null else ""

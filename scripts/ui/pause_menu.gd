@@ -40,6 +40,7 @@ var _controls_panel: PanelContainer
 
 func _ready() -> void:
 	layer = 30
+	SettingsPanelScript.apply_saved_graphics(get_tree())
 	_build_ui()
 	_set_open(false)
 
@@ -54,19 +55,21 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _build_ui() -> void:
-	var copy := BackBufferCopy.new()
-	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	add_child(copy)
-
 	_blur_rect = ColorRect.new()
 	_blur_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_blur_rect.mouse_filter = Control.MOUSE_FILTER_STOP
-	var mat := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = BLUR_SHADER
-	mat.shader = sh
-	mat.set_shader_parameter("blur_amount", 1.0)
-	_blur_rect.material = mat
+	if OS.has_feature("web") or SettingsPanelScript.is_low_quality_active():
+		_blur_rect.color = Color(0.04, 0.06, 0.11, 0.74)
+	else:
+		var copy := BackBufferCopy.new()
+		copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+		add_child(copy)
+		var mat := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = BLUR_SHADER
+		mat.shader = sh
+		mat.set_shader_parameter("blur_amount", 1.0)
+		_blur_rect.material = mat
 	add_child(_blur_rect)
 
 	_center = CenterContainer.new()
