@@ -1,0 +1,199 @@
+# NovaHa PvP — Final spec (from `pvp-design-fill-in.md` answers)
+
+This is the working contract for Phase 2/3. Filled answers are from the user's
+form reply (2026-12-16). Items marked **[assumed]** are my defaults where the
+form left a number open — tell me if you want them changed.
+
+## 1. Modes
+
+### 1.1 Battle Royale — "last man standing" (default mode)
+- FFA, 2–6 players, everyone starts with **HP 100**.
+- One life: when HP reaches 0 you are **out** (no respawn). Dead players may
+  **spectate** a living player or **leave to lobby**.
+- Win = last player standing. (Game ends as soon as 1 player is left.)
+- **Closing zone** (Apex-style):
+  - 15 s grace after the countdown ends — zone does not shrink, no damage.
+  - After 15 s the zone starts shrinking slowly (ring center + radius move
+    toward a random point inside the playable area).
+  - Outside the zone: **10% of max HP per second** (10 HP/s, ticks 4×/s).
+  - **[assumed]** shrink schedule: 15 s hold → 30 s shrink to 65% radius →
+    10 s hold → 25 s shrink to 38% → 8 s hold → 20 s shrink to 18% → 8 s hold
+    → 15 s shrink to 6 m → final ring holds until someone dies. Ring center
+    moves to a random point inside the current ring each phase.
+  - **[assumed]** zone visuals: visible ring wall (cylinder, transparent) +
+    minimap/HUD zone info handled by UI agent.
+
+### 1.2 Brawl — "deathmatch" (second mode)
+- FFA, 2–6 players, respawn enabled.
+- Keep killing, leaderboard tracks kills (and deaths).
+- **[assumed]** match ends at **first to 15 kills** or **5:00** time limit
+  (whichever first); the leader wins. Ties: most kills, then fewest deaths.
+- Game end menu shows the **top 3** (for BR too if useful).
+- Respawn: **3 s delay** with a **grey screen + countdown**; **random spawn
+  point**; **respawn protection 2 s with a flashing effect** (cannot take
+  damage while flashing). You can still be hit while stunned (independent).
+- **[assumed]** the respawn protection is exactly 2 s; flash is a white/grey
+  billboard/overlay on the model that the HUD/camera can also show.
+
+### 1.3 Mode selection
+- **[assumed]** room setting chosen by the host in the lobby (default Battle
+  Royale), editable before READY/START. Sent to room server as `mode`
+  ("br" | "brawl") and forwarded with the room to all clients.
+
+## 2. Match flow (both modes)
+
+```
+Lobby (waiting, ready flags, mode)
+   │  all connected players READY  → auto-start (no host button needed)
+   ▼
+Loading → main.tscn is loaded on every peer
+   ▼
+Countdown (3 s [assumed]; every peer loaded)
+   - players are locked: no movement, no abilities, no attacks
+   - mouse-look is allowed
+   - HUD shows the countdown
+   ▼
+Active
+   - everyone can move/act; Kaho (wong gau) spawns with 1 robot right away
+   - BR: 15 s grace then zone shrinks; no respawn
+   - Brawl: timer/kills running; respawns on
+   ▼
+Ended
+   - winner shown; camera orbits the winner (all cameras spin around them)
+   - Brawl: top 3 leaderboard
+   - buttons: Rematch (host: start again / reset) or Back to lobby
+```
+- **No rounds** for now. Each game start **restores the whole world** (all
+  buildings/props/cars back, effects cleared, players respawned). No mid-match
+  reset design yet — leave that for later.
+- Countdown length: 3 s **[assumed]** (locks removed at 0).
+- Auto-start rule: when every player in the room has `ready == true` (and ≥ 2
+  players; 1 player = practice? **[assumed]** requires ≥ 2, host can still
+  force start in single test if no one else? keep current host START for solo
+  testing).
+- Leave: host leaves → room closes for everyone; client leaves → match keeps
+  running, leaving does not count as a kill. No rejoin, no late join, duplicate
+  characters allowed.
+
+## 3. Combat
+
+### 3.1 HP
+- HP 100, **no passive regen**.
+- **Random pickups** around the map: **[assumed]** health pack, restores
+  +30 HP (cap 100), 6 packs at random spots at match start, each respawns 20 s
+  after being taken. HUD shows the HP bar updating when picked up.
+- HUD: thick, clean HP bar **top-left**.
+
+### 3.2 Damage
+- Base numbers first (same as world damage), balance later.
+- Ability → player damage (from the filled table):
+
+| # | Ability | PvP damage | Notes |
+|---|---|---|---|
+| 1 | Fulk punch 110 / slam 140 / ult slam 230 | YES | |
+| 2 | John thrown cross 60 | YES | |
+| 3 | John cross shield | NO damage | **blocks attacks** (acts as barrier) — [confirm: block enemy movement/projectiles while active] |
+| 4 | Kaho robot charge 80 / boom 150 / laser 45 | YES | all three |
+| 5 | Paksum envelope 90 | YES | normal attack damages |
+|   | Paksum dash 80 | **NO** | dash does not damage players (world only) |
+|   | Paksum ult snake strafe 160 | YES **[assumed]** | was in the same row; confirm |
+| 6 | Yoga beer can 60 (4×–6× size) | YES | |
+| 7 | Yoga vomit puddle | NO damage | stun only |
+| 8 | Cyt slam 60 / police car 150 | YES | |
+| 9 | Cyt domain | NO damage | traps players (no slow) — see 3.3 |
+| 10 | Fulk ult camera shake | done | **scales with distance** from the slam |
+
+### 3.3 Status effects
+- **Yoga vomit stun: 3 s** (was 5 s).
+- **Cyt domain: traps enemies inside** (cannot leave the dome), **no slow**,
+  no damage to players.
+- **Fulk camera shake: global, but strength falls off with distance** from the
+  slam point.
+- **You can be hit while stunned.**
+- Invulnerability: **none in BR**. In Brawl: respawn protection 2 s with
+  flashing effect **[assumed 2 s]**.
+- Stun / trap / protection are **host-authoritative** flags synced to all peers.
+
+## 4. Death, respawn, spectate
+
+- Death when **HP ≤ 0**.
+- **Brawl**: 3 s respawn delay with **grey screen + countdown**; random
+  respawn point; 2 s flashing protection; kill credited to the last attacker.
+  Self/environment kill (zone) = no credit (or credit to nobody).
+- **Battle Royale**: no respawn. On death: grey overlay + **"Spectate"** (cycle
+  through the living players, default next alive) or **"Leave to lobby"**.
+  The death screen shows placement ("You placed #3").
+- **Kill credit / feed**: shown **top-left under the health bar**, Apex style:
+  newest entry on top, **no duplicate entries** (same killer+victim stack /
+  update in place), stack data structure. BR also shows placement/kills.
+
+## 5. Character adjustments
+- Movement speed: **same for everyone**; user feels the current movement speed
+  is a little too fast → lower base speed slightly **[assumed: walk 3.5→3.2,
+  sprint 6.5→6.0]**.
+- **Fulk moves faster during his ult** **[assumed: ×1.25 move speed while in
+  ult; dash speed unchanged]**.
+- John flight allowed in PvP (R only — no free flight outside ult).
+- Kaho robots: max 3 total per player; spawns with **1 robot at countdown
+  end** (in both modes).
+- Cooldowns: keep current numbers.
+- Other numbers: base first, balance later.
+
+## 6. Networking (host-authoritative, Worker relay)
+
+Existing (done):
+- position/yaw/speed/character @20 Hz client→host, host snapshot host→all,
+  interpolation on remote avatars, reconciliation.
+- world destruction: `WorldDamage.hit` → host applies + one `dmg` broadcast;
+  client throttled `dreq`.
+- Fulk camera shake global (client side).
+- Cloudflare Worker + Durable Object relay (`wss://novaha-room-server.novaha.workers.dev`),
+  web default server; GitHub Pages deploy.
+
+New for Phase 2:
+- host owns: HP, hits, stun, death, respawn, protection, kills, pickups, zone,
+  match state/timer, mode.
+- client → host: hit requests (`hreq`: center, radius, damage, kind), pickup
+  requests, leave/spectate notices.
+- host → client: `state` (match state + countdown + timer + mode + zone),
+  `hp` (id, hp, by, damage), `dead` (id, by), `spawn` (id, pos, protection),
+  `stun` (id, seconds), `pickup` (index, taken), `kill` (killer, victim,
+  weapon), `zone` (center/radius), `end` (winner, rankings).
+- broken-shard snapshot for mid-join: **not needed** (no late join / rejoin).
+- basketball: **client local only** (not synced).
+- parked ambient cars: keep client-side for performance.
+- destruction still host-authoritative; `WorldDamage.hit(...)` will also carry
+  the PvP damage request (one call, shared throttle).
+
+## 7. HUD / UI (Antigravity contract targets)
+
+- Top-left: **thick HP bar** (clean, rounded, current value; damage flash;
+  shield/heal pulse) + stun icon; under it the **kill feed** (Apex stack).
+- Top-centre: **countdown** (3-2-1), **timer + zone info** (BR: ring timer /
+  shrink stage; Brawl: kills + time).
+- Death overlay: **grey full-screen filter** with respawn countdown (Brawl) or
+  spectate/leave buttons (BR).
+- Tab: scoreboard (kills / deaths / ping) — brawl leaderboard.
+- Match end: winner + top 3, camera orbit around winner, Rematch / Lobby
+  buttons.
+- Optional: simple damage numbers.
+- Signals GameMode will expose (draft): `match_state_changed(state)`,
+  `countdown_changed(seconds)`, `hp_changed(peer_id, hp, max_hp)`,
+  `stun_changed(peer_id, seconds)`, `kill_feed_event(killer, victim, weapon)`,
+  `respawn_changed(peer_id, seconds_left)`, `zone_changed(center, radius,
+  shrink_left)`, `match_ended(result)`, `leaderboard_changed(rows)`.
+
+## 8. Audio / polish
+- Implement later (Phase 5). Nothing in v1.
+
+## 9. Open confirmations (tell me yes/no)
+1. Brawl limits: **15 kills / 5:00** OK? (or another number)
+2. Brawl respawn protection **2 s** OK?
+3. John shield "blocks attack": block enemy **projectiles and bodies**? Or
+   only no damage, no blocking?
+4. Paksum ult snake strafe: **yes damages** players? (only dash was said no)
+5. Pickups: +30 HP, 6 on map, respawn 20 s OK?
+6. Move speed: lower global walk/sprint slightly (3.2 / 6.0) and Fulk ×1.25 in
+   ult OK?
+7. Mode picked by host in lobby, auto-start when all READY (≥2) — OK?
+8. BR zone schedule (15 s grace, then 30/25/20/15 s shrinks) OK?
