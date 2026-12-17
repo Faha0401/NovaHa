@@ -72,6 +72,7 @@ var _end_shown := false
 var _end_was_captured := false
 
 var _time := 0.0
+var _hurt_sfx_next := 0.0
 var _last_state := ""
 var _go_left := 0.0
 var _flash := 0.0
@@ -469,6 +470,11 @@ func _on_local_damaged(amount: float, _hp: float, _max_hp: float) -> void:
 	_flash = clampf(_flash + 0.35 + amount * 0.012, 0.0, 1.0)
 	if _player != null and is_instance_valid(_player) and _player.has_method("add_camera_shake"):
 		_player.call("add_camera_shake", clampf(0.16 + amount * 0.007, 0.16, 0.6), 0.32)
+	# Throttled so multi-tick damage (zone, lasers, vomit ticks) does not stack
+	# a dozen copies of the hurt cue in the same moment.
+	if _time >= _hurt_sfx_next:
+		_hurt_sfx_next = _time + 0.25
+		Sfx.play_ui("sfx_hit_flesh", -3.0)
 
 
 func _on_local_hit_confirmed(_victim_id: int, _damage: float, _weapon: String, killed: bool) -> void:
@@ -480,6 +486,7 @@ func _on_local_hit_confirmed(_victim_id: int, _damage: float, _weapon: String, k
 func _on_shield_blocked() -> void:
 	_hit_alpha = maxf(_hit_alpha, 0.7)
 	_hit_kill = false
+	Sfx.play_ui("sfx_shield_block", -2.0)
 
 
 func _on_kill_feed(killer: Dictionary, victim: Dictionary, _weapon: String) -> void:
@@ -641,6 +648,13 @@ func _update(delta: float) -> void:
 	var ended := state == "ended"
 	if ended != _end_shown:
 		_end_shown = ended
+		if ended:
+			# Local end cue: victory fanfare / defeat sting.
+			var end_result: Dictionary = _gm.call("get_result") if _gm != null else {}
+			var end_winner: Dictionary = end_result.get("winner", {})
+			var end_local: int = int(_gm.call("get_local_id")) if _gm != null else -1
+			var end_won: bool = int(end_winner.get("id", -1)) == end_local
+			Sfx.play_ui("sfx_victory" if end_won else "sfx_defeat", -2.0)
 		if ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_end_was_captured = true
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

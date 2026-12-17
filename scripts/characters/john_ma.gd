@@ -121,6 +121,8 @@ func start_throw(direction: Vector3 = Vector3.ZERO) -> bool:
 	# Aim direction supplied by the controller (cursor aim); ZERO falls back to
 	# the body facing below.
 	_throw_dir = direction
+	Sfx.play_at("sfx_swing_light", global_position + Vector3(0.0, 1.05, 0.0),
+		-4.0, randf_range(0.97, 1.03), 6.0, 30.0)
 	return true
 
 
@@ -129,6 +131,9 @@ func start_ult() -> bool:
 		return false
 	in_ult = true
 	_ult_time = 0.0
+	# The whole ~10 s track loops for the duration of the ultimate while the
+	# combat theme is ducked underneath.
+	Music.play_ult_theme("john", ULT_TIME)
 	return true
 
 
@@ -146,6 +151,7 @@ func _advance(delta: float) -> void:
 		if _ult_time >= ULT_TIME:
 			in_ult = false
 			_ult_time = 0.0
+			Music.stop_ult_theme()
 
 	if _throw_time >= 0.0:
 		_throw_time += delta

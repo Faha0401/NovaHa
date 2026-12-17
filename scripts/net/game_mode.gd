@@ -562,6 +562,7 @@ func _remove_player(id: int) -> void:
 
 func _go_title() -> void:
 	_active = false
+	Music.play_menu()
 	var tree := get_tree()
 	if tree.current_scene != null and tree.current_scene.scene_file_path == TITLE_SCENE:
 		return
@@ -625,6 +626,7 @@ func _host_begin_match() -> void:
 	_assign_spawns()
 	_host_place_own_spawn()
 	match_state_changed.emit(_state)
+	Music.play_combat()
 	UpdateHudState()
 	_update_remote_visibilities()
 	_host_broadcast_tick()
@@ -906,6 +908,8 @@ func _host_update_packs(delta: float) -> void:
 				if dx * dx + dz * dz <= PACK_PICK_RADIUS * PACK_PICK_RADIUS and absf(dy) <= 2.2:
 					if float(_hp.get(id, MAX_HP)) < MAX_HP - 0.01:
 						_set_hp(id, minf(MAX_HP, float(_hp.get(id, MAX_HP)) + PACK_HEAL))
+						if id == _local_id:
+							Sfx.play_ui("sfx_pickup_heal", -2.0)
 						_pack_active[i] = false
 						_pack_respawn[i] = PACK_RESPAWN
 						_broadcast({"k": "pk", "i": i, "a": 0, "n": PACK_RESPAWN})
@@ -1256,6 +1260,11 @@ func _apply_match_end(result: Dictionary) -> void:
 	match_ended.emit(_result)
 	var winner: Dictionary = result.get("winner", {})
 	var wid: int = int(winner.get("id", 0))
+	# End-screen music: winners get the victory track, everyone else silence.
+	if wid != 0 and wid == _local_id:
+		Music.play_victory()
+	else:
+		Music.stop_music()
 	if wid != 0:
 		_spectate_id = wid
 		_spectate_angle = 0.0
@@ -1489,6 +1498,9 @@ func _client_apply_state(data: Dictionary) -> void:
 			hp_changed.emit(id, hp, MAX_HP)
 			if id == _local_id and hp < old_hp:
 				local_damaged.emit(old_hp - hp, hp, MAX_HP)
+			elif id == _local_id and hp > old_hp and old_hp > 0.0:
+				# Healed by a health pack (a 0 -> full jump is a respawn).
+				Sfx.play_ui("sfx_pickup_heal", -2.0)
 		var was_alive: bool = bool(_alive.get(id, true))
 		_alive[id] = alive
 		_kills[id] = kills
@@ -1530,6 +1542,8 @@ func _client_apply_state(data: Dictionary) -> void:
 		elif _state == "active":
 			_apply_countdown_end()
 		match_state_changed.emit(_state)
+		if _state == "countdown" or _state == "active":
+			Music.play_combat()
 		_last_local_alive = bool(_alive.get(_local_id, true))
 	if _state == "countdown":
 		_countdown_push(_state_left)

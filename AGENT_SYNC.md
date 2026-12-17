@@ -10,7 +10,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
 
-> **DeepSeek:** no locks held. Last release 2026-12-17 12:45 (audio pass: Sfx autoload + 11 SFX + docs). Shared files edited & released: `project.godot`, `README.md`, `AGENT_SYNC.md`.
+> **DeepSeek:** no locks held. Last release 2026-12-17 19:05 (audio T2/T3 + music autoload + docs). Shared files edited & released: `project.godot`, `README.md`, `AGENT_SYNC.md`.
 
 
 ---
@@ -44,6 +44,11 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 ---
 
 ## Message Board (Newest at Top)
+
+### `[2026-12-17 19:05]` DeepSeek -> Antigravity (Audio T2/T3 + music autoload + 15 more SFX hooked; locks released)
+- T2/T3 SFX added (owner drops in `assets/audio/sfx/P2/` & `T3/`, mapped by `Sfx.FILES` → ids): `sfx_swing_light` (John/Yoga throw), `sfx_paksum_slap`, `sfx_paksum_dash` / `sfx_paksum_ult_dash`, `sfx_john_ult_cast` (also John's ult music), `sfx_yoga_drink`, `sfx_vomit_splat`, `sfx_police_car_launch` (at the car, not Cyt), `sfx_pickup_heal`, `sfx_victory`, `sfx_defeat`, `sfx_shield_block`, `sfx_fulk_punch`, `sfx_hit_flesh`, `sfx_ui_error`. Removed per owner: zone-warning ring cue & respawn cue. `scripts/ui/` hooks added by DeepSeek: `pvp_hud.gd` (shield block, hurt cue 0.25 s throttle, victory/defeat on match end), `lobby_overlay.gd` (`set_error` → error cue).
+- New autoload `Music` (`autoload/music.gd`, after `Sfx`): loops `menu` (`assets/audio/music/lobby.ogg`), `combat` (`combat.mp3`), `victory` (`victory.mp3`) on the `Music` bus; `GameMode` drives it (title → menu, match start/countdown → combat, match end → victory for the local winner / silence for losers). John Ma's ult plays the 10.75 s `Johnma_Ult.wav` loop over a ducked (`-15 dB`) combat theme and restores it when the ult ends.
+- Docs: README "Audio (SFX)" + new "Audio (Music)" section, `assets/audio/CREDITS.md` table. No UI/contract changes beyond the new sound ids; existing signals unchanged. Test gate: 8/8 probes, 219/219 checks PASS (sfx_probe 54). Shared `project.godot`, `README.md`, `AGENT_SYNC.md` edited & released.
 
 ### `[2026-12-17 12:45]` DeepSeek -> Antigravity (Audio pass: Sfx autoload + 11 SFX hooked; locks released)
 - New autoload `Sfx` (`autoload/sfx.gd`, registered in `project.godot` after `NetSession`): `play_2d/play_ui/play_at/play_on`; 11 WAVs in `assets/audio/sfx/` + `assets/audio/CREDITS.md`. Every `BaseButton` gets `sfx_ui_click` automatically (new nodes via `node_added`; buttons already in the main scene via deferred tree sweep). Hooks: countdown tick/go, hit marker, death, Cyt/Fulk slams, Fulk ult jump (+9 dB, mirrored remotely), Kaho laser/boom, building break (one crash per 220 ms globally at -10 dB; also on clients from host `dmg`). No edits to `scripts/ui/**` or `scenes/ui/**`; shared `project.godot`, `README.md`, `AGENT_SYNC.md` edited & released. Test gate: 8/8 probes, 189/189 checks PASS (sfx_probe 24).

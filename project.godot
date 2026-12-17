@@ -20,6 +20,7 @@ config/icon="res://icon.svg"
 
 NetSession="*res://autoload/NetSession.gd"
 Sfx="*res://autoload/sfx.gd"
+Music="*res://autoload/music.gd"
 
 [display]
 

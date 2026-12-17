@@ -53,6 +53,10 @@ func launch(direction: Vector3) -> void:
 	rotation.y = atan2(-_direction.x, -_direction.z)
 	_travelled = 0.0
 	_launched = true
+	# The siren/engine sound belongs to the car itself (positioned at the car,
+	# not at Cyt); it keeps ringing at the spawn spot after the car drives on.
+	Sfx.play_at("sfx_police_car_launch", global_position + Vector3(0.0, 1.0, 0.0),
+		-3.0, 1.0, 12.0, 60.0)
 
 
 func _physics_process(delta: float) -> void:

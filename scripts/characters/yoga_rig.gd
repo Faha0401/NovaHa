@@ -197,6 +197,8 @@ func start_throw(direction: Vector3 = Vector3.ZERO) -> bool:
 	_throw_time = 0.0
 	_throw_released = false
 	_throw_dir = direction
+	Sfx.play_at("sfx_swing_light", global_position + Vector3(0.0, 1.0, 0.0),
+		-4.0, randf_range(0.97, 1.03), 6.0, 30.0)
 	return true
 
 
@@ -204,6 +206,8 @@ func start_drink() -> bool:
 	if _drink_time >= 0.0 or in_ult:
 		return false
 	_drink_time = 0.0
+	Sfx.play_at("sfx_yoga_drink", global_position + Vector3(0.0, 0.95, 0.0),
+		-3.0, 1.0, 5.0, 24.0)
 	return true
 
 

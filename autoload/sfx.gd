@@ -16,6 +16,25 @@ const SFX_DIR := "res://assets/audio/sfx/"
 const ALIASES := {
 	"sfx_fulk_ult_slam": "sfx_fulk_slam_impact",
 }
+## Second / third batch drops live in `P2/` and `T3/` folders; ids that are
+## not listed here fall back to `<id>.wav` directly in SFX_DIR.
+const FILES := {
+	"sfx_swing_light": "P2/John_yoga_throw_sound.wav",
+	"sfx_paksum_slap": "P2/justsome_slap.wav",
+	"sfx_paksum_dash": "P2/Dash.wav",
+	"sfx_paksum_ult_dash": "P2/Justsome_Ult_Dash.wav",
+	"sfx_john_ult_cast": "P2/Johnma_Ult.wav",
+	"sfx_yoga_drink": "P2/yoga_drink.wav",
+	"sfx_vomit_splat": "P2/vomit.wav",
+	"sfx_police_car_launch": "P2/police.wav",
+	"sfx_pickup_heal": "P2/minecraft-pickup.wav",
+	"sfx_victory": "P2/Winning.wav",
+	"sfx_defeat": "P2/losing_sound.wav",
+	"sfx_shield_block": "T3/block_hit.wav",
+	"sfx_fulk_punch": "T3/punch.wav",
+	"sfx_hit_flesh": "T3/mc.wav",
+	"sfx_ui_error": "T3/error.wav",
+}
 const POOL_SIZE := 8
 
 var _streams: Dictionary = {}
@@ -69,7 +88,7 @@ func _get_stream(id: String) -> AudioStream:
 	var key := str(ALIASES.get(id, id))
 	if _streams.has(key):
 		return _streams[key]
-	var path := SFX_DIR + key + ".wav"
+	var path := SFX_DIR + str(FILES.get(key, key + ".wav"))
 	if ResourceLoader.exists(path):
 		var stream := load(path) as AudioStream
 		if stream != null:

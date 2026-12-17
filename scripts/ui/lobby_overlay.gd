@@ -180,6 +180,8 @@ func set_error(message: String) -> void:
 	_join_status_lbl.text = message
 	if _room_panel.visible:
 		_room_status_lbl.text = message
+	if message != "":
+		Sfx.play_ui("sfx_ui_error", -4.0)
 
 
 func _build_ui() -> void:

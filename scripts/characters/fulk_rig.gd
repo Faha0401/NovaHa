@@ -175,6 +175,8 @@ func start_attack() -> bool:
 		return false
 	_attack_time = 0.0
 	_attack_hit_done = false
+	Sfx.play_at("sfx_fulk_punch", global_position + Vector3(0.0, 0.9, 0.0),
+		-3.0, randf_range(0.96, 1.04), 6.0, 30.0)
 	return true
 
 

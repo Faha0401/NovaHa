@@ -155,12 +155,18 @@ func start_attack() -> bool:
 	_attack_time = 0.0
 	_attack_hit_done = false
 	_envelope.visible = true
+	Sfx.play_at("sfx_paksum_slap", global_position + Vector3(0.0, 1.0, 0.0),
+		-4.0, randf_range(0.96, 1.04), 6.0, 30.0)
 	return true
 
 
 func start_dash(duration: float = DASH_TIME) -> void:
 	dashing = true
 	_dash_left = duration
+	# Normal Q uses the plain dash whoosh; the enhanced strafe while the
+	# ultimate is active swaps to the ult dash sound.
+	Sfx.play_at("sfx_paksum_ult_dash" if in_ult else "sfx_paksum_dash",
+		global_position + Vector3(0.0, 0.8, 0.0), -4.0, 1.0, 7.0, 32.0)
 
 
 func start_ult() -> void:

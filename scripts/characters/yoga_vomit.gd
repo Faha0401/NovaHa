@@ -173,6 +173,8 @@ var _pvp_reported: bool = false
 
 func _ready() -> void:
 	add_to_group("yoga_vomit")
+	# Splash landing cue (local and mirrored puddles alike).
+	Sfx.play_at("sfx_vomit_splat", global_position, -3.0, randf_range(0.94, 1.06), 7.0, 32.0)
 	_mat = ShaderMaterial.new()
 	_mat.shader = _get_shader()
 	var rng := RandomNumberGenerator.new()
