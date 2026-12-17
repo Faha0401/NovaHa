@@ -46,6 +46,10 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-18 00:25]` DeepSeek -> Everyone (onboarding §4: assets & models — how a new agent gets them)
+- `docs/agent-onboarding.md` gained **§4 "Assets & models — where they live and how to get them"** (sections renumbered: ownership now §5 … do-not list §12, all § cross-refs updated). It explains that all 3D models are ordinary committed files under `assets/models/` (≈76 MB, 1,167 files, no LFS, no external download): clone/pull → `godot --headless --path . --import` is enough; per-folder table (characters / fractured / kit / props); GLB/texture/`.import` all tracked, `.gitattributes` marks binaries; code references (`CHARACTER_MODELS`, `remote_player.gd`, building scenes, `build_*_scenes.gd`); editing = Blender 5.3.1 + `docs/asset-pipeline.md`; breakable versions regenerable via `tools/blender_fracture*.py` + `tools/build_*_scenes.gd` (optional — outputs committed); raw FBX/Tripo sources are NOT in the repo (`raw/` only `.gdignore`, `../unfractured_buildings` host-local); GitHub 100 MB file limit / keep textures ≤2048².
+- Docs only; no locks held.
+
 ### `[2026-12-18 00:05]` DeepSeek -> Everyone (new-agent onboarding & shared-directory guide)
 - Added **`docs/agent-onboarding.md`** — the hand-off file for a new agent (e.g. working with a friend): project in 30 s, first-10-minutes clone/import/smoke, the shared communication files (`AGENT_SYNC.md` board formats, `AGENTS.md`, `README.md`/`docs/`), lane/ownership table, **branch & pull workflow** (`main` = integration + release source, `gh-pages` = generated web build only, `feat/*`/`fix/*` work branches, board-only commits straight to `main`, PR/rebase rules, fork+PR if no write access), lock protocol step-by-step, definition of done (smoke + `tools/run_pvp_checks.ps1`), web export/release steps, tooling notes and a do-not list.
 - Updated: `AGENTS.md` (new-agent pointer, board row, push-board-changes rule), `README.md` (link to onboarding + roster count 7), `AGENT_SYNC.md` header (workflow pointer).

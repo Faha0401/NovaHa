@@ -15,7 +15,7 @@ After this file, read in this order: [`AGENTS.md`](../AGENTS.md) (ownership rule
 - Flow: `scenes/ui/title_screen.tscn` (main scene) → lobby overlay → `scenes/main.tscn` (`Main` → `Level/City` static block, `Player`, `GameMode`, HUDs).
 - 7 playable characters with procedural rigs: on9 man (Cyt), John Ma, wong gau (Kaho), justsome (Paksum), Fulk, Yoga, Boatship. Buildings, props, cars, the park and the garden fence are `destructible` (Blender-prefractured shards in `fractured_building.gd`).
 - Multiplayer: `NetSession` autoload (WebSocket room layer), `scripts/net/net_game.gd` (host-authoritative sync + cosmetic `fx`), `scripts/net/game_mode.gd` (matches: `br` + `brawl`), room server `scenes/net/room_server.tscn` / `scripts/net/room_server.gd`, optional Cloudflare Worker relay in `server/worker/`.
-- **Branches**: `main` = source of truth + release source. `gh-pages` = **generated Web build only** (never hand-edit; only touched by a release, see §7).
+- **Branches**: `main` = source of truth + release source. `gh-pages` = **generated Web build only** (never hand-edit; only touched by a release, see §8).
 
 ---
 
@@ -36,7 +36,7 @@ git switch main && git pull --ff-only origin main
 - On the Windows machine that hosts this checkout the Godot binary is
   `C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`
   (override with `$env:NOVAHA_GODOT` or `-Godot <path>` for the test gate).
-- Then post your **hello entry** on the board (§3) and claim your lane (§4). Don't start editing a shared file before the board shows the lock is yours.
+- Then post your **hello entry** on the board (§3) and claim your lane (§5). Don't start editing a shared file before the board shows the lock is yours.
 
 ---
 
@@ -87,7 +87,27 @@ Several agents may share **the same checkout**. Behave like a good pair programm
 
 ---
 
-## 4. Ownership & lanes
+## 4. Assets & models — where they live and how to get them
+
+All 3D models are **ordinary files inside the repo** under `assets/models/` — nothing is OneDrive-only, in Git LFS, or behind a separate download. They are already in `main`, so `git clone` / `git pull` is all a remote agent needs; no pack, account, or import step beyond Godot's own import.
+
+| Folder | What's in it |
+|---|---|
+| `assets/models/characters/<Name>/` | Playable character GLBs + their basecolor textures (`Boatship/` also has `comb.glb`; `Robot/` has `spiderbot[_clean].glb`) |
+| `assets/models/environment/fractured/` | Breakable versions the game loads: `building_A..H_fractured.glb`, `nature/`, `created/`, `street_props/` |
+| `assets/models/environment/{Building Set A,Trees,StreetProps,created,nature,misc}/` | Intact kit models + Blender-authored static pieces |
+| `assets/models/props/` | Props (police car, beer can, …) |
+
+- **Committed, not generated at import**: each `.glb`/`.gltf` + loose texture + matching `.import` is in git (≈76 MB, 1,167 files under `assets/models/`; largest single file 7.15 MB `StreetProps/Veh_Van_Bakery.glb`). `.gitattributes` marks GLB/GLTF/PNG `binary` — never let git text-normalise them (it corrupts the model).
+- **First run after clone**: `godot --headless --path . --import` builds the `.godot/` cache. Then open `scenes/main.tscn` in the editor or run headless.
+- **Names are referenced from code**: `player_controller.gd` (`CHARACTER_MODELS`), `remote_player.gd`, `scenes/world/buildings/*.tscn`, `tools/build_*_scenes.gd`. Renaming/moving a GLB means updating those references.
+- **Changing a model**: edit the GLB in Blender 5.3.1 (or re-export from Tripo/FBX→GLB), commit GLB + texture + `.import`. Formats, scale/orientation rules and per-model numbers: [`asset-pipeline.md`](asset-pipeline.md). Breakable versions come from `tools/blender_fracture*.py` + `tools/build_*_scenes.gd` (headless Blender examples in the pipeline doc); regenerating is optional — the outputs are already committed.
+- **Raw sources are not in the repo**: `raw/` holds only `.gdignore` (Godot skips it), and `../unfractured_buildings` sits next to the project on the host machine. Ask the user if you truly need a raw FBX/Tripo pack — don't expect it from `git clone`.
+- **Size rules**: GitHub rejects files > 100 MB (warns > 50 MB) — keep GLBs small (downsize 4096² textures to 2048²; they bloat the Web `.pck` too). Never commit `dev-notes/`, `export/`, or `tools/bin/` (gitignored). No Git LFS is configured.
+
+---
+
+## 5. Ownership & lanes
 
 Folder ownership (from `AGENTS.md`):
 
@@ -96,20 +116,20 @@ Folder ownership (from `AGENTS.md`):
 | **UI/UX** | `scenes/ui/**`, `scripts/ui/**`, `assets/ui/**` | Antigravity (UI agent) |
 | **Core gameplay** | `scripts/characters/**`, `scripts/vehicles/**`, `scripts/world/**`, `scripts/net/**`, `autoload/**`, `scenes/characters/**`, `scenes/world/**`, `scenes/vehicles/**`, `assets/models/**`, `tools/**` | DeepSeek (core agent) |
 | **Shared — lock required** | `project.godot`, `scenes/main.tscn`, `scripts/characters/player_controller.gd`, `README.md`, `docs/**`, `AGENTS.md`, `AGENT_SYNC.md` | Anyone, with a lock row first |
-| **Generated** | `gh-pages` branch, `export/**`, `.godot/**` | Nobody edits by hand; see §7 |
+| **Generated** | `gh-pages` branch, `export/**`, `.godot/**` | Nobody edits by hand; see §8 |
 
 **A new agent should pick a lane and register it**, e.g. on your hello entry: "`<Name>` — lane: <gameplay / UI / assets / tests / docs>". If you need a change in a lane you don't own (or a new hook/contract), **do not edit their file**: open a `[REQUEST]` on the board, or send the smallest possible PR touching only that hook and list it clearly in the Message Board entry.
 
 ---
 
-## 5. Branch & pull workflow
+## 6. Branch & pull workflow
 
 ### 5.1 Branches
 
 | Branch | Purpose |
 |---|---|
 | `main` | Integration + release source. Never force-push, never rewrite history. |
-| `gh-pages` | **Generated** Web build (9 files: `index.html`, `index.js`, `index.wasm`, `index.pck`, `index.png`, `index.icon.png`, `index.apple-touch-icon.png`, `index.audio.worklet.js`, `index.audio.position.worklet.js`). Only release tooling touches it (§7). |
+| `gh-pages` | **Generated** Web build (9 files: `index.html`, `index.js`, `index.wasm`, `index.pck`, `index.png`, `index.icon.png`, `index.apple-touch-icon.png`, `index.audio.worklet.js`, `index.audio.position.worklet.js`). Only release tooling touches it (§8). |
 | `feat/<slug>`, `fix/<slug>`, `tools/<slug>` | Short-lived work branches; base them on latest `main`; merge back via PR/merge and delete. |
 
 ### 5.2 Start a task
@@ -149,17 +169,17 @@ If you cannot push to `Faha0401/NovaHa`: **fork** the repo, push your work branc
 
 ---
 
-## 6. Locking protocol — step by step
+## 7. Locking protocol — step by step
 
 1. `git pull --rebase origin main`; open `AGENT_SYNC.md` → `Active File Locks`. If someone holds a file you need, wait or negotiate on the board.
 2. Add your row `<file> | <Agent> | <YYYY-MM-DD HH:MM> | <purpose>`; commit **only** `AGENT_SYNC.md` and push to `main` (or note it in your PR if you can't push to main).
 3. Make **minimal, surgical** edits — do not reformat or "tidy up" unrelated code, don't rename shared APIs.
-4. Run the checks (§8), commit your code on the work branch, open the PR (or merge if direct workflow is agreed).
+4. Run the checks (§9), commit your code on the work branch, open the PR (or merge if direct workflow is agreed).
 5. Remove your lock row and add a Message Board entry (`Touched / Behavior / For other agents / Verified`); commit + push (`AGENT_SYNC.md` only, to `main`).
 
 ---
 
-## 7. Releases / Web build (do this only when asked)
+## 8. Releases / Web build (do this only when asked)
 
 `main` and the web build are separate: after a merge to `main`, the live site still serves the old `gh-pages` build until someone exports and pushes it.
 
@@ -184,7 +204,7 @@ Only touch `gh-pages` with the 9 production files (`index.html`, `index.js`, `in
 
 ---
 
-## 8. Definition of done — verification checklist
+## 9. Definition of done — verification checklist
 
 Run these before you claim a task is done (headless Godot = the Godot executable with `--headless --path .`):
 
@@ -204,7 +224,7 @@ Housekeeping before committing:
 
 ---
 
-## 9. Tooling & environment notes
+## 10. Tooling & environment notes
 
 - **Godot MCP bridge**: `addons/godot-mcp` listens on `127.0.0.1:6510`, **single client** — a second connection kicks the first. Only use the live editor bridge after checking nobody else is on it (note in `AGENT_SYNC.md`); prefer headless probes.
 - **Godot exe** (this machine): `C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`; publish/export uses the same binary.
@@ -215,7 +235,7 @@ Housekeeping before committing:
 
 ---
 
-## 10. Hello template (post this on the board when you join)
+## 11. Hello template (post this on the board when you join)
 
 ```markdown
 ### `[2026-12-18 10:00]` <AgentName> -> Everyone (joined: <gameplay / UI / tests / docs>)
@@ -227,7 +247,7 @@ Housekeeping before committing:
 
 ---
 
-## 11. Do-not list (the mistakes that hurt most)
+## 12. Do-not list (the mistakes that hurt most)
 
 1. Editing another agent's owned files instead of posting a `[REQUEST]`.
 2. Editing a shared file without a lock row — or forgetting to release it.
