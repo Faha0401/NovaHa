@@ -144,6 +144,8 @@ const PACK_POINTS: Array[Vector3] = [
 const PVP_DAMAGE := {
 	"john_cross": 5.0,          # normal attack
 	"yoga_beer": 5.0,           # normal attack
+	"boatship_comb": 5.0,       # normal attack
+	"boatship_comb_spin": 15.0, # ultimate spinning slash
 	"fulk_punch": 5.0,          # normal attack
 	"fulk_slam": 140.0,         # special
 	"fulk_ult_slam": 230.0,     # ult

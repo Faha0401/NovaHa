@@ -40,6 +40,8 @@ const PoliceCarScene := preload("res://scenes/vehicles/police_car.tscn")
 const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
 const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
+const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
+const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
@@ -55,10 +57,12 @@ const DREQ_INTERVAL_MS := 40        # per-client damage request throttle (ms)
 const FX_CAPS := {
 	"cross": 12,
 	"can": 12,
+	"comb": 12,
 	"laser": 12,
 	"car": 6,
 	"shield": 8,
 	"puddle": 8,
+	"cola": 12,
 	"domain": 1,
 }
 
@@ -659,7 +663,7 @@ func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
 
 func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 	match fx_kind:
-		"cross", "can", "laser", "car", "puddle":
+		"cross", "can", "comb", "laser", "car", "puddle", "cola":
 			# Remote cosmetic cap: drop the new mirror once too many of this
 			# kind are alive (puddles instead retire the oldest remote one so
 			# the freshest puddle stays visible).
@@ -689,6 +693,15 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 				return
 			_fx_track("can", can)
 			can.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD), float(a.get("s", 1.0)))
+		"comb":
+			var comb := CombProjectileScene.instantiate() as Node3D
+			if comb == null:
+				return
+			comb.set("cosmetic", true)
+			if not _add_fx_node(comb, _fx_vec3(a.get("p", null))):
+				return
+			_fx_track("comb", comb)
+			comb.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
 		"laser":
 			var laser := KahoLaserScene.instantiate() as Node3D
 			if laser == null:
@@ -757,6 +770,20 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			parent3.add_child(puddle)
 			puddle.global_position = _fx_vec3(a.get("p", null))
 			_fx_track("puddle", puddle)
+		"cola":
+			# Boatship's spilled cola. The mirror blinds any local player who
+			# steps into it (each peer checks its own playable nodes).
+			var parent4 := get_parent()
+			if parent4 == null:
+				return
+			var cola: Node3D = ColaSpillScript.new() as Node3D
+			if cola == null:
+				return
+			cola.set("cosmetic", true)
+			cola.set("radius", float(a.get("r", 1.4)))
+			parent4.add_child(cola)
+			cola.global_position = _fx_vec3(a.get("p", null))
+			_fx_track("cola", cola)
 		_:
 			pass
 

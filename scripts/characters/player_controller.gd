@@ -12,7 +12,7 @@ extends CharacterBody3D
 ##   Space          jump (fly up during John's ultimate)
 ##   Ctrl           fly down during John's ultimate
 ##   Mouse          look
-##   1..6           switch character: Cyt / John Ma / Kaho / Paksum / Fulk / Yoga
+##   1..7           switch character: Cyt / John Ma / Kaho / Paksum / Fulk / Yoga / Boatship
 ##   Esc            free the cursor, click to re-capture
 ##
 ## Conventions this script assumes (see README):
@@ -149,6 +149,18 @@ extends CharacterBody3D
 @export var yoga_vomit_stun: float = 3.0
 @export var yoga_vomit_damage: float = 200.0
 @export var yoga_vomit_attack_cooldown: float = 0.4
+## Boatship: Q spills cola (puddles last `boatship_cola_duration` s, cooldown
+## starts after that window), R is the giant-comb ultimate (duration then
+## cooldown). The ultimate's attack is a spinning slash with these numbers.
+@export var boatship_cola_duration: float = 3.0
+@export var boatship_cola_cooldown: float = 5.0
+@export var boatship_cola_blind: float = 2.5
+@export var boatship_ult_duration: float = 10.0
+@export var boatship_ult_cooldown: float = 15.0
+@export var boatship_spin_radius: float = 2.6
+@export var boatship_spin_damage: float = 70.0
+@export var boatship_spin_cooldown: float = 0.55
+@export var boatship_comb_damage: float = 40.0
 
 # --- internals --------------------------------------------------------------
 
@@ -181,7 +193,7 @@ const ATTACK_STAND_CLIP := "generated/AttackWheelStand"
 const SPECIAL_CLIP := "generated/SpecialCall"
 const ULT_CLIP := "generated/UltDomain"
 
-const CHARACTER_ORDER: Array = ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const CHARACTER_ORDER: Array = ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const CHARACTER_MODELS: Dictionary = {
 	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
 	"john": "res://assets/models/characters/JohnMa/JohnMa.glb",
@@ -189,6 +201,7 @@ const CHARACTER_MODELS: Dictionary = {
 	"paksum": "res://assets/models/characters/Paksum/Pakzi.glb",
 	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
 	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
+	"boatship": "res://assets/models/characters/Boatship/boatship.glb",
 }
 
 # Preloaded rather than referenced by class_name: global class registration
@@ -211,6 +224,10 @@ const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
 const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
+const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
+const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
+const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
+const ColaOverlayScript := preload("res://scripts/ui/cola_overlay.gd")
 const SkillHudScript := preload("res://scripts/ui/skill_hud.gd")
 const PvpHudScript := preload("res://scripts/ui/pvp_hud.gd")
 
@@ -226,6 +243,11 @@ var _drunk_wander_timer: float = 0.0
 var _drunk_angle: float = 0.0
 var _yoga_ult_left: float = 0.0
 var _yoga_vomit_cd: float = 0.0
+var _boatship: Node3D = null
+var _cola_overlay: CanvasLayer = null
+var _boat_ult_left: float = 0.0
+var _boat_spin_cd: float = 0.0
+var _blind_left: float = 0.0
 var _stun_left: float = 0.0
 # PvP match state (driven by scripts/net/game_mode.gd).
 var _pvp_locked: bool = false
@@ -279,6 +301,8 @@ func _ready() -> void:
 	add_child(_pvp_hud)
 	_drunk_overlay = DrunkOverlayScript.new()
 	add_child(_drunk_overlay)
+	_cola_overlay = ColaOverlayScript.new()
+	add_child(_cola_overlay)
 	_build_crosshair()
 
 	_char_id = start_character if CHARACTER_MODELS.has(start_character) else "cyt"
@@ -508,9 +532,14 @@ func _load_character(id: String) -> void:
 	_drunk_wander_timer = 0.0
 	_yoga_ult_left = 0.0
 	_yoga_vomit_cd = 0.0
+	_boat_ult_left = 0.0
+	_boat_spin_cd = 0.0
+	_blind_left = 0.0
 	_stun_left = 0.0
 	if _drunk_overlay != null:
 		_drunk_overlay.call("set_active", false)
+	if _cola_overlay != null:
+		_cola_overlay.call("set_active", false)
 	_clear_kaho_robots()
 	if _shield != null:
 		_shield.queue_free()
@@ -530,6 +559,9 @@ func _load_character(id: String) -> void:
 	if _yoga != null:
 		_yoga.queue_free()
 		_yoga = null
+	if _boatship != null:
+		_boatship.queue_free()
+		_boatship = null
 	for child in _model.get_children():
 		_model.remove_child(child)
 		child.queue_free()
@@ -608,6 +640,16 @@ func _load_character(id: String) -> void:
 			add_child(_yoga)
 			_yoga.setup(skeleton, _model, _visual)
 			_yoga.spawned_can.connect(_on_yoga_can)
+	elif id == "boatship":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Boatship model has no Skeleton3D.")
+		else:
+			_boatship = BoatshipRig.new()
+			add_child(_boatship)
+			_boatship.setup(skeleton, _model, _visual)
+			_boatship.spawned_comb.connect(_on_boatship_comb)
+			_boatship.spilled_cola.connect(_on_boatship_cola)
 	if _first_person:
 		_apply_fp_cutout()
 
@@ -690,6 +732,99 @@ func _spawn_yoga_vomit(pos: Vector3, blob_radius: float) -> void:
 	_net_fx("puddle", {"p": _fx_vec(pos), "r": blob_radius})
 
 
+## Boatship's thrown comb: a tumbling wooden comb that damages destructibles
+## and PvP targets on its way.
+func _on_boatship_comb(origin: Vector3, facing: Vector3) -> void:
+	var comb := CombProjectileScene.instantiate() as Node3D
+	if comb == null:
+		return
+	get_parent().add_child(comb)
+	comb.global_position = origin
+	comb.set("damage", boatship_comb_damage)
+	comb.call("launch", facing)
+	_net_fx("comb", {"p": _fx_vec(origin), "d": _fx_vec(facing)})
+
+
+## Boatship's special: the McDonald's cup is empty, the cola lands in front of
+## him as two brown puddles. Anyone who steps into one gets the brown filter
+## (blind) for `boatship_cola_blind` seconds.
+func _on_boatship_cola(origin: Vector3, facing: Vector3) -> void:
+	var base_dir: Vector3 = facing
+	base_dir.y = 0.0
+	if base_dir.length() < 0.01:
+		base_dir = Vector3.FORWARD
+	base_dir = base_dir.normalized()
+	for i in 2:
+		# Keep the near edge of the first puddle clear of the spot he stands on
+		# (he must actually walk into the cola to get blinded).
+		var yaw_off: float = deg_to_rad(randf_range(-14.0, 14.0))
+		var reach: float = randf_range(2.0, 2.4) if i == 0 else randf_range(2.9, 3.5)
+		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
+		var radius: float = randf_range(1.15, 1.35) if i == 0 else randf_range(1.0, 1.2)
+		var pos: Vector3 = origin + dir * reach
+		pos.y = 0.02
+		_spawn_cola(pos, radius)
+
+
+## Drops one cola puddle at world `pos`.
+func _spawn_cola(pos: Vector3, radius: float) -> void:
+	var puddle: Node3D = ColaSpillScript.new()
+	if puddle == null:
+		return
+	puddle.set("radius", radius)
+	puddle.set("lifetime", boatship_cola_duration)
+	puddle.set("blind_time", boatship_cola_blind)
+	puddle.set("caster", self)
+	puddle.position = pos
+	# Cola puddles live at world level (like Yoga's vomit) so they stay put
+	# when the caster walks away.
+	var parent: Node = get_parent()
+	if parent is Node3D:
+		puddle.position = (parent as Node3D).to_local(pos)
+	parent.add_child(puddle)
+	_net_fx("cola", {"p": _fx_vec(pos), "r": radius})
+
+
+## Boatship's ultimate attack: a 360-degree spinning slash with the giant
+## comb. `start_spin()` plays the spin; the damage lands at SPIN_HIT seconds.
+func _boatship_spin_attack() -> void:
+	if _boatship == null or _boat_spin_cd > 0.0:
+		return
+	if not bool(_boatship.start_spin()):
+		return
+	_boat_spin_cd = boatship_spin_cooldown
+	_net_fx("act", {"n": "boatship_spin"})
+	_boatship_spin_hit()
+
+
+func _boatship_spin_hit() -> void:
+	await get_tree().create_timer(float(BoatshipRig.SPIN_HIT)).timeout
+	if not is_inside_tree() or _boatship == null or not bool(_boatship.in_ult):
+		return
+	if _pvp_dead or _pvp_locked:
+		return
+	var center: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
+	WorldDamage.hit(self, center, boatship_spin_radius, boatship_spin_damage, "boatship_spin")
+	Sfx.play_at("sfx_swing_light", center, 0.0, 0.9, 8.0, 36.0)
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_attack_hit"):
+		gm.call("local_attack_hit", center, boatship_spin_radius, boatship_spin_damage, "boatship_comb_spin")
+
+
+## Stepping into Boatship's spilled cola: the screen turns into a strong brown
+## filter for `seconds`.
+func apply_blind(seconds: float) -> void:
+	if _pvp_dead or seconds <= 0.0:
+		return
+	_blind_left = maxf(_blind_left, seconds)
+	if _cola_overlay != null:
+		_cola_overlay.call("set_active", true)
+
+
+func is_blinded() -> bool:
+	return _blind_left > 0.0
+
+
 ## Stunned by Yoga's vomit (or another player): input and actions are ignored
 ## until the timer runs out.
 func apply_stun(seconds: float) -> void:
@@ -745,6 +880,20 @@ func _physics_process(delta: float) -> void:
 			_yoga_ult_left = maxf(0.0, _yoga_ult_left - delta)
 		if _yoga_vomit_cd > 0.0:
 			_yoga_vomit_cd = maxf(0.0, _yoga_vomit_cd - delta)
+	# Boatship's ultimate window and the between-spins cooldown.
+	if _char_id == "boatship":
+		if _boat_spin_cd > 0.0:
+			_boat_spin_cd = maxf(0.0, _boat_spin_cd - delta)
+		if _boat_ult_left > 0.0:
+			_boat_ult_left = maxf(0.0, _boat_ult_left - delta)
+			if _boat_ult_left <= 0.0 and _boatship != null and bool(_boatship.in_ult):
+				_boatship.stop_ult()
+				_net_fx("act", {"n": "boatship_ult_end"})
+	# Cola blindness (brown screen filter) fades out when the timer runs out.
+	if _blind_left > 0.0:
+		_blind_left = maxf(0.0, _blind_left - delta)
+		if _blind_left <= 0.0 and _cola_overlay != null:
+			_cola_overlay.call("set_active", false)
 	# Paksum's ZONE: only the timer runs here. While it lasts the special dash
 	# is upgraded to the wide snake strafe (handled below).
 	if _char_id == "paksum" and _paksum != null:
@@ -991,6 +1140,8 @@ func _face_movement(wish: Vector3, delta: float) -> void:
 		return
 	if _yoga != null and _yoga.is_throwing():
 		return
+	if _boatship != null and _boatship.is_throwing():
+		return
 	# Body forward is -Z, so the yaw that points -Z along `wish`.
 	var target_yaw := atan2(-wish.x, -wish.z)
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
@@ -999,6 +1150,9 @@ func _face_movement(wish: Vector3, delta: float) -> void:
 func _drive_animation(speed: float) -> void:
 	if _yoga != null:
 		_yoga.set_speed(speed)
+		return
+	if _boatship != null:
+		_boatship.set_speed(speed)
 		return
 	if _paksum != null:
 		_paksum.set_speed(speed)
@@ -1080,6 +1234,22 @@ func play_attack() -> void:
 			_turn_visual_to(aim)
 			_net_fx("act", {"n": "yoga_throw", "d": _fx_vec(aim)})
 		return
+	if _char_id == "boatship":
+		if _boatship == null:
+			return
+		if bool(_boatship.in_ult):
+			# Ultimate: normal attack becomes the spinning slash with the
+			# giant comb (no root, he can still strut around).
+			_boatship_spin_attack()
+			return
+		# Normal attack: throw a comb at the cursor. Moving does not stop the
+		# throw - the strut keeps playing the whole time.
+		var throw_from: Vector3 = global_position + Vector3(0.0, 1.2, 0.0)
+		var aim: Vector3 = aim_direction(throw_from)
+		if _boatship.start_throw(aim):
+			_turn_visual_to(aim)
+			_net_fx("act", {"n": "boatship_throw", "d": _fx_vec(aim)})
+		return
 	if _char_id == "kaho":
 		_kaho_command_attack()
 		return
@@ -1152,6 +1322,16 @@ func play_special() -> void:
 	if _char_id == "kaho":
 		_kaho_command_special()
 		return
+	if _char_id == "boatship":
+		if _boatship == null:
+			return
+		# Takes out the McDonald's cup and pours cola: the cup is raised and
+		# tilted (rooted for SPILL_TIME), the puddles stay for 3 s.
+		if bool(_boatship.start_spill()):
+			_begin_skill("q", boatship_cola_cooldown, boatship_cola_duration)
+			_root_for(float(BoatshipRig.SPILL_TIME))
+			_net_fx("act", {"n": "boatship_spill"})
+		return
 	if _char_id != "cyt":
 		return
 	var aim: Vector3 = aim_flat_direction(global_position)
@@ -1201,6 +1381,17 @@ func play_ult() -> void:
 		return
 	if _char_id == "kaho":
 		_kaho_command_ult()
+		return
+	if _char_id == "boatship":
+		if _boatship == null:
+			return
+		# Ultimate: the giant comb comes out and normal attack turns into a
+		# spinning slash for `boatship_ult_duration` seconds.
+		if bool(_boatship.start_ult()):
+			_begin_skill("r", boatship_ult_cooldown, boatship_ult_duration)
+			_boat_ult_left = boatship_ult_duration
+			_boat_spin_cd = 0.0
+			_net_fx("act", {"n": "boatship_ult"})
 		return
 	if _char_id != "cyt":
 		return

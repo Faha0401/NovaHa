@@ -15,6 +15,7 @@ const CHARACTER_MODELS: Dictionary = {
 	"paksum": "res://assets/models/characters/Paksum/Pakzi.glb",
 	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
 	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
+	"boatship": "res://assets/models/characters/Boatship/boatship.glb",
 }
 
 const IdlePoseBuilder := preload("res://scripts/characters/idle_pose.gd")
@@ -25,6 +26,7 @@ const PaksumRig := preload("res://scripts/characters/paksum_rig.gd")
 const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
 const KahoRig := preload("res://scripts/characters/kaho_rig.gd")
 const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
+const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 
 const MODEL_SCALE := 1.75
 const IDLE_CLIP := "generated/Idle"
@@ -137,6 +139,8 @@ func _build_model() -> void:
 			_rig = KahoRig.new()
 		"yoga":
 			_rig = YogaRig.new()
+		"boatship":
+			_rig = BoatshipRig.new()
 		_:
 			_rig = null
 	if _rig != null:
@@ -298,6 +302,16 @@ func play_action(a: Dictionary) -> void:
 			_rig.call("vomit_pulse")
 		"yoga_ult":
 			_rig.call("start_ult")
+		"boatship_throw":
+			_rig.call("start_throw", _action_vec(a.get("d", null)))
+		"boatship_spill":
+			_rig.call("start_spill")
+		"boatship_spin":
+			_rig.call("start_spin")
+		"boatship_ult":
+			_rig.call("start_ult")
+		"boatship_ult_end":
+			_rig.call("stop_ult")
 		_:
 			pass
 

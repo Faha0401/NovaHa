@@ -205,7 +205,7 @@ Implemented in `scripts/net/game_mode.gd` (node `GameMode` under `scenes/main.ts
 `GameMode.PVP_DAMAGE` (normal attacks 5; john_cross 60, yoga_beer 60,
 fulk_punch 110, fulk_slam 140, fulk_ult_slam 230, kaho_laser 45,
 kaho_robot_dash 80, kaho_robot_boom 150, paksum_envelope 90, cyt_slam 60,
-police_car 150). Damage while stunned still applies; respawn protection blocks
+police_car 150, boatship_comb 5, boatship_comb_spin 15). Damage while stunned still applies; respawn protection blocks
 it. Spectating: camera follows the first alive other player. HUD signals are
 listed in README “PvP match layer” / §7.
 
@@ -348,3 +348,16 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   39/39 (headless timings; browser draw calls still need a browser run).
 - **Full gate**: `tools/run_pvp_checks.ps1` → 14 probes / 453 checks PASS
   (163.7 s); includes `perf_probe`, `hit_probe`, `lifecycle_probe`.
+
+### 11.2 Boatship remote actions + cola blind (2026-12-17)
+
+- `comb` and `cola` `fx` packets mirror Boatship's normal throw (cosmetic
+  `comb_projectile`) and Q spill (cosmetic `cola_spill`); `FX_CAPS` adds
+  comb 12 / cola 12. `act` names: `boatship_throw` (aim vector in `d`) and
+  `boatship_ult` (rig only; the 360° spin slash sends the generic `act` and
+  damage through `local_attack_hit` with weapon `boatship_comb_spin`).
+- Cola puddles blind every player in radius — the caster included once he
+  walks in (puddles spawn 2.0–3.5 m ahead, so he stays clear while pouring).
+  Blind is a local `apply_blind(2.5)` effect (`cola_overlay.gd` brown sticky
+  filter) driven by the puddle's own 3 s lifetime; puddles deal no direct
+  damage, so no host authority is needed beyond mirroring.
