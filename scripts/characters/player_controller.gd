@@ -1741,7 +1741,7 @@ func pvp_set_dead(dead: bool) -> void:
 		_visual.visible = not dead
 	if dead:
 		velocity = Vector3.ZERO
-		_pvp_follow = false
+		_end_pvp_follow()
 
 
 ## Respawn at `pos` with a clean state.
@@ -1750,8 +1750,8 @@ func pvp_respawn(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_pvp_dead = false
 	_pvp_locked = false
-	_pvp_follow = false
 	_stun_left = 0.0
+	_end_pvp_follow()
 	if _visual != null:
 		_visual.visible = true
 	_apply_camera_rotation()
@@ -1764,6 +1764,20 @@ func pvp_camera_follow(eye: Vector3, target: Vector3) -> void:
 	_pvp_follow = true
 	_pvp_follow_eye = eye
 	_pvp_follow_target = target
+
+
+## Leave the spectate/follow camera and give the normal view back. The follow
+## camera writes the Camera3D's *global* transform (look_at_from_position); the
+## camera is normally a child of the spring arm with an identity local
+## transform, so that local transform has to be restored or the view stays
+## twisted after respawn (mouse-look rotates only the pivot and the stale
+## camera local rotation rides on top of it).
+func _end_pvp_follow() -> void:
+	_pvp_follow = false
+	if _camera != null:
+		_camera.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, _spring.spring_length))
+		_camera.h_offset = 0.0
+		_camera.v_offset = 0.0
 
 
 ## Kaho starts every PvP match with one robot.

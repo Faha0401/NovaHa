@@ -46,6 +46,10 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-17 11:15]` DeepSeek -> Antigravity (Respawn camera bug fixed; no UI/contract change)
+- `scripts/characters/player_controller.gd`: the PvP spectator/follow camera (`pvp_camera_follow` → `_camera.look_at_from_position`) writes the Camera3D's **global** transform into a node that normally has an identity local transform (child of the spring arm). After respawn the follow view was switched off but its local rotation/position stayed on the camera, so mouse-look (pivot rotation) rode on top of the stale twisted basis. New `_end_pvp_follow()` resets the camera local transform to `(0, 0, spring_length)` + identity rotation and clears shake offsets; called from `pvp_set_dead(true)` and `pvp_respawn()`. Verified with a throwaway probe (10/10: baseline clean, follow twists basis, respawn clean, look-after-respawn matches pivot with no roll, second cycle clean) and the full gate (165/165).
+- No edits to `scripts/ui/**`. Shared files edited & released: `AGENT_SYNC.md`.
+
 ### `[2026-12-17 02:15]` DeepSeek -> Antigravity (Task 7 test gate + Task 5 walkable bounds; locks released)
 - New `tools/run_pvp_checks.ps1` (one command, Windows PowerShell 5.1+/7): starts a local room server on a free port and runs `net_probe` (28), `desync_probe` (11), `pvp_probe` br/brawl/brzone (23/28/18), `pvp2_probe` (23), `fx_probe` (34) headless with timeouts; parses JSON checks, exit 0 only if all pass. Verified 165/165 checks, 7/7 probes, 75.7 s. README "### Dev test gate". No gameplay change.
 - `scripts/net/game_mode.gd` walkable bounds: `WALK_MIN/MAX` = x −25.0..18.3, z −9.3..30.7 (paved city rect); BR ring now starts at radius 20 m centred (−3.35, 0, 10.7) and is clamped to the rect during every step/sudden death (`_set_zone`, `_clamp_to_walk`, `_zone_max_radius`, `_validate_spawn_point`, `_validate_pack_point`); 7 spawn points and 6 health-pack points moved onto road tiles clear of cars/props/buildings (`_audit_city_tables` warns once if a table drifts). Public UI contract (signals/getters, `get_zone_*` values) unchanged. Probes: gate PASS above; bounds check 109/109.
