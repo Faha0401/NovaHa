@@ -69,6 +69,9 @@ var _world_bounds: AABB = AABB()
 ## dozens (web perf: intact city was 2.4k shard meshes / 15k draw calls).
 static var _merged_cache: Dictionary = {}
 var _intact_view: MeshInstance3D = null
+## Shared across every building so one explosion that breaks several walls
+## plays a single crash instead of stacking one per building.
+static var _last_break_sound_ms: int = -10000
 
 
 func _ready() -> void:
@@ -219,6 +222,12 @@ func apply_damage(center_world: Vector3, radius: float, _damage: float = 0.0) ->
 func _break(shard: Shard, impact_world: Vector3, depth: int = 0) -> void:
 	if shard.broken:
 		return
+	# One crash per burst across ALL buildings (a slam can break 10+ shards in
+	# several objects at once); kept quiet because the file is already loud.
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_break_sound_ms >= 220:
+		_last_break_sound_ms = now_ms
+		Sfx.play_at("sfx_building_break", impact_world, -10.0, randf_range(0.92, 1.08), 9.0, 40.0)
 	shard.broken = true
 	_show_shards()
 	_spawn_debris(shard, impact_world)

@@ -770,6 +770,8 @@ func _physics_process(delta: float) -> void:
 		var jump_v: float = jump_velocity
 		if _fulk != null and bool(_fulk.in_ult):
 			jump_v *= fulk_ult_jump_mult
+			Sfx.play_at("sfx_fulk_ult_jump", global_position, 9.0, 1.0, 10.0, 40.0)
+			_net_fx("act", {"n": "fulk_ult_jump"})
 		velocity.y = jump_v
 	if flying:
 		# John hovers during his ultimate; Space rises, Ctrl descends.
@@ -1097,6 +1099,8 @@ func _land_slam() -> void:
 		return
 	var slam_center: Vector3 = global_position + _facing()
 	WorldDamage.hit(self, slam_center, slam_radius, slam_damage, "cyt_slam")
+	Sfx.play_at("sfx_cyt_slam_impact", slam_center, 0.0, 1.0, 7.0, 32.0)
+	_net_fx("act", {"n": "cyt_slam"})
 	# The wheel slam also punts any kickable (basketball) in reach.
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body.has_method("kick") and body is Node3D:
@@ -1685,6 +1689,7 @@ static var _kaho_boom_mesh: SphereMesh = null
 
 ## Expanding sphere flash for a robot explosion.
 func kaho_boom(center: Vector3, radius: float) -> void:
+	Sfx.play_at("sfx_kaho_boom", center, 0.0, 1.0, 8.0, 34.0)
 	var mi := MeshInstance3D.new()
 	if _kaho_boom_mesh == null:
 		_kaho_boom_mesh = SphereMesh.new()

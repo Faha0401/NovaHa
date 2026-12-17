@@ -2,6 +2,7 @@
 #
 # Runs the whole PvP regression suite end to end:
 #   net_probe      single process (starts its own in-process room server on 17777)
+#   sfx_probe      single process (audio ids / 3D mono / button hook)
 #   desync_probe   host + client
 #   pvp_probe      host + client, modes br, brawl, brzone
 #   pvp2_probe     host + client
@@ -239,6 +240,34 @@ function Invoke-NetProbe {
 	Write-ProbeResult "net_probe" $sw.Elapsed.TotalSeconds $checks $notes
 }
 
+function Invoke-SfxProbe {
+	$dir = Join-Path $script:workDir "sfx_probe"
+	New-Item -ItemType Directory -Path $dir -Force | Out-Null
+	$log = Join-Path $dir "sfx_probe.log"
+	$err = Join-Path $dir "sfx_probe.err"
+	$argLine = "--headless --path " + (Q $script:root) + " --script tools/sfx_probe.gd"
+	$sw = [System.Diagnostics.Stopwatch]::StartNew()
+	$p = Start-GodotProc $argLine $log $err
+	$w = Wait-Procs @($p) $TimeoutSec
+	$sw.Stop()
+	$checks = @()
+	if (Test-Path -LiteralPath $log) {
+		foreach ($line in @(Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+			if ($line -match '^\[sfxprobe\] (ok|FAIL)\s+(.*)$') {
+				$checks += New-Check ([string]$Matches[2].Trim()) ($Matches[1] -eq "ok") ""
+			}
+		}
+	}
+	if ($w.TimedOut) { $checks += New-Check "sfxprobe/timeout" $false ("hung process killed after {0}s" -f $TimeoutSec) }
+	if ($checks.Count -eq 0) { $checks += New-Check "sfxprobe/output" $false "no [sfxprobe] lines (exit $($p | Get-ExitText))" }
+	$notes = @()
+	if (@($checks | Where-Object { -not $_.ok }).Count -gt 0) {
+		$tail = Get-LogTail $err 2
+		if ($tail -ne "") { $notes += ("stderr: " + $tail) }
+	}
+	Write-ProbeResult "sfx_probe" $sw.Elapsed.TotalSeconds $checks $notes
+}
+
 function Start-RoomServer([int]$p) {
 	$log = Join-Path $script:workDir "room_server.log"
 	$err = Join-Path $script:workDir "room_server.err"
@@ -349,6 +378,7 @@ try {
 		Write-Host ("WARNING: port {0} is already in use; net_probe hard-codes ws://127.0.0.1:{0} and may fail." -f $netProbePort) -ForegroundColor Yellow
 	}
 	Invoke-NetProbe
+	Invoke-SfxProbe
 	$script:serverProc = Start-RoomServer $Port
 	$env:NOVAHA_SERVER = "ws://127.0.0.1:$Port"
 	Invoke-PairProbe -Name "desync_probe" -Script "desync_probe.gd" -Desync

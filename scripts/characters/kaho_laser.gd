@@ -88,6 +88,7 @@ func launch(direction: Vector3) -> void:
 	global_basis = Basis.looking_at(_dir, up)
 	_left = lifetime
 	set_physics_process(true)
+	Sfx.play_at("sfx_kaho_laser", global_position, -2.0, 1.0, 6.0, 30.0)
 
 
 func _physics_process(delta: float) -> void:

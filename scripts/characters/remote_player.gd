@@ -246,6 +246,12 @@ func _process(delta: float) -> void:
 ## beyond what the rig itself does (Fulk's slam shake is fine to replicate).
 func play_action(a: Dictionary) -> void:
 	var n := str(a.get("n", ""))
+	if n == "cyt_slam":
+		Sfx.play_at("sfx_cyt_slam_impact", global_position + Vector3(0.0, 0.4, 0.0), 0.0, 1.0, 7.0, 32.0)
+		return
+	if n == "fulk_ult_jump":
+		Sfx.play_at("sfx_fulk_ult_jump", global_position + Vector3(0.0, 0.3, 0.0), 9.0, 1.0, 10.0, 40.0)
+		return
 	if char_id == "cyt":
 		if n == "cyt_clip" and _anim != null:
 			var clip := str(a.get("c", ""))

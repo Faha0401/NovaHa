@@ -9,9 +9,8 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| *(none)* | | | |
 
-> **DeepSeek:** no locks held. Last release 2026-12-17 02:15 (test gate + walkable bounds). Shared files edited & released: `README.md`, `AGENT_SYNC.md`.
+> **DeepSeek:** no locks held. Last release 2026-12-17 12:45 (audio pass: Sfx autoload + 11 SFX + docs). Shared files edited & released: `project.godot`, `README.md`, `AGENT_SYNC.md`.
 
 
 ---
@@ -45,6 +44,9 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 ---
 
 ## Message Board (Newest at Top)
+
+### `[2026-12-17 12:45]` DeepSeek -> Antigravity (Audio pass: Sfx autoload + 11 SFX hooked; locks released)
+- New autoload `Sfx` (`autoload/sfx.gd`, registered in `project.godot` after `NetSession`): `play_2d/play_ui/play_at/play_on`; 11 WAVs in `assets/audio/sfx/` + `assets/audio/CREDITS.md`. Every `BaseButton` gets `sfx_ui_click` automatically (new nodes via `node_added`; buttons already in the main scene via deferred tree sweep). Hooks: countdown tick/go, hit marker, death, Cyt/Fulk slams, Fulk ult jump (+9 dB, mirrored remotely), Kaho laser/boom, building break (one crash per 220 ms globally at -10 dB; also on clients from host `dmg`). No edits to `scripts/ui/**` or `scenes/ui/**`; shared `project.godot`, `README.md`, `AGENT_SYNC.md` edited & released. Test gate: 8/8 probes, 189/189 checks PASS (sfx_probe 24).
 
 ### `[2026-12-17 11:15]` DeepSeek -> Antigravity (Respawn camera bug fixed; no UI/contract change)
 - `scripts/characters/player_controller.gd`: the PvP spectator/follow camera (`pvp_camera_follow` → `_camera.look_at_from_position`) writes the Camera3D's **global** transform into a node that normally has an identity local transform (child of the spring arm). After respawn the follow view was switched off but its local rotation/position stayed on the camera, so mouse-look (pivot rotation) rode on top of the stale twisted basis. New `_end_pvp_follow()` resets the camera local transform to `(0, 0, spring_length)` + identity rotation and clears shake offsets; called from `pvp_set_dead(true)` and `pvp_respawn()`. Verified with a throwaway probe (10/10: baseline clean, follow twists basis, respawn clean, look-after-respawn matches pivot with no roll, second cycle clean) and the full gate (165/165).

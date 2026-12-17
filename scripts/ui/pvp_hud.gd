@@ -77,6 +77,8 @@ var _go_left := 0.0
 var _flash := 0.0
 var _hit_alpha := 0.0
 var _hit_kill := false
+var _last_tick := 0
+var _was_dead := false
 
 
 func _ready() -> void:
@@ -472,6 +474,7 @@ func _on_local_damaged(amount: float, _hp: float, _max_hp: float) -> void:
 func _on_local_hit_confirmed(_victim_id: int, _damage: float, _weapon: String, killed: bool) -> void:
 	_hit_alpha = 1.0
 	_hit_kill = killed
+	Sfx.play_ui("sfx_hit_marker", -3.0, 1.18 if killed else 1.0)
 
 
 func _on_shield_blocked() -> void:
@@ -514,6 +517,8 @@ func _process(delta: float) -> void:
 		_hit_alpha = 0.0
 		_go_left = 0.0
 		_last_state = ""
+		_last_tick = 0
+		_was_dead = false
 		return
 	_root.visible = true
 	_update(delta)
@@ -529,6 +534,7 @@ func _update(delta: float) -> void:
 
 	if state == "active" and _last_state == "countdown":
 		_go_left = 0.9
+		Sfx.play_ui("sfx_countdown_go", -2.0)
 	if state != _last_state:
 		_last_state = state
 
@@ -539,13 +545,18 @@ func _update(delta: float) -> void:
 	# --- countdown -------------------------------------------------------
 	if state == "countdown":
 		_countdown_lbl.visible = true
-		_countdown_lbl.text = str(maxi(1, int(ceil(left))))
+		var tick_num := maxi(1, int(ceil(left)))
+		_countdown_lbl.text = str(tick_num)
+		if tick_num != _last_tick:
+			_last_tick = tick_num
+			Sfx.play_ui("sfx_countdown_tick", -2.0)
 	elif _go_left > 0.0:
 		_go_left = maxf(0.0, _go_left - delta)
 		_countdown_lbl.visible = true
 		_countdown_lbl.text = "GO!"
 	else:
 		_countdown_lbl.visible = false
+		_last_tick = 0
 
 	# --- top info line ---------------------------------------------------
 	var roster: Array = _gm.call("get_roster")
@@ -598,6 +609,9 @@ func _update(delta: float) -> void:
 
 	# --- centre message / end state --------------------------------------
 	var dead := bool(_gm.call("is_local_dead"))
+	if dead and not _was_dead:
+		Sfx.play_ui("sfx_death", -2.0)
+	_was_dead = dead
 	var show_score := false
 	var score_title := "SCOREBOARD"
 	if state == "ended":
