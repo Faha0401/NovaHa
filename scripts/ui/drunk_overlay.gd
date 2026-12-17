@@ -7,6 +7,8 @@ extends CanvasLayer
 ## when idle the layer is hidden so it costs nothing.
 ##
 
+const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
+
 const SHADER_CODE := """
 shader_type canvas_item;
 
@@ -71,6 +73,22 @@ void fragment() {
 }
 """
 
+const SHADER_CODE_FAST := """
+shader_type canvas_item;
+
+uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+
+void fragment() {
+	vec2 c = SCREEN_UV - vec2(0.5);
+	float r = length(c);
+	float sway = 0.5 + 0.5 * sin(TIME * 2.4 + SCREEN_UV.y * 6.0);
+	float vig = smoothstep(0.95, 0.28, r);
+	vec3 tint = mix(vec3(0.45, 0.34, 0.14), vec3(0.18, 0.12, 0.04), vig);
+	float alpha = intensity * mix(0.12, 0.55, 1.0 - vig) * (0.85 + 0.15 * sway);
+	COLOR = vec4(tint, alpha);
+}
+"""
+
 var _rect: ColorRect
 var _mat: ShaderMaterial
 var _intensity: float = 0.0
@@ -80,17 +98,18 @@ var _fade_speed: float = 1.0
 
 func _ready() -> void:
 	layer = 12
-
-	var copy := BackBufferCopy.new()
-	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	add_child(copy)
+	var fast_web: bool = OS.has_feature("web") or SettingsPanelScript.is_low_quality_active()
+	if not fast_web:
+		var copy := BackBufferCopy.new()
+		copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+		add_child(copy)
 
 	_rect = ColorRect.new()
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mat = ShaderMaterial.new()
 	var sh := Shader.new()
-	sh.code = SHADER_CODE_WEB if OS.has_feature("web") else SHADER_CODE
+	sh.code = SHADER_CODE_FAST if fast_web else SHADER_CODE_WEB if OS.has_feature("web") else SHADER_CODE
 	_mat.shader = sh
 	_mat.set_shader_parameter("intensity", 0.0)
 	_rect.material = _mat

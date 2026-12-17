@@ -28,21 +28,77 @@ static var _dome_cache: Dictionary = {}
 static var _ring_cache: Dictionary = {}
 
 
-func _ready() -> void:
-	add_to_group("domain_zone")
+## Pooled per-cast StandardMaterials (dome + rim; alpha is animated per
+## instance, so they cannot be shared, but the material objects are recycled).
+## Non-null pool entries are pre-created blank materials; _ready() sets every
+## property it needs, so reused entries behave exactly like fresh ones.
+const MAT_POOL_MAX := 8
+const MAT_PREWARM := 2
+static var _dome_mat_pool: Array = []
+static var _ring_mat_pool: Array = []
 
-	var dome_key := "%.2f|%d|%d" % [radius, int(face_tiles_around), int(face_tiles_up)]
+
+## Pre-build the default dome + rim meshes and the material pools during
+## loading / match start so the first cast never builds them mid-fight.
+static func warm_up(r: float = 8.0) -> void:
+	_get_dome(r)
+	_get_ring(r)
+	while _dome_mat_pool.size() < MAT_PREWARM:
+		_dome_mat_pool.append(StandardMaterial3D.new())
+	while _ring_mat_pool.size() < MAT_PREWARM:
+		_ring_mat_pool.append(StandardMaterial3D.new())
+
+
+static func _acquire_mat(pool: Array) -> StandardMaterial3D:
+	if pool.is_empty():
+		return StandardMaterial3D.new()
+	return pool.pop_back() as StandardMaterial3D
+
+
+static func _release_mat(pool: Array, m: StandardMaterial3D) -> void:
+	if m != null and pool.size() < MAT_POOL_MAX:
+		pool.append(m)
+
+
+static func _get_dome(r: float) -> SphereMesh:
+	var dome_key := "%.2f" % r
 	var mesh: SphereMesh = _dome_cache.get(dome_key, null)
 	if mesh == null:
 		mesh = SphereMesh.new()
-		mesh.radius = radius
-		mesh.height = radius
+		mesh.radius = r
+		mesh.height = r
 		mesh.is_hemisphere = true
-		mesh.radial_segments = 64
-		mesh.rings = 24
+		if OS.has_feature("web"):
+			# WebGL2: a quarter of the triangles (the face texture hides the
+			# coarser silhouette; the wall is a translucent overlay, not a
+			# hero mesh).
+			mesh.radial_segments = 32
+			mesh.rings = 12
+		else:
+			mesh.radial_segments = 64
+			mesh.rings = 24
 		_dome_cache[dome_key] = mesh
+	return mesh
 
-	_material = StandardMaterial3D.new()
+
+static func _get_ring(r: float) -> TorusMesh:
+	var ring_key := "%.2f" % r
+	var ring: TorusMesh = _ring_cache.get(ring_key, null)
+	if ring == null:
+		ring = TorusMesh.new()
+		ring.inner_radius = r - 0.16
+		ring.outer_radius = r
+		ring.rings = 32 if OS.has_feature("web") else 64
+		ring.ring_segments = 6 if OS.has_feature("web") else 8
+		_ring_cache[ring_key] = ring
+	return ring
+
+
+func _ready() -> void:
+	add_to_group("domain_zone")
+
+	var mesh: SphereMesh = _get_dome(radius)
+	_material = _acquire_mat(_dome_mat_pool)
 	_material.albedo_texture = FACE_TEXTURE
 	_material.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
 	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -59,16 +115,8 @@ func _ready() -> void:
 
 	# A glowing rim on the ground marks where the wall is (the dome itself is
 	# see-through, so without this the limit is hard to judge from inside).
-	var ring_key := "%.2f" % radius
-	var ring: TorusMesh = _ring_cache.get(ring_key, null)
-	if ring == null:
-		ring = TorusMesh.new()
-		ring.inner_radius = radius - 0.16
-		ring.outer_radius = radius
-		ring.rings = 64
-		ring.ring_segments = 8
-		_ring_cache[ring_key] = ring
-	_ring_material = StandardMaterial3D.new()
+	var ring: TorusMesh = _get_ring(radius)
+	_ring_material = _acquire_mat(_ring_mat_pool)
 	_ring_material.albedo_color = Color(1.0, 0.82, 0.35, 0.9)
 	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -82,6 +130,13 @@ func _ready() -> void:
 	rim.position.y = 0.06
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rim)
+
+
+func _exit_tree() -> void:
+	_release_mat(_dome_mat_pool, _material)
+	_release_mat(_ring_mat_pool, _ring_material)
+	_material = null
+	_ring_material = null
 
 
 func _physics_process(delta: float) -> void:

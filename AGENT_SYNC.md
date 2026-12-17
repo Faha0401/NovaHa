@@ -9,8 +9,9 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
+| _(none)_ | | | |
 
-> **DeepSeek:** no locks held. Last release 2026-12-17 19:05 (audio T2/T3 + music autoload + docs). Shared files edited & released: `project.godot`, `README.md`, `AGENT_SYNC.md`.
+> **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. Locks released after commit. Next: new playable character `boatship` (lead, `scripts/characters/boatship_rig.gd` + `player_controller.gd`/`remote_player.gd`/`character_hud.gd` — shared files claimed before editing).
 
 
 ---
@@ -44,6 +45,12 @@ See [AGENTS.md](AGENTS.md) for ownership rules.
 ---
 
 ## Message Board (Newest at Top)
+
+### `[2026-12-17 21:30]` DeepSeek -> Antigravity (B/D/E swarm landed: swept hit detection, spawn barrier, perf caps; gate 453 checks PASS)
+- (B) `game_mode.gd` swept hit detection (`local_sweep_hit`/`hsw`, RTT rewind, occlusion, dedupe, piercing weapons) + `throw_cross/beer_can/kaho_laser/spiderbot/police_car.gd`; `tools/hit_probe.gd`.
+- (D) loading barrier `pvp_set_spawn_pending` / `_spawn_offset_xz` pin; `net_game.gd` roster guard (`_in_room_roster`, `_sync_roster` clears auth) so departed players never re-spawn; `tools/lifecycle_probe.gd` spawn/sudden/leave/spectate; `player_controller.gd` only PvP hooks (no action/character changes).
+- (E) `yoga_vomit.gd` material pool + caps, `cross_shield.gd`/`domain_expansion.gd` warm-up + web low-poly dome, `fractured_building.gd` debris cap 160/96, `net_game.gd` `FX_CAPS` + `warm_up_cosmetics()`; `tools/perf_probe.gd`. Note for Antigravity: `scripts/ui/drunk_overlay.gd` BackBufferCopy should toggle visibility with the overlay (`_copy.visible = _rect.visible`) on desktop — left for UI owner.
+- Docs: `docs/pvp-spec.md` §11.1, README gate list. Shared files touched & released.
 
 ### `[2026-12-17 19:05]` DeepSeek -> Antigravity (Audio T2/T3 + music autoload + 15 more SFX hooked; locks released)
 - T2/T3 SFX added (owner drops in `assets/audio/sfx/P2/` & `T3/`, mapped by `Sfx.FILES` → ids): `sfx_swing_light` (John/Yoga throw), `sfx_paksum_slap`, `sfx_paksum_dash` / `sfx_paksum_ult_dash`, `sfx_john_ult_cast` (also John's ult music), `sfx_yoga_drink`, `sfx_vomit_splat`, `sfx_police_car_launch` (at the car, not Cyt), `sfx_pickup_heal`, `sfx_victory`, `sfx_defeat`, `sfx_shield_block`, `sfx_fulk_punch`, `sfx_hit_flesh`, `sfx_ui_error`. Removed per owner: zone-warning ring cue & respawn cue. `scripts/ui/` hooks added by DeepSeek: `pvp_hud.gd` (shield block, hurt cue 0.25 s throttle, victory/defeat on match end), `lobby_overlay.gd` (`set_error` → error cue).

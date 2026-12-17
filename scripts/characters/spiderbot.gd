@@ -44,6 +44,13 @@ var _hop_clock: float = 0.0
 var _dash_dir: Vector3 = Vector3.FORWARD
 var _dash_left: float = 0.0
 var _dash_travel: float = 0.0
+## Hit action ids (backlog §3): one per dash, one per explosion. The host
+## dedupes (attacker, action, target), so a dash/boom hits each target once
+## and a dash's damage never blocks the explosion's (separate action ids).
+var _dash_action_id: int = 0
+var _boom_action_id: int = 0
+## Dash-centre position of the previous physics frame (sweep start).
+var _dash_prev_center: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
@@ -80,6 +87,8 @@ func start_explode_dash(dir: Vector3) -> bool:
 	_dash_left = maxf(dash_range / maxf(dash_speed, 0.1), 0.05)
 	_dash_travel = 0.0
 	_velocity = Vector3.ZERO
+	_dash_action_id = _next_action_id()
+	_dash_prev_center = global_position + Vector3(0.0, 0.4, 0.0)
 	return true
 
 
@@ -148,10 +157,15 @@ func _physics_dash(delta: float) -> void:
 		_hop_clock += delta * TAU * hop_rate * 1.5
 		_model.position.y = absf(sin(_hop_clock)) * hop_height
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
+	# World damage + kickables stay the per-frame sphere (`_damage_and_kick`
+	# with weapon "" skips the old PvP path); player damage is the swept
+	# segment of the dash centre so the 15 m/s dash cannot tunnel.
 	if controller != null and controller.has_method("_damage_and_kick"):
-		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir, "kaho_robot_dash")
+		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir)
 	else:
 		WorldDamage.hit(self, center, dash_hit_radius, dash_damage)
+	_sweep(_dash_prev_center, center, dash_hit_radius, dash_damage, "kaho_robot_dash", _dash_action_id)
+	_dash_prev_center = center
 	if _dash_left <= 0.0 or _dash_travel >= dash_range:
 		_explode()
 
@@ -161,14 +175,41 @@ func _explode() -> void:
 		return
 	alive = false
 	dashing = false
+	# Flush the last unsent dash segment before the bot disappears.
+	_sweep_end(_dash_action_id)
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
 	if controller != null and controller.has_method("_damage_and_kick"):
-		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir, "kaho_robot_boom")
+		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir)
 	else:
 		WorldDamage.hit(self, center, explode_radius, explode_damage)
+	# Explosion: a one-point sweep (sphere) with its own action id.
+	_boom_action_id = _next_action_id()
+	_sweep(center, center, explode_radius, explode_damage, "kaho_robot_boom", _boom_action_id)
 	if controller != null and controller.has_method("kaho_boom"):
 		controller.kaho_boom(center, explode_radius)
 		if controller.has_method("_net_fx"):
 			controller.call("_net_fx", "boom", {"p": [center.x, center.y, center.z], "r": explode_radius})
 	finished.emit(self)
 	queue_free()
+
+
+func _next_action_id() -> int:
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("next_action_id"):
+		return int(gm.call("next_action_id"))
+	return 0
+
+
+func _sweep(prev: Vector3, cur: Vector3, radius: float, dmg: float, weapon: String, action_id: int) -> void:
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm == null or not gm.has_method("local_sweep_hit"):
+		return
+	gm.call("local_sweep_hit", prev, cur, radius, dmg, weapon, action_id)
+
+
+func _sweep_end(action_id: int) -> void:
+	if action_id <= 0:
+		return
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_sweep_end"):
+		gm.call("local_sweep_end", action_id)

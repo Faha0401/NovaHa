@@ -311,3 +311,40 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   client 12), brzone (host 10 / client 8); `tools/fx_probe.gd` (19 + 15);
   `tools/pvp2_probe.gd` (host 13 / client 10, barrier + end screen);
   `tools/desync_probe.gd` clean; headless main load clean.
+
+### 11.1 Hit detection, spawn barrier, lifecycle & perf caps (2026-12-17, B/D/E)
+
+- **Swept hit detection (B)** — `GameMode.local_sweep_hit(from, to, radius,
+  damage, weapon, action_id)` reports segment sweeps (`hsw` packets) so fast
+  projectiles cannot tunnel; `local_sweep_end(action_id)` closes the report
+  stream. One `action_id` per projectile via `next_action_id()`. The host
+  rewinds a target's position up to 0.5 s (RTT) using `_pos_hist` (0.65 s),
+  checks an occlusion ray on physics layer 17, and dedupes per
+  `target:attacker:action` (3 s expiry). `PIERCING_WEAPONS` list skips the
+  first-hit-stop for laser / robot dash / robot boom / police car. Updated:
+  `throw_cross.gd`, `beer_can.gd`, `kaho_laser.gd`, `spiderbot.gd`,
+  `police_car.gd`; probe `tools/hit_probe.gd` 17/17.
+- **Spawn barrier (D)** — the host places itself at its assigned spawn inside
+  `_host_begin_match` before broadcasting; clients hide their body
+  (`pvp_set_spawn_pending`) and send `{"k":"sync"}` (re-sent every 0.2 s while
+  `idle`). `_client_apply_state` accepts the spawn within 0.2 m horizontal;
+  the countdown pins a body that NetSession pulled back to the default spawn.
+  `pvp_respawn` clears the pending flag. Probe `lifecycle_probe/spawn` 54/54.
+- **BR sudden death & roster cleanup (D)** — final hold 12 s then 20 s sudden
+  death closes the ring 6 m → 0 (measured 19.85 s); `_sync_roster` in
+  `net_game.gd` clears `_auth/_client_seq/_rejects/_client_rejected` for
+  players missing from the room, and `_in_room_roster` guards client reports
+  and remote state so a departed player can never be re-spawned as a ghost
+  avatar. Probe `lifecycle_probe/sudden` 34/34, `leave` 25/25, `spectate`
+  65/65.
+- **Cosmetic pooling & caps (E)** — `yoga_vomit.gd`: shared ShaderMaterial
+  pool + cap (remote mirror 24 desktop / 16 web; local gameplay puddles 80 /
+  32), `warm_up()`; `cross_shield.gd`: cached wood material + mesh warm-up;
+  `domain_expansion.gd`: material pool + low-poly domes on web (32×12/32×6 vs
+  64×24/64×8); `fractured_building.gd`: global debris cap 160 desktop / 96
+  web (oldest retired); `net_game.gd`: `FX_CAPS` (cross/can/laser 12, car 6,
+  shield 8 with one ring per sender, puddle 8 oldest-retired, domain 1) and
+  `warm_up_cosmetics()` called in `_ready()`. Probe `tools/perf_probe.gd`
+  39/39 (headless timings; browser draw calls still need a browser run).
+- **Full gate**: `tools/run_pvp_checks.ps1` → 14 probes / 453 checks PASS
+  (163.7 s); includes `perf_probe`, `hit_probe`, `lifecycle_probe`.

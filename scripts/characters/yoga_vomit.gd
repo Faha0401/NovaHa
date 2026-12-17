@@ -162,6 +162,95 @@ static func _get_sphere() -> SphereMesh:
 	return _sphere_cache
 
 
+## Pooled ShaderMaterials: every puddle animates its own alpha/seed, so each
+## needs its own material, but the material object is recycled across puddles
+## instead of allocating a fresh one per spawn. warm_up() fills the pool once
+## during loading; freed puddles return their material on _exit_tree.
+const POOL_PREWARM := 6
+const POOL_MAX := 24
+## Simultaneous puddles (oldest retires first). A long Yoga match used to
+## accumulate hundreds of transparent blob draw calls; the cap bounds them
+## while a normal fight (2 puddles per throw) stays far below it.
+##
+## Remote cosmetic mirrors have the tight cap (they exist only for the client's
+## eyes); the LOCAL puddle is gameplay in offline play (it keeps stunning
+## whoever steps in for its lifetime), so it only retires above a hard cap that
+## sustained min-cooldown spam would have to exceed. In networked PvP the host
+## owns the puddle stun list anyway, so retiring a replica never changes stuns.
+const PUDDLE_CAP_DESKTOP := 24
+const PUDDLE_CAP_WEB := 16
+const PUDDLE_LOCAL_CAP_DESKTOP := 80
+const PUDDLE_LOCAL_CAP_WEB := 32
+static var _mat_pool: Array = []
+## Live puddles, oldest first, shared by every instance: remote cosmetic
+## mirrors and local (gameplay) puddles are capped separately.
+static var _live_cosmetic: Array = []
+static var _live_local: Array = []
+
+
+static func max_live() -> int:
+	return PUDDLE_CAP_WEB if OS.has_feature("web") else PUDDLE_CAP_DESKTOP
+
+
+static func max_local() -> int:
+	return PUDDLE_LOCAL_CAP_WEB if OS.has_feature("web") else PUDDLE_LOCAL_CAP_DESKTOP
+
+
+## Pre-build the shared shader, blob mesh and material pool during loading /
+## match start so the first puddle never allocates or compiles mid-fight.
+static func warm_up() -> void:
+	_get_shader()
+	_get_sphere()
+	while _mat_pool.size() < POOL_PREWARM:
+		_mat_pool.append(_new_material())
+
+
+static func _new_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _get_shader()
+	return m
+
+
+static func _acquire_material() -> ShaderMaterial:
+	if _mat_pool.is_empty():
+		return _new_material()
+	return _mat_pool.pop_back()
+
+
+static func _release_material(m: ShaderMaterial) -> void:
+	if m == null or _mat_pool.size() >= POOL_MAX:
+		return
+	_mat_pool.append(m)
+
+
+static func _prune_live(list: Array) -> void:
+	var i := 0
+	while i < list.size():
+		var n: Variant = list[i]
+		if n == null or not is_instance_valid(n):
+			list.remove_at(i)
+			continue
+		var nd := n as Node
+		if nd == null or not nd.is_inside_tree() or nd.is_queued_for_deletion():
+			list.remove_at(i)
+		else:
+			i += 1
+
+
+## Register a new puddle and retire the oldest ones beyond its cap (cosmetic
+## mirrors vs local gameplay puddles). The new puddle is always kept.
+static func _track_live(node: Node3D) -> void:
+	var cosmetic_puddle: bool = bool(node.get("cosmetic"))
+	var list: Array = _live_cosmetic if cosmetic_puddle else _live_local
+	_prune_live(list)
+	list.append(node)
+	var cap: int = max_live() if cosmetic_puddle else max_local()
+	while list.size() > cap:
+		var oldest: Variant = list.pop_front()
+		if oldest != null and is_instance_valid(oldest) and oldest != node:
+			(oldest as Node).queue_free()
+
+
 var caster: Node3D = null
 
 var _age: float = 0.0
@@ -173,10 +262,10 @@ var _pvp_reported: bool = false
 
 func _ready() -> void:
 	add_to_group("yoga_vomit")
+	_track_live(self)
 	# Splash landing cue (local and mirrored puddles alike).
 	Sfx.play_at("sfx_vomit_splat", global_position, -3.0, randf_range(0.94, 1.06), 7.0, 32.0)
-	_mat = ShaderMaterial.new()
-	_mat.shader = _get_shader()
+	_mat = _acquire_material()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = randi()
 	_mat.set_shader_parameter("seed_offset", rng.randf_range(0.0, 100.0))
@@ -204,6 +293,13 @@ func _ready() -> void:
 	# The splash beats on the destructibles around it once, on impact.
 	if not cosmetic and break_damage > 0.0 and radius > 0.05 and is_inside_tree():
 		WorldDamage.hit(self, global_position + Vector3(0.0, 0.6, 0.0), radius * 0.85, break_damage, "yoga_vomit")
+
+
+func _exit_tree() -> void:
+	_live_cosmetic.erase(self)
+	_live_local.erase(self)
+	_release_material(_mat)
+	_mat = null
 
 
 func _physics_process(delta: float) -> void:

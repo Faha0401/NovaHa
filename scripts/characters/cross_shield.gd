@@ -91,14 +91,26 @@ func _cut(pos: Vector3) -> void:
 ## session. Creating 5 new materials per cast meant 5 new GPU resources on Web.
 static var _wood_mat: StandardMaterial3D = null
 static var _mesh_cache: Dictionary = {}
+## Standing cross height the controller spawns (pre-warmed by warm_up).
+const CROSS_HEIGHT := 0.55
 
 
-func _make_cross(height: float) -> Node3D:
-	var root := Node3D.new()
+## Pre-build the shared wood material + box meshes during loading / match
+## start so the first shield never allocates GPU resources mid-fight.
+static func warm_up() -> void:
 	if _wood_mat == null:
-		_wood_mat = StandardMaterial3D.new()
-		_wood_mat.albedo_color = WOOD
-		_wood_mat.roughness = 0.9
+		_wood_mat = _build_wood_mat()
+	_get_box_meshes(CROSS_HEIGHT)
+
+
+static func _build_wood_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = WOOD
+	m.roughness = 0.9
+	return m
+
+
+static func _get_box_meshes(height: float) -> Array:
 	var key := "%.4f" % height
 	var meshes: Array = _mesh_cache.get(key, [])
 	if meshes.is_empty():
@@ -108,6 +120,14 @@ func _make_cross(height: float) -> Node3D:
 		bh.size = Vector3(height * 0.44, height * 0.085, maxf(height * 0.07, 0.045))
 		meshes = [bv, bh]
 		_mesh_cache[key] = meshes
+	return meshes
+
+
+func _make_cross(height: float) -> Node3D:
+	var root := Node3D.new()
+	if _wood_mat == null:
+		_wood_mat = _build_wood_mat()
+	var meshes: Array = _get_box_meshes(height)
 	var vertical := MeshInstance3D.new()
 	vertical.mesh = meshes[0]
 	vertical.material_override = _wood_mat

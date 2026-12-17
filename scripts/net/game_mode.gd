@@ -72,6 +72,29 @@ const PACK_PICK_RADIUS := 1.5
 
 const HIT_COOLDOWN := 0.45
 
+# --- Swept hit validation (backlog §3) ---------------------------------------
+## Client -> host sweep reports are throttled per action; the unsent part of
+## the path is carried forward, so the host still receives a continuous path.
+const SWEEP_REPORT_MS := 30
+## Host: one attack action may only score hits this many host sim seconds
+## after its first accepted report (stale/replayed reports are dropped).
+const ACTION_MAX_AGE := 3.0
+## Host lag compensation: rewind = rtt_estimate / 2 + avatar interpolation
+## delay, clamped to this many seconds of recorded host-time position history.
+const REWIND_INTERP := 0.10
+const REWIND_MAX := 0.50
+## Host: how much per-player position history to keep (>= REWIND_MAX).
+const POS_HISTORY := 0.65
+## Static world (layer 1) + intact destructibles (layer 16); players are on
+## layer 2 and debris on layer 0, so neither blocks a hit ray.
+const WORLD_BLOCK_MASK := 17
+## Weapons that hit every eligible target along one action (each target once).
+## Cross / beer / the like are single-target: the action ends at the first hit.
+const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_dash", "kaho_robot_boom", "police_car"]
+## Longest sweep segment a client may report in one message (metres). A car at
+## 34 m/s reports ~1 m per message; this only rejects absurd jumps.
+const MAX_SWEEP_LEN := 12.0
+
 # Zone steps: hold (duration only) or shrink (to => radius factor of `from`,
 # or abs => absolute radius). Centers move toward the old center first, then
 # toward a random point inside the overlap of the new circle and the old one.
@@ -174,6 +197,15 @@ var _zone_to_center := ZONE_START_CENTER
 var _zone_to_radius := ZONE_START_RADIUS
 var _zone_tick_accum := 0.0
 var _hit_cd := {}
+# Swept-hit host state: per-action first host time, per-target dedupe lives in
+# _hit_cd ("t<target>:<attacker>:<action>"), single-target actions that already
+# hit someone, queued requests waiting for the next host physics tick, and
+# per-player position history ([host_t, Vector3]) for lag-compensation rewind.
+var _action_start := {}
+var _action_hit_done := {}
+var _action_prune_t := 0.0
+var _hit_queue: Array = []
+var _pos_hist := {}
 var _stun_seen := {}
 var _puddles: Array = []
 var _pack_active: Array = []
@@ -188,6 +220,14 @@ var _player: Node3D = null
 var _net_game: Node = null
 var _last_hreq_ms := -9999
 var _last_sreq_ms := -9999
+# Action ids (monotonic per sender) and the client-side sweep report state.
+var _action_seq := 0
+var _sweep_pending := {}
+var _sweep_sent_ms := {}
+# Client: newest host match time seen in a "gm" tick and when it arrived
+# (local ticks). Echoed in sweep reports so the host can estimate the RTT.
+var _last_gm_t := 0.0
+var _last_gm_ms := -1
 var _local_dead := false
 var _local_shield_node: Node = null
 var _spectate_id := 0
@@ -198,6 +238,7 @@ var _zone_mesh_center := Vector3.INF
 var _pack_nodes: Array = []
 var _pack_had_active: Array = []
 var _last_zone_signal_key := ""
+var _zone_left_sync := 0.0   # client: host's zone shrink/ sudden-death clock from the last tick
 # Match-start spawn assignment (host picks distinct points, broadcast in the
 # countdown ticks: [[id, x, y, z], ...]); clients apply theirs once.
 var _spawn_pack: Array = []
@@ -211,6 +252,7 @@ var _ready_peers := {}
 var _waiting_for_loaders := false
 var _barrier_time := 0.0
 var _client_rdy_sent := -1
+var _sync_retry := 0.0
 var _sudden_death := false
 var _sd_left := 0.0
 var _sd_from_radius := 0.0
@@ -245,8 +287,12 @@ func _ready() -> void:
 	if _is_host:
 		_host_begin_match()
 	else:
-		# Wait for the host's first tick; lock controls right away.
+		# Loading barrier: lock controls, hold the body hidden (the scene's
+		# default spawn must not be shown) and ask the host for an immediate
+		# state packet carrying our spawn row — don't wait for the next tick.
 		_lock_local(true)
+		_set_spawn_pending(true)
+		_request_state_sync()
 
 # ---------------------------------------------------------------- public API
 
@@ -317,6 +363,10 @@ func get_zone_radius() -> float:
 func get_zone_shrink_left() -> float:
 	if not _active or _state != "active" or _mode != "br":
 		return 0.0
+	if not _is_host:
+		# Clients never own the zone step timer: use the host's synced clock
+		# (z[4] of the state tick), which is also the 20 s sudden-death clock.
+		return maxf(0.0, _zone_left_sync)
 	if _sudden_death:
 		return maxf(0.0, _sd_left)
 	if _zone_step < 0 or _zone_step >= ZONE_STEPS.size():
@@ -394,27 +444,108 @@ func local_attack_hit(center: Vector3, radius: float, damage: float, weapon: Str
 
 
 ## Kaho robot lasers (3D rays). The robot reports a ray; the host tests the ray
-## against every other player's capsule.
-func local_laser_hit(origin: Vector3, direction: Vector3, length: float, damage: float, weapon: String) -> void:
+## against every other player's capsule (occluded by static world). Optional
+## `action_id` dedupes (attacker, action, target); 0 = one-off action.
+func local_laser_hit(origin: Vector3, direction: Vector3, length: float, damage: float, weapon: String, action_id: int = 0) -> void:
 	if not _active or _state != "active" or not is_alive(_local_id):
 		return
 	var dmg: float = pvp_damage(weapon, damage)
 	if dmg <= 0.0:
 		return
+	if action_id <= 0:
+		action_id = next_action_id()
 	if _is_host:
-		for pid in _all_ids():
-			if pid == _local_id or not is_alive(pid):
-				continue
-			if _point_hits_player(pid, origin + direction * _ray_hit_t(pid, origin, direction, length), 0.35):
-				_host_player_damage(pid, dmg, _local_id, weapon)
+		_host_apply_laser(_local_id, origin, direction, length, dmg, weapon, action_id, 0.0)
 		return
 	NetSession.send_game({
 		"k": "lreq",
+		"a": action_id,
 		"o": [origin.x, origin.y, origin.z],
 		"d": [direction.x, direction.y, direction.z],
 		"l": length,
 		"dam": dmg,
 		"w": weapon,
+	})
+
+
+## Monotonic id for one attack action (one thrown cross, one beer can, one
+## laser shot, one robot dash, one explosion, one police car). Effect scripts
+## take one id when the action starts and pass it to local_sweep_hit() /
+## local_sweep_end(). The host keys hit dedupe on (sender, action, target).
+func next_action_id() -> int:
+	_action_seq += 1
+	return _action_seq
+
+
+## Swept version of local_attack_hit() (backlog §3): the action's hit volume is
+## the sphere of `radius` swept from world point `from` to `to` since the last
+## report (for one-shot spheres pass from == to). The host tests that segment
+## against every target capsule, applies static-world occlusion and lag
+## compensation, and accepts at most one hit per (attacker, action, target).
+## `action_id` 0 = one-off action with a fresh id.
+func local_sweep_hit(from: Vector3, to: Vector3, radius: float, damage: float, weapon: String, action_id: int = 0) -> void:
+	if not _active or _state != "active" or not is_alive(_local_id):
+		return
+	var dmg: float = pvp_damage(weapon, damage)
+	if dmg <= 0.0:
+		return
+	if action_id <= 0:
+		action_id = next_action_id()
+	if _is_host:
+		_host_apply_sweep(_local_id, from, to, radius, dmg, weapon, action_id, 0.0)
+		return
+	# Client: merge the unsent part of this action's path into one pending
+	# segment and send at most one report per SWEEP_REPORT_MS. The segment sent
+	# always starts where the last sent segment ended, so the host sees the
+	# whole continuous path no matter how the client frames are timed.
+	var pend = _sweep_pending.get(action_id)
+	if pend == null:
+		pend = {"f": from, "t": to, "r": radius, "d": dmg, "w": weapon}
+		_sweep_pending[action_id] = pend
+	else:
+		pend["t"] = to
+		pend["r"] = radius
+		pend["d"] = dmg
+		pend["w"] = weapon
+	var now := Time.get_ticks_msec()
+	if now - int(_sweep_sent_ms.get(action_id, -9999)) < SWEEP_REPORT_MS:
+		return
+	_sweep_sent_ms[action_id] = now
+	_sweep_pending.erase(action_id)
+	_send_sweep(action_id, pend)
+
+
+## Client: flush the last unsent segment of an action (call when the
+## projectile / dash / car ends). No-op on the host.
+func local_sweep_end(action_id: int) -> void:
+	if _is_host or action_id <= 0:
+		return
+	var pend = _sweep_pending.get(action_id)
+	if pend == null:
+		return
+	_sweep_pending.erase(action_id)
+	_sweep_sent_ms.erase(action_id)
+	if not _active or _state != "active":
+		return
+	_send_sweep(action_id, pend)
+
+
+func _send_sweep(action_id: int, pend: Dictionary) -> void:
+	var f: Vector3 = pend["f"]
+	var t: Vector3 = pend["t"]
+	var ga: float = float(Time.get_ticks_msec() - _last_gm_ms) if _last_gm_ms >= 0 else 0.0
+	NetSession.send_game({
+		"k": "hsw",
+		"a": action_id,
+		"f": [f.x, f.y, f.z],
+		"t": [t.x, t.y, t.z],
+		"r": float(pend["r"]),
+		"d": float(pend["d"]),
+		"w": str(pend["w"]),
+		# Echo of the newest host match time this client received + how many
+		# local ms ago: the host derives an RTT estimate (host clock only).
+		"gt": _last_gm_t,
+		"ga": ga,
 	})
 
 
@@ -521,7 +652,10 @@ func _sync_roster_from_room(room: Dictionary) -> void:
 		_remove_player(id)
 	if _is_host and _state == "active":
 		_host_check_end()
-		_host_broadcast_tick()
+		# _host_finish() already broadcast the "end" packet; only keep ticking
+		# while the round is still running (brawl after someone left).
+		if _state == "active":
+			_host_broadcast_tick()
 	_update_remote_visibilities()
 
 
@@ -556,6 +690,19 @@ func _remove_player(id: int) -> void:
 			continue
 		kept_cd[key] = _hit_cd[key]
 	_hit_cd = kept_cd
+	# Loading-barrier bookkeeping and the countdown spawn rows are per match;
+	# drop the leaver so they cannot hold the barrier or receive a spawn.
+	_ready_peers.erase(id)
+	var kept_pack: Array = []
+	for e in _spawn_pack:
+		if int(e[0]) != id:
+			kept_pack.append(e)
+	_spawn_pack = kept_pack
+	var kept_seen := {}
+	for key in _stun_seen.keys():
+		if not str(key).begins_with("%d:" % id):
+			kept_seen[key] = _stun_seen[key]
+	_stun_seen = kept_seen
 	if _spectate_id == id:
 		_spectate_id = 0
 
@@ -613,6 +760,12 @@ func _host_begin_match() -> void:
 	_zone_to_radius = _zone_radius
 	_zone_tick_accum = 0.0
 	_hit_cd.clear()
+	# Swept-hit host state: action bookkeeping, queued requests, history.
+	_action_start.clear()
+	_action_hit_done.clear()
+	_action_prune_t = 0.0
+	_hit_queue.clear()
+	_pos_hist.clear()
 	_stun_seen.clear()
 	_puddles.clear()
 	_pack_active.clear()
@@ -734,6 +887,10 @@ func _host_update(delta: float) -> void:
 				_countdown_push(_state_left)
 	elif _state == "active":
 		_match_time += delta
+		# Swept hits: record positions for lag-comp rewind, then evaluate the
+		# hit requests received since the last tick at this host sim time.
+		_host_record_history()
+		_host_flush_hits()
 		_host_update_zone(delta)
 		_host_update_timers(delta)
 		_host_update_puddles()
@@ -980,8 +1137,8 @@ func _point_hits_player(id: int, center: Vector3, radius: float) -> bool:
 	return dx * dx + dy * dy + dz * dz <= reach * reach
 
 
-func _ray_hit_t(id: int, origin: Vector3, direction: Vector3, length: float) -> float:
-	var pos = _peer_position(id)
+func _ray_hit_t(id: int, origin: Vector3, direction: Vector3, length: float, eval_t: float = -1.0) -> float:
+	var pos = _peer_position(id) if eval_t < 0.0 else _peer_position_at(id, eval_t)
 	if pos == null:
 		return length + 1.0
 	var p: Vector3 = pos + Vector3(0.0, 0.9, 0.0)
@@ -997,6 +1154,281 @@ func _ray_hit_t(id: int, origin: Vector3, direction: Vector3, length: float) -> 
 	if t < 0.0 or t > length:
 		return length + 1.0
 	return t
+
+
+# ------------------------------------------------- swept hit validation (host)
+
+## Host: record every player's position at host sim time for lag compensation.
+## Called once per host physics tick; samples older than POS_HISTORY are
+## dropped, so _peer_position_at() only ever rewinds by <= REWIND_MAX.
+func _host_record_history() -> void:
+	var cutoff: float = _match_time - POS_HISTORY
+	for id in _all_ids():
+		var pos = _peer_position(id)
+		if pos == null:
+			continue
+		var hist: Array = _pos_hist.get(id, [])
+		if not _pos_hist.has(id):
+			_pos_hist[id] = hist
+		hist.append([_match_time, pos])
+		while hist.size() > 2 and float(hist[0][0]) < cutoff:
+			hist.pop_front()
+	if _match_time - _action_prune_t >= 1.0:
+		_action_prune_t = _match_time
+		_host_prune_actions()
+
+
+## Host: drop per-action bookkeeping older than ACTION_MAX_AGE. The per-target
+## dedupe keys in _hit_cd are cleared per match (and filtered by
+## _remove_player()), like the legacy cooldown keys.
+func _host_prune_actions() -> void:
+	var keep_start := {}
+	for k in _action_start.keys():
+		if _match_time - float(_action_start[k]) <= ACTION_MAX_AGE:
+			keep_start[k] = _action_start[k]
+	_action_start = keep_start
+	if not _action_hit_done.is_empty():
+		var keep_done := {}
+		for k in _action_hit_done.keys():
+			if _action_start.has(k):
+				keep_done[k] = true
+		_action_hit_done = keep_done
+
+
+## Host: player `pid`'s position at host sim time `t` from the position
+## history (latest sample at or before `t`; first/last sample as fallback).
+func _peer_position_at(pid: int, t: float) -> Variant:
+	var hist = _pos_hist.get(pid)
+	if hist == null or (hist as Array).is_empty():
+		return _peer_position(pid)
+	var arr: Array = hist
+	var best = arr[0][1]
+	for s in arr:
+		if float(s[0]) <= t:
+			best = s[1]
+		else:
+			break
+	return best
+
+
+## Host: queue one hit request for evaluation on the next physics tick.
+## Bounded so a flooding client cannot grow the queue without limit.
+func _queue_hit(req: Dictionary) -> void:
+	if _hit_queue.size() >= 128:
+		return
+	_hit_queue.append(req)
+
+
+## Host: evaluate the hit requests received since the last physics tick at
+## host simulation time (this tick's _match_time and recorded history).
+func _host_flush_hits() -> void:
+	if _hit_queue.is_empty():
+		return
+	var queue: Array = _hit_queue
+	_hit_queue = []
+	if _state != "active":
+		return
+	for req in queue:
+		var from_id: int = int(req.get("from", 0))
+		if not is_alive(from_id):
+			continue
+		match str(req.get("kind", "")):
+			"sweep":
+				_host_apply_sweep(from_id, req["f"], req["t"], float(req["r"]), float(req["d"]), str(req["w"]), int(req["a"]), float(req.get("rew", 0.0)))
+			"hit":
+				# Legacy sphere request (local_attack_hit / WorldDamage.hit):
+				# unchanged sphere + 0.45 s per attacker:target:weapon cooldown.
+				_host_apply_hit(from_id, req["c"], float(req["r"]), float(req["d"]), str(req["w"]))
+			"laser":
+				_host_apply_laser(from_id, req["o"], req["dir"], float(req["l"]), float(req["d"]), str(req["w"]), int(req["a"]), float(req.get("rew", 0.0)))
+
+
+## Host: rewind amount for one client report. The client echoes the newest
+## host match time it received ("gt") and how many local ms ago ("ga");
+## host_now - gt - ga is the round trip, measured on the host clock only.
+## rewind = rtt/2 + avatar interpolation delay, clamped to REWIND_MAX.
+func _rewind_for(data: Dictionary) -> float:
+	if not data.has("gt"):
+		return 0.0
+	var gt: float = float(data.get("gt", 0.0))
+	var ga: float = clampf(float(data.get("ga", 0.0)), 0.0, 5000.0) / 1000.0
+	var rtt: float = clampf(_match_time - gt - ga, 0.0, 1.0)
+	return clampf(rtt * 0.5 + REWIND_INTERP, 0.0, REWIND_MAX)
+
+
+## Host: evaluate one swept report (backlog §3). The hit volume is the sphere
+## of `radius` swept from `from` to `to`; a target is hit when the closest
+## distance between that segment and the target's capsule segment
+## (y+0.25..y+1.55, reach = radius + 0.42) is within reach and no static
+## wall/building lies between the two closest points. Targets are evaluated at
+## `_match_time - rewind`. Single-target weapons hit the first target along the
+## sweep and finish the action; PIERCING_WEAPONS hit each target once.
+## Dedupe key: (attacker, action_id, target); `action_id` 0 = one-off action.
+func _host_apply_sweep(attacker_id: int, from: Vector3, to: Vector3, radius: float, damage: float, weapon: String, action_id: int, rewind: float = 0.0) -> void:
+	if not is_alive(attacker_id) or damage <= 0.0:
+		return
+	if from.distance_to(to) > MAX_SWEEP_LEN:
+		return
+	if action_id <= 0:
+		action_id = next_action_id()
+	var akey := "%d:%d" % [attacker_id, action_id]
+	var first: float = float(_action_start.get(akey, -1.0))
+	if first < 0.0:
+		_action_start[akey] = _match_time
+	elif _match_time - first > ACTION_MAX_AGE:
+		return
+	var piercing: bool = PIERCING_WEAPONS.has(weapon)
+	if not piercing and _action_hit_done.has(akey):
+		return
+	var eval_t: float = _match_time - clampf(rewind, 0.0, REWIND_MAX)
+	var hits: Array = []
+	for id in _all_ids():
+		if id == attacker_id or not is_alive(id):
+			continue
+		if float(_prot_left.get(id, 0.0)) > 0.0:
+			continue
+		var h: Array = _sweep_hit_info(id, from, to, radius, eval_t)
+		if h.is_empty():
+			continue
+		hits.append([float(h[0]), id])
+	if hits.is_empty():
+		return
+	if not piercing:
+		hits.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+		for entry in hits:
+			var hid: int = int(entry[1])
+			if not _action_hit_ready(attacker_id, action_id, hid):
+				continue
+			_action_hit_done[akey] = true
+			_host_player_damage(hid, damage, attacker_id, weapon)
+			break
+		return
+	for entry in hits:
+		var pid: int = int(entry[1])
+		if not _action_hit_ready(attacker_id, action_id, pid):
+			continue
+		_host_player_damage(pid, damage, attacker_id, weapon)
+
+
+## Host: per-(target, attacker, action) dedupe for swept actions. The key
+## layout "<target>:<attacker>:<action>" matches _remove_player()'s existing
+## filter (begins_with covers the target, contains covers the attacker).
+func _action_hit_ready(attacker_id: int, action_id: int, target_id: int) -> bool:
+	var key := "%d:%d:%d" % [target_id, attacker_id, action_id]
+	if _hit_cd.has(key):
+		return false
+	_hit_cd[key] = _match_time
+	return true
+
+
+## Host: closest approach between the swept segment [from, to] and player
+## `id`'s capsule (segment y+0.25..y+1.55, radius 0.42) at host time `eval_t`.
+## Returns [] on a miss or [s, distance_sq]: s = position along the sweep
+## (0..1) of the closest point. Occlusion: the line between the two closest
+## points must not cross the static world.
+func _sweep_hit_info(id: int, from: Vector3, to: Vector3, radius: float, eval_t: float) -> Array:
+	var pos = _peer_position_at(id, eval_t)
+	if pos == null:
+		return []
+	var p: Vector3 = pos
+	var c0: Vector3 = p + Vector3(0.0, 0.25, 0.0)
+	var c1: Vector3 = p + Vector3(0.0, 1.55, 0.0)
+	var seg: Array = _seg_seg_closest(from, to, c0, c1)
+	var reach: float = radius + 0.42
+	if float(seg[0]) > reach * reach:
+		return []
+	var s: float = float(seg[1])
+	var t: float = float(seg[2])
+	if _world_blocks(from.lerp(to, s), c0.lerp(c1, t)):
+		return []
+	return [s, float(seg[0])]
+
+
+## Host: laser sweep (piercing ray) evaluated at `_match_time - rewind`.
+func _host_apply_laser(attacker_id: int, origin: Vector3, direction: Vector3, length: float, damage: float, weapon: String, action_id: int, rewind: float = 0.0) -> void:
+	if not is_alive(attacker_id) or damage <= 0.0:
+		return
+	if action_id <= 0:
+		action_id = next_action_id()
+	var eval_t: float = _match_time - clampf(rewind, 0.0, REWIND_MAX)
+	for pid in _all_ids():
+		if pid == attacker_id or not is_alive(pid):
+			continue
+		if float(_prot_left.get(pid, 0.0)) > 0.0:
+			continue
+		var t: float = _ray_hit_t(pid, origin, direction, length, eval_t)
+		if t > length:
+			continue
+		if _world_blocks(origin, origin + direction * t):
+			continue
+		if not _action_hit_ready(attacker_id, action_id, pid):
+			continue
+		_host_player_damage(pid, damage, attacker_id, weapon)
+
+
+## Host: true when the static world (WORLD_BLOCK_MASK) lies between two points.
+func _world_blocks(from: Vector3, to: Vector3) -> bool:
+	var delta := to - from
+	var dist := delta.length()
+	if dist < 0.03:
+		return false
+	var space := _world_space()
+	if space == null:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(from, to, WORLD_BLOCK_MASK)
+	q.collide_with_areas = false
+	q.collide_with_bodies = true
+	var res := space.intersect_ray(q)
+	if res.is_empty():
+		return false
+	var hit_pos: Vector3 = res.get("position", to)
+	return hit_pos.distance_to(from) < dist - 0.02
+
+
+func _world_space() -> PhysicsDirectSpaceState3D:
+	var vp := get_viewport()
+	if vp == null:
+		return null
+	var world := vp.find_world_3d()
+	if world == null:
+		return null
+	return world.direct_space_state
+
+
+## Closest points between segments [p1,q1] and [p2,q2]. Returns
+## [distance_sq, s, t] with s/t the parameters (0..1) of the closest points on
+## each segment. Degenerate (zero-length) segments are handled as points.
+static func _seg_seg_closest(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3) -> Array:
+	var d1 := q1 - p1
+	var d2 := q2 - p2
+	var r := p1 - p2
+	var a := d1.dot(d1)
+	var e := d2.dot(d2)
+	var f := d2.dot(r)
+	var s := 0.0
+	var t := 0.0
+	if a <= 0.00000001 and e <= 0.00000001:
+		return [r.dot(r), 0.0, 0.0]
+	if a <= 0.00000001:
+		t = clampf(f / e, 0.0, 1.0)
+	else:
+		var c := d1.dot(r)
+		if e <= 0.00000001:
+			s = clampf(-c / a, 0.0, 1.0)
+		else:
+			var b := d1.dot(d2)
+			var denom := a * e - b * b
+			if denom > 0.00000001:
+				s = clampf((b * f - c * e) / denom, 0.0, 1.0)
+			t = (b * s + f) / e
+			if t < 0.0:
+				t = 0.0
+				s = clampf(-c / a, 0.0, 1.0)
+			elif t > 1.0:
+				t = 1.0
+				s = clampf((b - c) / a, 0.0, 1.0)
+	var diff := (p1 + d1 * s) - (p2 + d2 * t)
+	return [diff.dot(diff), s, t]
 
 
 ## Host applies damage to a player. `attacker_id` 0 means environment/zone.
@@ -1254,6 +1686,7 @@ func _apply_match_end(result: Dictionary) -> void:
 	_state = "ended"
 	_state_left = 0.0
 	_lock_local(true)
+	_set_spawn_pending(false)
 	var rows: Array = result.get("rows", [])
 	leaderboard_changed.emit(rows.duplicate(true))
 	match_state_changed.emit("ended")
@@ -1293,6 +1726,7 @@ func _pick_spectate_target(exclude: int = 0) -> int:
 
 func _apply_local_respawn(pos: Vector3) -> void:
 	_local_dead = false
+	_set_spawn_pending(false)
 	if _player != null and _player.has_method("pvp_respawn"):
 		_player.call("pvp_respawn", pos)
 	if _player != null and _player.has_method("pvp_set_dead"):
@@ -1315,6 +1749,26 @@ func _set_local_dead(dead: bool) -> void:
 func _lock_local(locked: bool) -> void:
 	if _player != null and _player.has_method("pvp_set_controls_locked"):
 		_player.call("pvp_set_controls_locked", locked)
+
+
+## Loading barrier: keep the local body hidden until the host's spawn row has
+## been applied (client only; the host places itself inside _host_begin_match).
+func _set_spawn_pending(pending: bool) -> void:
+	if _player != null and _player.has_method("pvp_set_spawn_pending"):
+		_player.call("pvp_set_spawn_pending", pending)
+
+
+## Loading barrier: ask the host for an immediate state packet (with the spawn
+## rows) instead of waiting up to one 10 Hz tick for it.
+func _request_state_sync() -> void:
+	if _session_valid() and not _is_host:
+		NetSession.send_game({"k": "sync"})
+
+
+## Horizontal distance between a player and their spawn row (the drop from the
+## spawn height onto the road is ignored, only a real x/z displacement counts).
+func _spawn_offset_xz(pos: Vector3, target: Vector3) -> float:
+	return Vector2(pos.x - target.x, pos.z - target.z).length()
 
 
 ## Remote avatars of dead players are hidden until they respawn (only the
@@ -1351,6 +1805,11 @@ var _last_local_alive := true
 func _on_game_message(from_id: int, data: Dictionary) -> void:
 	var kind := str(data.get("k", ""))
 	if _is_host:
+		# Loading barrier: a client whose scene just loaded asks for the state
+		# (and spawn rows) at once, so it doesn't wait for the next tick.
+		if kind == "sync":
+			_host_broadcast_tick()
+			return
 		# Loading barrier: clients report when their scene is ready. Accepted
 		# during the countdown (before "active").
 		if kind == "rdy":
@@ -1361,6 +1820,8 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 			return
 		match kind:
 			"hreq":
+				# Legacy sphere hit request (local_attack_hit / WorldDamage.hit):
+				# queued and evaluated on the next host tick, same rules as before.
 				if not is_alive(from_id):
 					return
 				var c: Array = data.get("c", [])
@@ -1370,7 +1831,28 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				var radius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
 				var dmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
 				var wname := str(data.get("w", ""))
-				_host_apply_hit(from_id, center, radius, pvp_damage(wname, dmg), wname)
+				_queue_hit({"kind": "hit", "from": from_id, "c": center, "r": radius, "d": pvp_damage(wname, dmg), "w": wname})
+			"hsw":
+				# Swept hit report (local_sweep_hit): segment f -> t, radius r,
+				# action id a (dedupe: attacker, action, target), lag-comp echo
+				# gt/ga for the rewind. Evaluated at host sim time in _host_flush_hits().
+				if not is_alive(from_id):
+					return
+				var f: Array = data.get("f", [])
+				var t: Array = data.get("t", [])
+				if f.size() != 3 or t.size() != 3:
+					return
+				var from_pt := Vector3(float(f[0]), float(f[1]), float(f[2]))
+				var to_pt := Vector3(float(t[0]), float(t[1]), float(t[2]))
+				if from_pt.distance_to(to_pt) > MAX_SWEEP_LEN:
+					return
+				var sradius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
+				var sdmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
+				var sw := str(data.get("w", ""))
+				var sdmg2: float = pvp_damage(sw, sdmg)
+				if sdmg2 <= 0.0:
+					return
+				_queue_hit({"kind": "sweep", "from": from_id, "a": int(data.get("a", 0)), "f": from_pt, "t": to_pt, "r": sradius, "d": sdmg2, "w": sw, "rew": _rewind_for(data)})
 			"lreq":
 				if not is_alive(from_id):
 					return
@@ -1386,13 +1868,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				var ldmg: float = pvp_damage(lw, ldam)
 				if ldmg <= 0.0:
 					return
-				for pid in _all_ids():
-					if pid == from_id or not is_alive(pid):
-						continue
-					if float(_prot_left.get(pid, 0.0)) > 0.0:
-						continue
-					if _ray_hit_t(pid, origin, dir, length) <= length:
-						_host_player_damage(pid, ldmg, from_id, lw)
+				_queue_hit({"kind": "laser", "from": from_id, "a": int(data.get("a", 0)), "o": origin, "dir": dir, "l": length, "d": ldmg, "w": lw, "rew": _rewind_for(data)})
 			"shreq":
 				if not is_alive(from_id):
 					return
@@ -1466,6 +1942,10 @@ func _client_apply_state(data: Dictionary) -> void:
 	if new_mode == "brawl" or new_mode == "br":
 		_mode = new_mode
 	_match_time = float(data.get("t", _match_time))
+	# Remember the newest host match time + its arrival (sweep reports echo
+	# these so the host can estimate the RTT for lag compensation).
+	_last_gm_t = float(data.get("t", _last_gm_t))
+	_last_gm_ms = Time.get_ticks_msec()
 	var z: Array = data.get("z", [])
 	if z.size() >= 5:
 		var zc := Vector3(float(z[0]), float(z[1]), float(z[2]))
@@ -1479,6 +1959,7 @@ func _client_apply_state(data: Dictionary) -> void:
 			zone_changed.emit(zc, zr, zleft)
 		_zone_center = zc
 		_zone_radius = zr
+		_zone_left_sync = zleft
 	# players
 	var rows: Array = data.get("p", [])
 	for row in rows:
@@ -1553,7 +2034,8 @@ func _client_apply_state(data: Dictionary) -> void:
 			_broadcast({"k": "rdy"})
 		# The host sends one spawn row per player; remember ours so a late
 		# NetSession placement (legacy roster offset) cannot pull us back while
-		# the countdown is running.
+		# the countdown is running. _process keeps the body pinned to this spot
+		# until the round goes active.
 		var spawn_rows: Array = data.get("s", [])
 		for e in spawn_rows:
 			if e.size() >= 4 and int(e[0]) == _local_id:
@@ -1563,8 +2045,8 @@ func _client_apply_state(data: Dictionary) -> void:
 			_apply_local_respawn(_client_spawn_target)
 			_spawn_done = true
 		elif _spawn_done and _player != null and _client_spawn_target != Vector3.ZERO:
-			if _player.global_position.distance_to(_client_spawn_target) > 0.6:
-				_player.call("pvp_respawn", _client_spawn_target)
+			if _spawn_offset_xz(_player.global_position, _client_spawn_target) > 0.2:
+				_apply_local_respawn(_client_spawn_target)
 	if _state == "active" and _local_dead and bool(_alive.get(_local_id, true)):
 		_lock_local(false)
 	_update_remote_visibilities()
@@ -1576,15 +2058,19 @@ var _last_local_prot := -1.0
 ## Client: clear per-match local state when a new match (new match id) starts.
 func _reset_client_match_state() -> void:
 	_local_dead = false
+	_set_spawn_pending(false)
 	_result = {}
 	_spectate_id = 0
 	_spawn_done = false
 	_client_spawn_target = Vector3.ZERO
 	_last_local_alive = true
 	_last_local_prot = -1.0
+	_zone_left_sync = 0.0
 	_puddles.clear()
 	_death_order.clear()
 	_hit_cd.clear()
+	_sweep_pending.clear()
+	_sweep_sent_ms.clear()
 	_stun_seen.clear()
 
 
@@ -1599,6 +2085,22 @@ func _apply_countdown_end() -> void:
 func _process(delta: float) -> void:
 	if not _active:
 		return
+	if not _is_host:
+		if _state == "idle":
+			# Loading barrier: our scene is up but the host's first state has
+			# not landed yet — retry the sync request (lost packets, host still
+			# loading its own scene).
+			_sync_retry += delta
+			if _sync_retry >= 0.2:
+				_sync_retry = 0.0
+				_request_state_sync()
+		elif _state == "countdown" and _spawn_done and _player != null and _client_spawn_target != Vector3.ZERO:
+			# NetSession re-applies the legacy roster-offset default spawn on
+			# its first frame after the scene change; pull the body back to the
+			# host's spawn row in the same frame (NetSession._process runs
+			# before ours) so the default spawn is never rendered.
+			if _spawn_offset_xz(_player.global_position, _client_spawn_target) > 0.2:
+				_apply_local_respawn(_client_spawn_target)
 	if _state == "active" or _state == "countdown":
 		if _mode == "br" or _state == "countdown":
 			_update_zone_visual()

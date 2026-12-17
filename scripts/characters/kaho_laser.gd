@@ -18,6 +18,11 @@ var cosmetic: bool = false
 var _dir: Vector3 = Vector3.FORWARD
 var _left: float = 0.0
 var _mesh_holder: Node3D = null
+## Hit action id (backlog §3): one id per shot; the host dedupes
+## (attacker, action, target) so a beam hits each target at most once.
+var _action_id: int = 0
+## Centre of the beam last physics frame: the PvP sweep runs centre -> centre.
+var _last_center: Vector3 = Vector3.ZERO
 
 ## Shared between every beam: building new materials/meshes per shot made each
 ## WebGL2 spawn create new GPU resources (the same hitch as the vomit puddles).
@@ -87,6 +92,8 @@ func launch(direction: Vector3) -> void:
 		up = Vector3.RIGHT
 	global_basis = Basis.looking_at(_dir, up)
 	_left = lifetime
+	_last_center = global_position + _dir * (beam_length * 0.5)
+	_action_id = 0 if cosmetic else _next_action_id()
 	set_physics_process(true)
 	Sfx.play_at("sfx_kaho_laser", global_position, -2.0, 1.0, 6.0, 30.0)
 
@@ -98,7 +105,11 @@ func _physics_process(delta: float) -> void:
 	# middle of its length.
 	var center: Vector3 = global_position + _dir * (beam_length * 0.5)
 	if not cosmetic:
-		WorldDamage.hit(self, center, hit_radius, damage, "kaho_laser")
+		# World damage stays the per-frame sphere; player damage is the swept
+		# segment of the beam centre so the fast beam cannot tunnel.
+		WorldDamage.hit(self, center, hit_radius, damage)
+		_sweep(_last_center, center)
+		_last_center = center
 		for body in get_tree().get_nodes_in_group("kickable"):
 			var body3d: Node3D = body as Node3D
 			if body3d != null and body3d.has_method("kick"):
@@ -109,4 +120,27 @@ func _physics_process(delta: float) -> void:
 		var k: float = clampf(_left / 0.15, 0.0, 1.0)
 		_mesh_holder.scale = Vector3(k, k, 1.0)
 	if _left <= 0.0:
+		_sweep_end()
 		queue_free()
+
+
+func _next_action_id() -> int:
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("next_action_id"):
+		return int(gm.call("next_action_id"))
+	return 0
+
+
+func _sweep(prev: Vector3, cur: Vector3) -> void:
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm == null or not gm.has_method("local_sweep_hit"):
+		return
+	gm.call("local_sweep_hit", prev, cur, hit_radius, damage, "kaho_laser", _action_id)
+
+
+func _sweep_end() -> void:
+	if cosmetic or _action_id <= 0:
+		return
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_sweep_end"):
+		gm.call("local_sweep_end", _action_id)

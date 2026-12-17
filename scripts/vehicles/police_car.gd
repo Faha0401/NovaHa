@@ -33,6 +33,9 @@ var _launched: bool = false
 ## Set on copies spawned on other clients to mirror Cyt's special: the copy
 ## only drives, it never deals damage.
 var cosmetic: bool = false
+## Hit action id (backlog §3): one id per car, so the host can sweep the car's
+## path (holder-reported segments) and damage each target at most once.
+var _action_id: int = 0
 
 @onready var _model: Node3D = $Model
 
@@ -53,6 +56,7 @@ func launch(direction: Vector3) -> void:
 	rotation.y = atan2(-_direction.x, -_direction.z)
 	_travelled = 0.0
 	_launched = true
+	_action_id = 0 if cosmetic else _next_action_id()
 	# The siren/engine sound belongs to the car itself (positioned at the car,
 	# not at Cyt); it keeps ringing at the spawn spot after the car drives on.
 	Sfx.play_at("sfx_police_car_launch", global_position + Vector3(0.0, 1.0, 0.0),
@@ -63,17 +67,40 @@ func _physics_process(delta: float) -> void:
 	if not _launched:
 		return
 	var step := speed * delta
+	var prev: Vector3 = global_position
 	global_position += _direction * step
 	_travelled += step
-	_damage_along_path()
+	_damage_along_path(prev)
 	if _travelled >= travel_distance:
+		_sweep_end()
 		queue_free()
 
 
-func _damage_along_path() -> void:
+func _damage_along_path(prev: Vector3) -> void:
 	if cosmetic:
 		return
-	WorldDamage.hit(self, global_position + Vector3(0.0, 1.0, 0.0), hit_radius, hit_damage, "police_car")
+	var cur_center: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
+	# World damage stays the per-frame sphere; player damage is the swept
+	# segment of the car centre (prev -> now) reported to the host.
+	WorldDamage.hit(self, cur_center, hit_radius, hit_damage)
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_sweep_hit"):
+		gm.call("local_sweep_hit", prev + Vector3(0.0, 1.0, 0.0), cur_center, hit_radius, hit_damage, "police_car", _action_id)
+
+
+func _next_action_id() -> int:
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("next_action_id"):
+		return int(gm.call("next_action_id"))
+	return 0
+
+
+func _sweep_end() -> void:
+	if cosmetic or _action_id <= 0:
+		return
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_sweep_end"):
+		gm.call("local_sweep_end", _action_id)
 
 
 ## Scales the model so it is `target_length` long and sits on the ground.

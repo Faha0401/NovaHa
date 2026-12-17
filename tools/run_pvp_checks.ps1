@@ -3,9 +3,12 @@
 # Runs the whole PvP regression suite end to end:
 #   net_probe      single process (starts its own in-process room server on 17777)
 #   sfx_probe      single process (audio ids / 3D mono / button hook)
+#   perf_probe     single process (cold spawns, city counts, cosmetic caps / pooling)
 #   desync_probe   host + client
 #   pvp_probe      host + client, modes br, brawl, brzone
 #   pvp2_probe     host + client
+#   lifecycle_probe  host + client, modes spawn, sudden, leave, spectate
+#                  (spectate also spawns a second client process)
 #   fx_probe       host + client
 #
 # One local room server (scenes/net/room_server.tscn) is started for the
@@ -268,6 +271,40 @@ function Invoke-SfxProbe {
 	Write-ProbeResult "sfx_probe" $sw.Elapsed.TotalSeconds $checks $notes
 }
 
+function Invoke-PerfProbe {
+	$dir = Join-Path $script:workDir "perf_probe"
+	New-Item -ItemType Directory -Path $dir -Force | Out-Null
+	$log = Join-Path $dir "perf_probe.log"
+	$err = Join-Path $dir "perf_probe.err"
+	$json = Join-Path $dir "perf_probe.json"
+	$argLine = "--headless --path " + (Q $script:root) + " --script tools/perf_probe.gd -- --out=" + (Q $json)
+	$sw = [System.Diagnostics.Stopwatch]::StartNew()
+	$p = Start-GodotProc $argLine $log $err
+	$w = Wait-Procs @($p) $TimeoutSec
+	$sw.Stop()
+	$checks = @()
+	if (Test-Path -LiteralPath $log) {
+		foreach ($line in @(Get-Content -LiteralPath $log -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+			if ($line -match '^\[perfprobe\] (ok|FAIL)\s+(.*)$') {
+				$checks += New-Check ([string]$Matches[2].Trim()) ($Matches[1] -eq "ok") ""
+			}
+		}
+	}
+	$resultSeen = $false
+	if (Test-Path -LiteralPath $log) {
+		$resultSeen = [bool](Select-String -LiteralPath $log -Pattern '^\[perfprobe\] RESULT: ' -Quiet -ErrorAction SilentlyContinue)
+	}
+	if (-not $resultSeen) { $checks += New-Check "perfprobe/RESULT" $false "RESULT line missing (exit $($p | Get-ExitText))" }
+	if ($w.TimedOut) { $checks += New-Check "perfprobe/timeout" $false ("hung process killed after {0}s" -f $TimeoutSec) }
+	if ($checks.Count -eq 0) { $checks += New-Check "perfprobe/output" $false "no [perfprobe] lines (exit $($p | Get-ExitText))" }
+	$notes = @()
+	if (@($checks | Where-Object { -not $_.ok }).Count -gt 0) {
+		$tail = Get-LogTail $err 2
+		if ($tail -ne "") { $notes += ("stderr: " + $tail) }
+	}
+	Write-ProbeResult "perf_probe" $sw.Elapsed.TotalSeconds $checks $notes
+}
+
 function Start-RoomServer([int]$p) {
 	$log = Join-Path $script:workDir "room_server.log"
 	$err = Join-Path $script:workDir "room_server.err"
@@ -379,6 +416,7 @@ try {
 	}
 	Invoke-NetProbe
 	Invoke-SfxProbe
+	Invoke-PerfProbe
 	$script:serverProc = Start-RoomServer $Port
 	$env:NOVAHA_SERVER = "ws://127.0.0.1:$Port"
 	Invoke-PairProbe -Name "desync_probe" -Script "desync_probe.gd" -Desync
@@ -386,7 +424,11 @@ try {
 		Invoke-PairProbe -Name ("pvp_probe/" + $m) -Script "pvp_probe.gd" -Mode $m
 	}
 	Invoke-PairProbe -Name "pvp2_probe" -Script "pvp2_probe.gd"
+	foreach ($m in @("spawn", "sudden", "leave", "spectate")) {
+		Invoke-PairProbe -Name ("lifecycle_probe/" + $m) -Script "lifecycle_probe.gd" -Mode $m
+	}
 	Invoke-PairProbe -Name "fx_probe" -Script "fx_probe.gd"
+	Invoke-PairProbe -Name "hit_probe" -Script "hit_probe.gd"
 	$exitCode = 1
 	if ($script:totalFail -eq 0 -and $script:totalPass -gt 0) { $exitCode = 0 }
 } catch {

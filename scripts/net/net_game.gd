@@ -48,6 +48,19 @@ const MAX_REPORT_STEP := 60.0       # reject impossible teleports per report (m)
 const MAX_CONSECUTIVE_REJECTS := 5  # then accept as a legitimate teleport
 const HISTORY_LIMIT := 64           # local report positions kept for ack checks
 const DREQ_INTERVAL_MS := 40        # per-client damage request throttle (ms)
+## Caps on simultaneously live REMOTE cosmetic mirrors, per fx kind. The local
+## player's own effects are real gameplay nodes (never capped here); these only
+## bound what a remote peer's "fx" packets can spawn on this client. Excess is
+## dropped (or, for puddles, the oldest remote mirror is retired).
+const FX_CAPS := {
+	"cross": 12,
+	"can": 12,
+	"laser": 12,
+	"car": 6,
+	"shield": 8,
+	"puddle": 8,
+	"domain": 1,
+}
 
 ## Overridable for probes (instances of NetSession created outside /root).
 var net_session_override: Node = null
@@ -88,6 +101,12 @@ var _dmg_sent: int = 0
 var _dmg_received: int = 0
 var _fx_sent: int = 0
 var _fx_received: int = 0
+var _fx_dropped: int = 0
+# Live remote cosmetic mirrors per kind (oldest first). Pruned lazily.
+var _fx_live: Dictionary = {}
+# Remote shields currently mirrored, one per sender peer: a new "shield"
+# packet replaces that sender's previous ring instead of stacking rings.
+var _remote_shields: Dictionary = {}
 
 
 func _ready() -> void:
@@ -102,7 +121,24 @@ func _ready() -> void:
 		_hook("rtc_message", _on_rtc_message)
 		_hook("room_updated", _on_room_updated)
 		_hook("room_left", _on_room_left)
+	warm_up_cosmetics()
 	_start_if_needed()
+
+
+## Pre-build the shared cosmetic resource caches at load / match start instead
+## of on first use: the puddle shader + material pool, the shield's wood
+## material + box meshes, the domain's dome/rim meshes, and Kaho's laser
+## material/mesh caches (a hidden, never-launched laser scene for a frame fills
+## kaho_laser.gd's own caches without modifying that script).
+func warm_up_cosmetics() -> void:
+	YogaVomitScript.warm_up()
+	CrossShieldScript.warm_up()
+	DomainExpansionScript.warm_up()
+	var probe := KahoLaserScene.instantiate() as Node3D
+	if probe != null:
+		probe.visible = false
+		add_child(probe)
+		probe.queue_free()
 
 
 func _hook(sig: String, cb: Callable) -> void:
@@ -291,6 +327,10 @@ func _on_rtc_message(from_id: int, data: Dictionary) -> void:
 
 
 func _on_client_report(from_id: int, data: Dictionary) -> void:
+	# Ignore reports from a peer that already left the room (its "r" may still
+	# be in flight while the room update is being processed).
+	if from_id == _my_id or not _in_room_roster(from_id):
+		return
 	var q := int(data.get("q", -1))
 	var last := int(_client_seq.get(from_id, -1))
 	if q <= last:
@@ -403,6 +443,11 @@ func _snap_local_back(host_pos: Vector3) -> void:
 
 
 func _apply_remote_state(pid: int, pos: Vector3, yaw: float, speed: float, cid: String) -> void:
+	# Spawn guard: never spawn an avatar for someone who is not in the room
+	# roster (a snapshot published before the room update can still carry a
+	# leaver for a few milliseconds).
+	if pid == _my_id or not _in_room_roster(pid):
+		return
 	var av: Node3D = _avatars.get(pid)
 	if av == null:
 		var room: Dictionary = _session.call("get_room") if _session != null else {}
@@ -510,6 +555,35 @@ func _sync_roster(room: Dictionary) -> void:
 			_avatars.erase(pid)
 			if is_instance_valid(old):
 				old.queue_free()
+	# Host authority: drop every per-peer record of players no longer in the
+	# room roster so _host_publish stops publishing them and a late report or
+	# rejoin with the same id never resurrects a ghost avatar.
+	if _host:
+		for pid in _auth.keys():
+			if int(pid) != my_id and not alive.has(pid):
+				_auth.erase(pid)
+		for pid in _client_seq.keys():
+			if not alive.has(pid):
+				_client_seq.erase(pid)
+		for pid in _rejects.keys():
+			if not alive.has(pid):
+				_rejects.erase(pid)
+		for pid in _client_rejected.keys():
+			if not alive.has(pid):
+				_client_rejected.erase(pid)
+
+
+func _in_room_roster(pid: int) -> bool:
+	if _session == null:
+		return false
+	var room: Dictionary = _session.call("get_room")
+	var players: Variant = room.get("players", [])
+	if not (players is Array):
+		return false
+	for p in players:
+		if p is Dictionary and int((p as Dictionary).get("id", -1)) == pid:
+			return true
+	return false
 
 
 func _spawn_position(idx: int) -> Vector3:
@@ -585,6 +659,14 @@ func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
 
 func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 	match fx_kind:
+		"cross", "can", "laser", "car", "puddle":
+			# Remote cosmetic cap: drop the new mirror once too many of this
+			# kind are alive (puddles instead retire the oldest remote one so
+			# the freshest puddle stays visible).
+			if not _fx_room(fx_kind, fx_kind == "puddle"):
+				_fx_dropped += 1
+				return
+	match fx_kind:
 		"act":
 			var av: Node3D = get_avatar(from_id)
 			if av != null and av.has_method("play_action"):
@@ -596,6 +678,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			cross.set("cosmetic", true)
 			if not _add_fx_node(cross, _fx_vec3(a.get("p", null))):
 				return
+			_fx_track("cross", cross)
 			cross.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
 		"can":
 			var can := BeerCanScene.instantiate() as Node3D
@@ -604,6 +687,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			can.set("cosmetic", true)
 			if not _add_fx_node(can, _fx_vec3(a.get("p", null))):
 				return
+			_fx_track("can", can)
 			can.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD), float(a.get("s", 1.0)))
 		"laser":
 			var laser := KahoLaserScene.instantiate() as Node3D
@@ -612,6 +696,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			laser.set("cosmetic", true)
 			if not _add_fx_node(laser, _fx_vec3(a.get("p", null))):
 				return
+			_fx_track("laser", laser)
 			laser.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
 		"car":
 			var car := PoliceCarScene.instantiate() as Node3D
@@ -620,6 +705,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			car.set("cosmetic", true)
 			if not _add_fx_node(car, _fx_vec3(a.get("p", null))):
 				return
+			_fx_track("car", car)
 			car.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
 		"boom":
 			if _player != null and is_instance_valid(_player) and _player.has_method("kaho_boom"):
@@ -629,6 +715,16 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			var parent := get_parent()
 			if av2 == null or parent == null:
 				return
+			# One mirrored ring per sender: a repeated "shield" packet replaces
+			# that sender's previous ring (and frees its slot before the cap is
+			# checked) instead of stacking rings on the avatar.
+			var prev: Variant = _remote_shields.get(from_id)
+			if prev != null and is_instance_valid(prev) and prev is Node:
+				(prev as Node).queue_free()
+				_remote_shields.erase(from_id)
+			if not _fx_room("shield", false):
+				_fx_dropped += 1
+				return
 			var sh := CrossShieldScript.new() as Node3D
 			sh.set("cosmetic", true)
 			sh.set("duration", float(a.get("t", 5.0)))
@@ -637,6 +733,8 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			sh.set("holder", av2)
 			parent.add_child(sh)
 			sh.global_position = av2.global_position
+			_remote_shields[from_id] = sh
+			_fx_track("shield", sh)
 		"domain":
 			if get_tree().get_nodes_in_group("domain_zone").size() > 0:
 				return
@@ -648,6 +746,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			dome.set("duration", float(a.get("t", 8.0)))
 			parent2.add_child(dome)
 			dome.global_position = _fx_vec3(a.get("p", null))
+			_fx_track("domain", dome)
 		"puddle":
 			var parent3 := get_parent()
 			if parent3 == null:
@@ -657,8 +756,63 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			puddle.set("radius", float(a.get("r", 1.0)))
 			parent3.add_child(puddle)
 			puddle.global_position = _fx_vec3(a.get("p", null))
+			_fx_track("puddle", puddle)
 		_:
 			pass
+
+
+## Cap on simultaneously live remote mirrors of `kind` (0 = not tracked).
+func fx_cap(kind: String) -> int:
+	return int(FX_CAPS.get(kind, 0))
+
+
+## Number of live remote cosmetic mirrors of `kind` (diagnostics / probes).
+func fx_live_count(kind: String) -> int:
+	var list: Array = _fx_live.get(kind, [])
+	_fx_live_prune(list)
+	_fx_live[kind] = list
+	return list.size()
+
+
+## Returns true when one more remote mirror of `kind` may spawn. With `retire`
+## the oldest live mirror is freed to make room (freshest effect wins);
+## otherwise the incoming packet is refused.
+func _fx_room(kind: String, retire: bool = false) -> bool:
+	var cap := fx_cap(kind)
+	if cap <= 0:
+		return false
+	var list: Array = _fx_live.get(kind, [])
+	_fx_live_prune(list)
+	_fx_live[kind] = list
+	if list.size() < cap:
+		return true
+	if not retire:
+		return false
+	while list.size() >= cap:
+		var oldest: Variant = list.pop_front()
+		if oldest != null and is_instance_valid(oldest):
+			(oldest as Node).queue_free()
+	return true
+
+
+func _fx_track(kind: String, node: Node3D) -> void:
+	var list: Array = _fx_live.get(kind, [])
+	list.append(node)
+	_fx_live[kind] = list
+
+
+func _fx_live_prune(list: Array) -> void:
+	var i := 0
+	while i < list.size():
+		var n: Variant = list[i]
+		if n == null or not is_instance_valid(n):
+			list.remove_at(i)
+			continue
+		var nd := n as Node
+		if nd == null or not nd.is_inside_tree() or nd.is_queued_for_deletion():
+			list.remove_at(i)
+		else:
+			i += 1
 
 
 func _add_fx_node(node: Node3D, pos: Vector3) -> bool:
@@ -699,4 +853,5 @@ func desync_stats() -> Dictionary:
 		"dmg_received": _dmg_received,
 		"fx_sent": _fx_sent,
 		"fx_received": _fx_received,
+		"fx_dropped": _fx_dropped,
 	}

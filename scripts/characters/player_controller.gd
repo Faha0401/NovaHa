@@ -230,6 +230,8 @@ var _stun_left: float = 0.0
 # PvP match state (driven by scripts/net/game_mode.gd).
 var _pvp_locked: bool = false
 var _pvp_dead: bool = false
+# Held hidden between scene load and the host's spawn row (no default-spawn flash).
+var _pvp_spawn_pending: bool = false
 var _pvp_follow: bool = false
 var _pvp_follow_eye: Vector3 = Vector3.ZERO
 var _pvp_follow_target: Vector3 = Vector3.ZERO
@@ -1739,22 +1741,32 @@ func pvp_set_controls_locked(locked: bool) -> void:
 	_pvp_locked = locked
 
 
+## Loading barrier: keep the body hidden until the host has placed us at our
+## assigned spawn (the scene's default spawn must never be shown).
+func pvp_set_spawn_pending(pending: bool) -> void:
+	_pvp_spawn_pending = pending
+	if _visual != null:
+		_visual.visible = not (pending or _pvp_dead)
+
+
 ## Dead state: hide the model; input is blocked while dead.
 func pvp_set_dead(dead: bool) -> void:
 	_pvp_dead = dead
 	if _visual != null:
-		_visual.visible = not dead
+		_visual.visible = not (dead or _pvp_spawn_pending)
 	if dead:
 		velocity = Vector3.ZERO
 		_end_pvp_follow()
 
 
-## Respawn at `pos` with a clean state.
+## Respawn at `pos` with a clean state. Also ends the spawn-pending hold: the
+## host's spawn row is authoritative, so the body is shown from here on.
 func pvp_respawn(pos: Vector3) -> void:
 	global_position = pos
 	velocity = Vector3.ZERO
 	_pvp_dead = false
 	_pvp_locked = false
+	_pvp_spawn_pending = false
 	_stun_left = 0.0
 	_end_pvp_follow()
 	if _visual != null:

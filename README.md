@@ -156,8 +156,8 @@ Details: [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §10.
 
 ### Dev test gate
 
-Run the whole PvP probe suite (net, sfx, desync, `pvp_probe` modes `br`/`brawl`/`brzone`,
-`pvp2_probe`, `fx_probe`) with one command from PowerShell:
+Run the whole PvP probe suite (net, sfx, perf, desync, `pvp_probe` modes `br`/`brawl`/`brzone`,
+`pvp2_probe`, `lifecycle_probe` spawn/sudden/leave/spectate, `fx_probe`, `hit_probe`) with one command from PowerShell:
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_pvp_checks.ps1

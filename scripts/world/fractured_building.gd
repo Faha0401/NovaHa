@@ -73,6 +73,51 @@ var _intact_view: MeshInstance3D = null
 ## plays a single crash instead of stacking one per building.
 static var _last_break_sound_ms: int = -10000
 
+## Simultaneous debris bodies across the whole scene. Each one is a full
+## RigidBody3D + BoxShape3D + MeshInstance3D + tween, and a collapsing row of
+## buildings can spawn 100+ in a single frame (web: physics + draw cost spike).
+## Beyond the cap the oldest body is retired — it is normally the one already
+## shrinking, so the visual loss is negligible while the cost stays bounded.
+const DEBRIS_CAP_DESKTOP := 160
+const DEBRIS_CAP_WEB := 96
+## Live debris bodies, oldest first, shared by every building in the session.
+static var _live_debris: Array = []
+
+
+static func max_debris() -> int:
+	return DEBRIS_CAP_WEB if OS.has_feature("web") else DEBRIS_CAP_DESKTOP
+
+
+static func live_debris_count() -> int:
+	_prune_debris()
+	return _live_debris.size()
+
+
+static func _prune_debris() -> void:
+	var i := 0
+	while i < _live_debris.size():
+		var b: Variant = _live_debris[i]
+		if b == null or not is_instance_valid(b):
+			_live_debris.remove_at(i)
+			continue
+		var nd := b as Node
+		if nd == null or not nd.is_inside_tree() or nd.is_queued_for_deletion():
+			_live_debris.remove_at(i)
+		else:
+			i += 1
+
+
+## Register a debris body and retire the oldest ones beyond the cap. The body
+## being spawned is always kept.
+static func _register_debris(body: Node3D) -> void:
+	_prune_debris()
+	_live_debris.append(body)
+	var cap := max_debris()
+	while _live_debris.size() > cap:
+		var oldest: Variant = _live_debris.pop_front()
+		if oldest != null and is_instance_valid(oldest) and oldest != body:
+			(oldest as Node).queue_free()
+
 
 func _ready() -> void:
 	add_to_group("destructible")
@@ -281,6 +326,7 @@ func _spawn_debris(shard: Shard, impact_world: Vector3) -> void:
 		host = get_tree().current_scene
 	host.add_child(body)
 	body.global_transform = Transform3D(rot, world_xf.origin)
+	_register_debris(body)
 
 	# Push away from the impact point, into the wall, plus a little lift.
 	var direction := (shard.center - to_local(impact_world))
