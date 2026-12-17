@@ -375,6 +375,12 @@ func _apply_fp_cutout() -> void:
 			break
 	if head_bone < 0:
 		return
+	# Geometry above the neck joint is head, regardless of how the auto-rig
+	# weighted it. Tripo-style rigs (Boatship) give parts of the face cheek /
+	# jaw vertices to the shoulder bones, so the weight test alone leaves skin
+	# polygons around the first-person camera. Rest-pose vertices and the
+	# skeleton rest share the model's local space.
+	var head_cut_y: float = skel.get_bone_global_rest(head_bone).origin.y - 0.04
 	for m in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		if mi == null or mi.mesh == null or mi.skin == null or mi.has_meta("fp_cutout"):
@@ -428,7 +434,10 @@ func _apply_fp_cutout() -> void:
 				var a: int = indices[t]
 				var b: int = indices[t + 1]
 				var c: int = indices[t + 2]
-				if head[a] > 0.5 and head[b] > 0.5 and head[c] > 0.5:
+				# Drop any triangle that is mostly head-weighted or sits above
+				# the neck joint in the rest pose.
+				var cy: float = (verts[a].y + verts[b].y + verts[c].y) / 3.0
+				if head[a] + head[b] + head[c] > 1.0 or cy > head_cut_y:
 					continue
 				new_idx.append(a)
 				new_idx.append(b)

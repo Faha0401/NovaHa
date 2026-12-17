@@ -23,6 +23,7 @@ const CHARACTER_MODELS: Dictionary = {
 	"paksum": "res://assets/models/characters/Paksum/Pakzi.glb",
 	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
 	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
+	"boatship": "res://assets/models/characters/Boatship/boatship.glb",
 }
 
 @onready var _char_anchor: Node3D = $CharacterAnchor

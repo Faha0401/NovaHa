@@ -31,7 +31,7 @@ signal closed()
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 
-const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const CHAR_LABELS := {
 	"cyt": "on9 man",
 	"john": "John Ma",
@@ -39,6 +39,7 @@ const CHAR_LABELS := {
 	"paksum": "justsome",
 	"fulk": "Fulk",
 	"yoga": "Yoga",
+	"boatship": "Boatship",
 }
 
 const BLUR_SHADER := """
@@ -77,6 +78,7 @@ var _room_code_lbl: Label
 var _room_status_lbl: Label
 var _players_box: VBoxContainer
 var _char_buttons: Dictionary = {}
+var _char_scroll: ScrollContainer
 var _ready_btn: Button
 var _start_btn: Button
 var _mode_row: HBoxContainer
@@ -400,13 +402,31 @@ func _build_room_panel() -> void:
 	UiStyle.style_label(char_hdr, 22, Color(1.0, 0.86, 0.38), 7)
 	right_col.add_child(char_hdr)
 
+	# Scrollable character picker: with 7 characters the list can be taller than
+	# the room panel, so keep it in a vertical ScrollContainer (mouse wheel /
+	# drag) instead of clipping the last entries.
+	var char_scroll := ScrollContainer.new()
+	char_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	char_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	char_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	char_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	char_scroll.follow_focus = true
+	right_col.add_child(char_scroll)
+	_char_scroll = char_scroll
+
+	var char_list := VBoxContainer.new()
+	char_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	char_list.add_theme_constant_override("separation", 8)
+	char_scroll.add_child(char_list)
+
 	for cid in CHAR_ORDER:
 		var cbtn := Button.new()
 		cbtn.text = CHAR_LABELS[cid]
 		cbtn.custom_minimum_size = Vector2(0, 44)
+		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UiStyle.style_button(cbtn, Color(0.20, 0.26, 0.38), 20, 7)
 		cbtn.pressed.connect(func() -> void: _on_pick_character(cid))
-		right_col.add_child(cbtn)
+		char_list.add_child(cbtn)
 		_char_buttons[cid] = cbtn
 
 	# Bottom bar
@@ -566,6 +586,9 @@ func _refresh_char_buttons() -> void:
 			20,
 			7
 		)
+		# Keep the selected entry in view when the picker scrolls.
+		if active and _char_scroll != null and is_instance_valid(_char_scroll):
+			_char_scroll.call_deferred("ensure_control_visible", btn)
 
 
 func _update_room_buttons() -> void:

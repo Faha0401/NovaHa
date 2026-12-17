@@ -430,7 +430,7 @@ func _fill_end_screen() -> void:
 		if nm.length() > 12:
 			nm = nm.substr(0, 12)
 		var ch: String = str(r.get("char", ""))
-		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]:
+		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]:
 			if ch == cid:
 				ch = ch.capitalize()
 				break
@@ -715,7 +715,7 @@ func _fill_scoreboard() -> void:
 		if nm.length() > 12:
 			nm = nm.substr(0, 12)
 		var ch: String = str(r.get("char", ""))
-		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]:
+		for cid in ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]:
 			if ch == cid:
 				ch = ch.capitalize()
 				break
