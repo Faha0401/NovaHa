@@ -2,7 +2,7 @@
 
 3D multiplayer battle royale in one small, smashable city block. Godot 4.8, **GL Compatibility renderer** (the project has to run in a browser, so don't switch renderers).
 
-Design doc: [docs/NovaHa-GDD.md](docs/NovaHa-GDD.md).
+Design doc: [docs/NovaHa-GDD.md](docs/NovaHa-GDD.md). **New agent / new contributor?** Start with [docs/agent-onboarding.md](docs/agent-onboarding.md) (branch & pull workflow, the shared `AGENT_SYNC.md` board, lock protocol, verification and release steps).
 
 ## Run it
 
@@ -12,7 +12,7 @@ You spawn in a city block — a plaza fountain in the middle, eight breakable
 buildings in two compact rows ahead of the spawn (front row z=14: A, C, H, B, D;
 back row z=6: E, F, G; 4.2 m spacing), boundary blocks at the map ends, some
 crates to jump on. Each building instance is scaled to 1/3 of the 5× scene
-(A/B ≈2.6 m, C–G ≈3.8 m, H ≈4.9 m tall). Six playable characters with abilities;
+(A/B ≈2.6 m, C–G ≈3.8 m, H ≈4.9 m tall). Seven playable characters with abilities;
 the lobby room layer (WebSocket room server + `NetSession` autoload) and an **authoritative-host in-game sync prototype** (`NetGame`, host-validated positions + world-damage routing) are wired — see "Multiplayer room layer" below and [docs/multiplayer-plan.md](docs/multiplayer-plan.md) §7–§9. PvP matches (Battle Royale with shrinking zone, or Brawl deathmatch; 100 HP, health packs, respawn) are implemented by `scripts/net/game_mode.gd` — see “PvP match layer” below and [docs/pvp-spec.md](docs/pvp-spec.md).
 
 The block is a regular static scene, `scenes/world/city.tscn` (instanced under
