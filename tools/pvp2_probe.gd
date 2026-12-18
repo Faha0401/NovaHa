@@ -224,11 +224,15 @@ func _run() -> void:
 		_gm.call("local_attack_hit", tpos, 1.5, 60.0, "john_cross")
 		await create_timer(0.35).timeout
 		_ok("local_hit_confirmed_fired", _hit_confirmed)
-		_ok("hit_deals_5", is_equal_approx(float(_gm.call("get_hp", target)), 95.0), str(_gm.call("get_hp", target)))
+		_ok("hit_deals_7", is_equal_approx(float(_gm.call("get_hp", target)), 93.0), str(_gm.call("get_hp", target)))
 		# Kill the target and check the end state / winner camera / score panel.
+		# 2026-12-18 PvP table: ult 40 + police car 22 + spin 20 + envelope 17
+		# = 99 >= the remaining 93 HP (fulk_slam alone is only 12 now).
 		await create_timer(0.5).timeout
-		tpos = ng.call("pvp_peer_position", target) if ng != null else tpos
-		_gm.call("local_attack_hit", tpos, 2.0, 100.0, "fulk_slam")
+		for w in ["fulk_ult_slam", "police_car", "boatship_comb_spin", "paksum_envelope"]:
+			tpos = ng.call("pvp_peer_position", target) if ng != null else tpos
+			_gm.call("local_attack_hit", tpos, 2.0, 100.0, w)
+			await create_timer(0.15).timeout
 		if not await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "ended", 6000):
 			_ok("ended", false)
 		else:

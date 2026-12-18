@@ -24,6 +24,7 @@ extends Node
 ##   join_room(target, player_name, char_id)  # target = "CODE" | "IP:PORT" | "ws://..."
 ##   leave_room(), list_rooms(), set_ready(bool), set_character(id)
 ##   request_start(), send_game(dict), disconnect_server()
+##   start_solo(char_id), end_solo(), is_solo()  # offline training, no room
 ##   is_connected_server(), is_in_room(), is_host(), my_id(), room_code(), my_char()
 ## Signals:
 ##   status_changed(status), room_updated(room), rooms_updated(rooms),
@@ -64,6 +65,8 @@ var _rooms: Array = []
 var _local_name: String = "Player"
 var _local_char: String = "cyt"
 var _apply_char_pending: bool = false
+## Solo/training session: main.tscn runs offline for one player, with no room.
+var _solo: bool = false
 var _overlay: Control = null
 var _overlay_hooked: bool = false
 var _last_list_ms: int = 0
@@ -104,6 +107,7 @@ func default_server_url() -> String:
 
 
 func create_room(player_name: String, char_id: String) -> void:
+	_solo = false
 	_local_name = _clean_name(player_name)
 	_local_char = _clean_char(char_id)
 	var url := default_server_url()
@@ -130,6 +134,7 @@ func room_mode() -> String:
 
 
 func join_room(target: String, player_name: String, char_id: String) -> void:
+	_solo = false
 	_local_name = _clean_name(player_name)
 	_local_char = _clean_char(char_id)
 	var resolved := resolve_target(target)
@@ -194,6 +199,29 @@ func disconnect_server() -> void:
 	_room = {}
 	_apply_char_pending = false
 	_set_status("idle")
+
+
+## Solo / training: play main.tscn offline for one player. No server is
+## contacted and no room exists, so GameMode / NetGame stay idle (their
+## session checks require `is_in_room()`); the local player can move, use
+## skills and break the world on their own. `char_id` (when given) is applied
+## to the Player once main.tscn is up.
+func start_solo(char_id: String = "") -> void:
+	disconnect_server()
+	_solo = true
+	if char_id != "":
+		_local_char = _clean_char(char_id)
+	_apply_char_pending = true
+
+
+## Leave solo training (back on the title screen, or when entering a real room).
+func end_solo() -> void:
+	_solo = false
+	_apply_char_pending = false
+
+
+func is_solo() -> bool:
+	return _solo
 
 
 func is_connected_server() -> bool:
@@ -360,6 +388,7 @@ func _handle_message(msg: Dictionary) -> void:
 		"welcome":
 			_client_id = int(msg.get("id", 0))
 		"room":
+			_solo = false
 			var old_ids: Array = _room_player_ids()
 			_room = msg.get("room", {})
 			var new_ids: Array = _room_player_ids()
@@ -382,6 +411,7 @@ func _handle_message(msg: Dictionary) -> void:
 			rooms_updated.emit(_rooms)
 			_overlay_call("set_available_rooms", [_rooms])
 		"started":
+			_solo = false
 			_room = msg.get("room", {})
 			_room["started"] = true
 			_update_overlay_room()

@@ -8,7 +8,9 @@ extends Node3D
 
 @export var speed: float = 16.0
 @export var damage: float = 40.0
-@export var hit_radius: float = 0.40
+## Scaled up ~3x together with the visual comb (Model scale 4.35 in the
+## scene) so the hit sphere matches what the player sees.
+@export var hit_radius: float = 0.70
 @export var lifetime: float = 1.4
 @export var tumble_speed: float = 14.0
 ## Set on copies spawned on other clients to mirror another player's throw:

@@ -207,8 +207,15 @@ func _end_rows_shown() -> int:
 		return 0
 	var c := 0
 	for r in (rows as Array):
-		if r is Label and (r as Label).visible:
-			c += 1
+		# 2026-12-18: the HUD table is a grid now — each row is an Array of cell
+		# Labels (scoreboard grid commit) instead of one Label per row. Accept
+		# both shapes so the probe still counts visible rows.
+		if r is Label:
+			if (r as Label).visible:
+				c += 1
+		elif r is Array and (r as Array).size() > 0 and (r as Array)[0] is Label:
+			if ((r as Array)[0] as Label).visible:
+				c += 1
 	return c
 
 
@@ -337,9 +344,12 @@ func _host_main() -> void:
 	await _wait_time(0.2)
 	_ok("host_cyt_clip_started", str(_get_player().get("_action_clip")) != "", str(_get_player().get("_action_clip")))
 	# 4) Kill the client -> BR ends -> EndScreen on host must be VICTORY.
+	# 2026-12-18 PvP table: fulk_slam is only 12, so kill with a burst of
+	# distinct weapons (40 + 22 + 20 + 17 + 12 = 111 >= 100 HP).
 	await _wait_time(0.7)
 	var center := _peer_pos(_client_id)
-	_gm.call("local_attack_hit", center, 2.2, 120.0, "fulk_slam")
+	for w in ["fulk_ult_slam", "police_car", "boatship_comb_spin", "paksum_envelope", "fulk_slam"]:
+		_gm.call("local_attack_hit", center, 2.2, 120.0, w)
 	var ended := await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "ended", 5000)
 	_ok("host_match_ended", ended, str(_gm.call("get_state")))
 	var shown := await _wait_until(func() -> bool: return _end_visible(), 3000)

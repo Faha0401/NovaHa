@@ -660,7 +660,9 @@ func _update(delta: float) -> void:
 	else:
 		_center_lbl.text = ""
 		_sub_lbl.text = ""
-		if Input.is_key_pressed(KEY_TAB):
+		# Remappable via Settings > CONTROLS ("scoreboard" action, default Tab).
+		# The fallback keeps the scoreboard working if the action is missing.
+		if (Input.is_action_pressed("scoreboard") if InputMap.has_action("scoreboard") else Input.is_key_pressed(KEY_TAB)):
 			show_score = true
 
 	_score_panel.visible = show_score

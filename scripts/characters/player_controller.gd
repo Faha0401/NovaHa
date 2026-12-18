@@ -230,6 +230,9 @@ const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const ColaOverlayScript := preload("res://scripts/ui/cola_overlay.gd")
 const SkillHudScript := preload("res://scripts/ui/skill_hud.gd")
 const PvpHudScript := preload("res://scripts/ui/pvp_hud.gd")
+# Shared user settings (mouse sensitivity + remappable keys in user://settings.cfg).
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
+const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 
 var _char_id: String = "cyt"
 var _john: Node3D = null
@@ -291,6 +294,12 @@ var _steps := preload("res://scripts/characters/footsteps.gd").new()
 
 func _ready() -> void:
 	add_to_group("playable")
+	# Loads user://settings.cfg (key bindings, mouse sensitivity) and installs
+	# the in-game cursor overlay. Must run before the HUDs are built so every
+	# runtime InputMap action (descend, first_person, pause, scoreboard, ...)
+	# exists by the time the HUDs / pause menu poll it.
+	SettingsStore.ensure_loaded()
+	GameCursorScript.ensure(get_tree())
 	_ensure_descend_action()
 
 	_pivot.position.y = camera_height
@@ -852,23 +861,37 @@ func is_stunned() -> bool:
 	return _stun_left > 0.0
 
 
+## Applies one mouse-look delta to the camera pivot. Mouse sensitivity from
+## Settings (user://settings.cfg, default 1.0) multiplies the same yaw/pitch
+## delta used by both the first-person and third-person camera, so it applies
+## to both views.
+func _apply_mouse_look(relative: Vector2) -> void:
+	var look_sensitivity: float = mouse_sensitivity * SettingsStore.get_sensitivity()
+	_yaw -= relative.x * look_sensitivity
+	var limits := _pitch_limits()
+	_pitch = clampf(
+		_pitch - relative.y * look_sensitivity,
+		limits.x,
+		limits.y,
+	)
+	_apply_camera_rotation()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var motion := event as InputEventMouseMotion
-		_yaw -= motion.relative.x * mouse_sensitivity
-		var limits := _pitch_limits()
-		_pitch = clampf(
-			_pitch - motion.relative.y * mouse_sensitivity,
-			limits.x,
-			limits.y,
-		)
-		_apply_camera_rotation()
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode >= KEY_1 and event.physical_keycode < KEY_1 + CHARACTER_ORDER.size() and not _pvp_lock_switching():
-		select_character(CHARACTER_ORDER[event.physical_keycode - KEY_1])
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
-		set_first_person(not _first_person)
-	elif event is InputEventKey and event.is_action_pressed("ui_cancel"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_apply_mouse_look((event as InputEventMouseMotion).relative)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		# All keys below are remappable InputMap actions (settings_store.gd):
+		# first_person = V, pause = Esc, character_1..character_7 = 1..7.
+		if event.is_action_pressed("first_person"):
+			set_first_person(not _first_person)
+		elif InputMap.has_action("pause") and event.is_action_pressed("pause"):
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not _pvp_lock_switching():
+			for i in range(CHARACTER_ORDER.size()):
+				if event.is_action_pressed("character_%d" % (i + 1)):
+					select_character(CHARACTER_ORDER[i])
+					break
 	elif event.is_action_pressed("attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 			play_attack()

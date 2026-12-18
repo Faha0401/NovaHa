@@ -37,7 +37,8 @@ maps them to ids through its `FILES` table.
 | `sfx_john_ult_cast` | `P2/Johnma_Ult.wav` | 44.1 kHz mono, 10.75 s — **also used as John's looping ult music** (`Music.play_ult_theme("john", …)`) |
 | `sfx_yoga_drink` | `P2/yoga_drink.wav` | 44.1 kHz mono, 1.85 s |
 | `sfx_vomit_splat` | `P2/vomit.wav` | 44.1 kHz stereo, 1.07 s |
-| `sfx_police_car_launch` | `P2/police.wav` | 44.1 kHz stereo, 11.18 s — plays at the police car spawn point |
+| `sfx_police_car_launch` | `sfx_police_car_launch.wav` (synthesized by `tools/make_police_siren.py`) | 48 kHz mono, 1.10 s — one-shot whoop played at the police car spawn point |
+| `sfx_police_siren` | `sfx_police_siren.wav` (synthesized by `tools/make_police_siren.py`) | 48 kHz mono, 2.40 s loop (hi-lo 990/660 Hz) — 3D siren following the car (`police_car.gd` `Siren`, 65 m range) |
 | `sfx_pickup_heal` | `P2/minecraft-pickup.wav` | 48 kHz stereo, 0.58 s |
 | `sfx_victory` | `P2/Winning.wav` | 44.1 kHz stereo, 2.04 s |
 | `sfx_defeat` | `P2/losing_sound.wav` | 48 kHz stereo, 2.11 s |

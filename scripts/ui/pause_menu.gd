@@ -9,6 +9,8 @@ extends CanvasLayer
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
+const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 
 const BLUR_SHADER := """
 shader_type canvas_item;
@@ -40,13 +42,17 @@ var _controls_panel: PanelContainer
 
 func _ready() -> void:
 	layer = 30
+	# Loads user://settings.cfg (key bindings + mouse sensitivity) and makes
+	# sure the in-game cursor / runtime InputMap actions exist.
+	SettingsStore.ensure_loaded()
+	GameCursorScript.ensure(get_tree())
 	SettingsPanelScript.apply_saved_graphics(get_tree())
 	_build_ui()
 	_set_open(false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if event is InputEventKey and event.pressed and not event.echo and InputMap.has_action("pause") and event.is_action_pressed("pause"):
 		if _settings_panel.visible or _controls_panel.visible:
 			_show_main_pause()
 		else:

@@ -7,4 +7,4 @@
 script = ExtResource("1_script")
 
 [node name="Model" parent="." instance=ExtResource("2_model")]
-transform = Transform3D(1.45, 0, 0, 0, 1.45, 0, 0, 0, 1.45, 0, 0, 0)
+transform = Transform3D(4.35, 0, 0, 0, 4.35, 0, 0, 0, 4.35, 0, 0, 0)

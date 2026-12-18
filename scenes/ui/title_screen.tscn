@@ -1,7 +1,6 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/title_screen.gd" id="1_title"]
-[ext_resource type="PackedScene" path="res://scenes/world/city.tscn" id="2_city"]
 [ext_resource type="Theme" path="res://assets/ui/cartoon_theme.tres" id="3_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
 
@@ -34,8 +33,6 @@ environment = SubResource("Env")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.8253356, -0.45928895, 0.328443, 0, 0.5816831, 0.8134155, -0.5646425, -0.6713408, 0.4800838, 0, 0, 0)
 shadow_enabled = true
-
-[node name="City" parent="." instance=ExtResource("2_city")]
 
 [node name="CharacterAnchor" type="Node3D" parent="."]
 transform = Transform3D(0.921061, 0, -0.389418, 0, 1, 0, 0.389418, 0, 0.921061, 0.95, 0.122, 29.2)
@@ -100,10 +97,9 @@ text = "CREATE ROOM"
 custom_minimum_size = Vector2(400, 74)
 text = "JOIN ROOM"
 
-[node name="ComingSoon1" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
-custom_minimum_size = Vector2(400, 64)
-disabled = true
-text = "COMING SOON"
+[node name="TrainingButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
+custom_minimum_size = Vector2(400, 74)
+text = "TRAINING"
 
 [node name="ComingSoon2" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
 custom_minimum_size = Vector2(400, 64)

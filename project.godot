@@ -12,8 +12,10 @@ config_version=5
 
 config/name="NovaHa"
 config/description="3D multiplayer battle royale in a smashable city block."
-run/main_scene="res://scenes/ui/title_screen.tscn"
+run/main_scene="res://scenes/ui/loading_screen.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
+boot_splash/bg_color=Color(0.45, 0.7, 0.93, 1)
+boot_splash/image="res://assets/ui/boot_splash.png"
 config/icon="res://icon.svg"
 
 [autoload]

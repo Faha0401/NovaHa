@@ -15,6 +15,7 @@ const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
 
 const SLIDE_OFF_X := -580.0
+const CITY_SCENE := "res://scenes/world/city.tscn"
 
 const CHARACTER_MODELS: Dictionary = {
 	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
@@ -27,7 +28,6 @@ const CHARACTER_MODELS: Dictionary = {
 }
 
 @onready var _char_anchor: Node3D = $CharacterAnchor
-@onready var _city: Node3D = $City
 @onready var _camera: Camera3D = $TitleCamera
 @onready var _theme_root: Control = $UI/ThemeRoot
 @onready var _title_label: Label = $UI/ThemeRoot/LeftColumn/TitleLabel
@@ -38,16 +38,18 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _quit_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/QuitButton
 @onready var _create_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/CreateRoomButton
 @onready var _join_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/JoinRoomButton
-@onready var _coming1_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/ComingSoon1
+@onready var _training_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/TrainingButton
 @onready var _coming2_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/ComingSoon2
 @onready var _back_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/BackButton
 @onready var _controls_btn: Button = $UI/ThemeRoot/ControlsButton
 @onready var _modal_backdrop: ColorRect = $UI/ThemeRoot/ModalBackdrop
 @onready var _modal_center: CenterContainer = $UI/ThemeRoot/ModalCenter
 
-var _settings_panel: PanelContainer
-var _controls_panel: PanelContainer
+var _settings_panel: PanelContainer = null
+var _controls_panel: PanelContainer = null
 var _lobby_overlay: Control
+var _city: Node3D = null
+var _city_loading: bool = false
 var _current_char_id: String = "cyt"
 var _base_yaw: float = -0.40
 var _time: float = 0.0
@@ -55,13 +57,53 @@ var _slide_tween: Tween = null
 
 
 func _ready() -> void:
+	# Back on the title screen: any solo training session is over.
+	if has_node("/root/NetSession") and NetSession.has_method("end_solo"):
+		NetSession.end_solo()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SettingsPanelScript.apply_saved_graphics(get_tree())
-	_strip_title_city_colliders()
+	_start_city_background()
 	if _camera != null:
 		_camera.look_at(Vector3(-0.05, 1.38, 28.9), Vector3.UP)
 	_spawn_random_character()
 	_setup_ui()
+
+
+## The city backdrop is by far the heaviest part of the title screen (thousands
+## of nodes). `_ready` only builds the light UI shell and never waits for the
+## city: the scene is loaded synchronously two frames later, so the menu paints
+## first and then the backdrop appears. (It used to be an embedded instance in
+## title_screen.tscn, which made every title load pay for the whole city up
+## front. load_threaded_request() was tried, but Godot cannot compile a scene's
+## scripts on a worker thread — the first load printed "Parse Error: Failed"
+## and silently dropped the city, so it was reverted to a deferred sync load.)
+func _start_city_background() -> void:
+	if _city != null or _city_loading:
+		return
+	_city_loading = true
+	_load_city_deferred()
+
+
+func _load_city_deferred() -> void:
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	_city_loading = false
+	_add_city_background(load(CITY_SCENE) as PackedScene)
+
+
+func _add_city_background(packed: PackedScene) -> void:
+	if _city != null or packed == null:
+		return
+	_city = packed.instantiate() as Node3D
+	if _city == null:
+		return
+	_city.name = "City"
+	add_child(_city)
+	_strip_title_city_colliders()
 
 
 func _strip_title_city_colliders() -> void:
@@ -110,7 +152,7 @@ func _setup_ui() -> void:
 
 	UiStyle.style_button(_create_room_btn, Color(0.22, 0.76, 0.34), 34, 11)
 	UiStyle.style_button(_join_room_btn, Color(0.22, 0.56, 0.92), 34, 11)
-	UiStyle.style_button(_coming1_btn, Color(0.35, 0.37, 0.42), 28, 9)
+	UiStyle.style_button(_training_btn, Color(0.95, 0.62, 0.14), 34, 11)
 	UiStyle.style_button(_coming2_btn, Color(0.35, 0.37, 0.42), 28, 9)
 	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
 
@@ -129,17 +171,10 @@ func _setup_ui() -> void:
 	_controls_btn.pressed.connect(_on_controls_pressed)
 	_create_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_create_room(_current_char_id))
 	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
+	_training_btn.pressed.connect(_on_training_pressed)
 
-	_settings_panel = SettingsPanelScript.new()
-	_settings_panel.visible = false
-	_settings_panel.closed.connect(_close_modals)
-	_modal_center.add_child(_settings_panel)
-
-	_controls_panel = ControlsPanelScript.new()
-	_controls_panel.visible = false
-	_controls_panel.closed.connect(_close_modals)
-	_modal_center.add_child(_controls_panel)
-
+	# Settings / Controls panels are built on first use (see _ensure_settings_panel
+	# and _ensure_controls_panel) so the title's first frame stays light.
 	_lobby_overlay = LobbyOverlayScript.new()
 	_lobby_overlay.character_selected.connect(_set_preview_character)
 	_theme_root.add_child(_lobby_overlay)
@@ -158,18 +193,47 @@ func _slide_menu(outgoing: Control, incoming: Control) -> void:
 	_slide_tween.tween_property(incoming, "position:x", 0.0, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func _on_training_pressed() -> void:
+	# Solo training: play main.tscn offline (no room / server) with the previewed character.
+	NetSession.start_solo(_current_char_id)
+	Music.play_combat()
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
 func _on_settings_pressed() -> void:
+	_ensure_settings_panel()
 	_modal_backdrop.visible = true
 	_modal_center.visible = true
+	if _controls_panel != null:
+		_controls_panel.visible = false
 	_settings_panel.visible = true
-	_controls_panel.visible = false
 
 
 func _on_controls_pressed() -> void:
+	_ensure_controls_panel()
 	_modal_backdrop.visible = true
 	_modal_center.visible = true
+	if _settings_panel != null:
+		_settings_panel.visible = false
 	_controls_panel.visible = true
+
+
+func _ensure_settings_panel() -> void:
+	if _settings_panel != null and is_instance_valid(_settings_panel):
+		return
+	_settings_panel = SettingsPanelScript.new()
 	_settings_panel.visible = false
+	_settings_panel.closed.connect(_close_modals)
+	_modal_center.add_child(_settings_panel)
+
+
+func _ensure_controls_panel() -> void:
+	if _controls_panel != null and is_instance_valid(_controls_panel):
+		return
+	_controls_panel = ControlsPanelScript.new()
+	_controls_panel.visible = false
+	_controls_panel.closed.connect(_close_modals)
+	_modal_center.add_child(_controls_panel)
 
 
 func _on_quit_pressed() -> void:

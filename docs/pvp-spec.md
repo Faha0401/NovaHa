@@ -202,10 +202,13 @@ Implemented in `scripts/net/game_mode.gd` (node `GameMode` under `scenes/main.ts
 `mode` change by host before start / in the room wire), and PvP hooks in
 `scripts/characters/player_controller.gd` + every attack script via
 `scripts/world/world_damage.gd` (`weapon` label). PvP damage table is
-`GameMode.PVP_DAMAGE` (normal attacks 5; john_cross 60, yoga_beer 60,
-fulk_punch 110, fulk_slam 140, fulk_ult_slam 230, kaho_laser 45,
-kaho_robot_dash 80, kaho_robot_boom 150, paksum_envelope 90, cyt_slam 60,
-police_car 150, boatship_comb 5, boatship_comb_spin 15). Damage while stunned still applies; respawn protection blocks
+`GameMode.PVP_DAMAGE` (rebalanced 2026-12-18: every normal attack 7 — `john_cross`,
+`yoga_beer`, `boatship_comb`, `fulk_punch`, `kaho_laser`, `cyt_slam`;
+specials/ults — `boatship_comb_spin` 20, `fulk_slam` 12, `fulk_ult_slam` 40,
+`kaho_robot_boom` 25, `paksum_envelope` 17, `police_car` 22. `kaho_robot_dash` was
+removed: a spider-bot's dash is movement only — only its explosion deals damage).
+PvE world damage is unchanged (150 for the robot explosion, 140/230 Fulk slams).
+Damage while stunned still applies; respawn protection blocks
 it. Spectating: camera follows the first alive other player. HUD signals are
 listed in README “PvP match layer” / §7.
 

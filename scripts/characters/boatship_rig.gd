@@ -39,7 +39,9 @@ const SPILL_POUR_END := 0.95
 const SPIN_TIME := 0.60
 const SPIN_HIT := 0.20
 const ULT_TIME := 10.0
-const COMB_HELD_SCALE := 1.45
+## Normal-attack comb is ~3x its old size (was 1.45) to read clearly on
+## screen; the thrown projectile uses the same scale (comb_projectile.tscn).
+const COMB_HELD_SCALE := 4.35
 const COMB_BIG_SCALE := 11.5
 
 const BONE_SUFFIXES: Array = [

@@ -3,6 +3,9 @@
 # Runs the whole PvP regression suite end to end:
 #   net_probe      single process (starts its own in-process room server on 17777)
 #   sfx_probe      single process (audio ids / 3D mono / button hook)
+#   police_sound_probe  single process (3D siren follows the police car, launch whoop, remote car)
+#   ui_settings_probe   single process (sensitivity, key rebinding, custom cursor, pause ESC stack)
+#   training_probe single process (title TRAINING button, solo start, offline world damage, 1-7 switch)
 #   perf_probe     single process (cold spawns, city counts, cosmetic caps / pooling)
 #   desync_probe   host + client
 #   pvp_probe      host + client, modes br, brawl, brzone
@@ -10,6 +13,7 @@
 #   lifecycle_probe  host + client, modes spawn, sudden, leave, spectate
 #                  (spectate also spawns a second client process)
 #   fx_probe       host + client
+#   hit_probe      host + client (swept hits, rewind, occlusion, dedupe)
 #
 # One local room server (scenes/net/room_server.tscn) is started for the
 # multi-process probes on a free local port and NOVAHA_SERVER is set for them.
@@ -271,6 +275,31 @@ function Invoke-SfxProbe {
 	Write-ProbeResult "sfx_probe" $sw.Elapsed.TotalSeconds $checks $notes
 }
 
+# Generic single-process probe (police siren, training field, settings/cursor):
+# passes when the script exits 0 and prints its final result line.
+function Invoke-ScriptProbe {
+	param([string]$Name, [string]$Script, [string]$ResultPattern)
+	$dir = Join-Path $script:workDir $Name
+	New-Item -ItemType Directory -Path $dir -Force | Out-Null
+	$log = Join-Path $dir ($Name + ".log")
+	$err = Join-Path $dir ($Name + ".err")
+	$argLine = "--headless --path " + (Q $script:root) + " --script " + $Script
+	$sw = [System.Diagnostics.Stopwatch]::StartNew()
+	$p = Start-GodotProc $argLine $log $err
+	$w = Wait-Procs @($p) $TimeoutSec
+	$sw.Stop()
+	$checks = @()
+	$resultSeen = $false
+	if (Test-Path -LiteralPath $log) {
+		$resultSeen = [bool](Select-String -LiteralPath $log -Pattern $ResultPattern -Quiet -ErrorAction SilentlyContinue)
+	}
+	$exitText = Get-ExitText $p
+	if ($w.TimedOut) { $checks += New-Check ($Name + "/timeout") $false ("hung process killed after {0}s" -f $TimeoutSec) }
+	$checks += New-Check ($Name + "/result") $resultSeen ("result line missing (exit $exitText)") ""
+	$checks += New-Check ($Name + "/exit0") ($exitText -eq "0") ("exit $exitText") ""
+	Write-ProbeResult $Name $sw.Elapsed.TotalSeconds $checks @()
+}
+
 function Invoke-PerfProbe {
 	$dir = Join-Path $script:workDir "perf_probe"
 	New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -416,6 +445,9 @@ try {
 	}
 	Invoke-NetProbe
 	Invoke-SfxProbe
+	Invoke-ScriptProbe -Name "police_sound_probe" -Script "tools/police_sound_probe.gd" -ResultPattern 'RESULT \d+/\d+'
+	Invoke-ScriptProbe -Name "ui_settings_probe" -Script "tools/ui_settings_probe.gd" -ResultPattern '\d+/\d+ checks passed'
+	Invoke-ScriptProbe -Name "training_probe" -Script "tools/training_probe.gd" -ResultPattern '\[training\] RESULT \d+/\d+'
 	Invoke-PerfProbe
 	$script:serverProc = Start-RoomServer $Port
 	$env:NOVAHA_SERVER = "ws://127.0.0.1:$Port"

@@ -326,6 +326,15 @@ func _collect_client2() -> void:
 		_checks.append({"n": "c2_" + str(c.get("n", "?")), "ok": bool(c.get("ok", false)), "d": str(c.get("d", ""))})
 
 
+## Kill a full-HP player through the PvP damage table (2026-12-18: normal
+## attacks 7, fulk_slam only 12, so one slam no longer kills 100 HP). Five
+## distinct weapons -> 40 + 22 + 20 + 17 + 12 = 111 >= 100, and distinct weapon
+## ids never share the host's per-(attacker, target, weapon) hit cooldown.
+func _burst_kill(center: Vector3, radius: float = 2.0) -> void:
+	for w in ["fulk_ult_slam", "police_car", "boatship_comb_spin", "paksum_envelope", "fulk_slam"]:
+		_gm.call("local_attack_hit", center, radius, 100.0, w)
+
+
 # ---------------------------------------------------------------- spawn (BR)
 
 func _host_spawn() -> void:
@@ -390,7 +399,7 @@ func _host_spawn() -> void:
 	await _wait_time(0.8)
 	var cpos := _peer_pos(_client_id)
 	_ok("host_sees_client_position", cpos != Vector3.ZERO, str(cpos))
-	_gm.call("local_attack_hit", cpos, 2.0, 100.0, "fulk_slam")
+	_burst_kill(cpos, 2.0)
 	if not await _wait_until(func() -> bool: return str(_gm.call("get_state")) == "ended", 2500):
 		_ok("host_match_ended", false, str(_gm.call("get_state")))
 		return
@@ -553,6 +562,7 @@ func _host_sudden() -> void:
 	var sd_ms := Time.get_ticks_msec()
 	var t_ring0 := -1.0
 	var t_host_hurt := -1.0
+	var host_hurt_diag := ""
 	var t_client_dead := -1.0
 	var ring_mid := -1.0
 	var host_hp_mid := -1.0
@@ -575,6 +585,11 @@ func _host_sudden() -> void:
 			break
 		sim_t += float(_gm.get_physics_process_delta_time())
 		var t := sim_t
+		# Keep the host pinned at the ring centre (the final centre is random per
+		# run, so on an uneven spot the character can slide a few cm per second;
+		# once the ring is tiny that drift would count as "outside" before zero).
+		if is_instance_valid(pl) and bool(_gm.call("is_alive", _host_id)):
+			pl.global_position = Vector3(center.x, 1.2, center.z)
 		var r: float = float(_gm.call("get_zone_radius"))
 		var sdleft: float = float(_gm.call("get_zone_shrink_left"))
 		var hhp: float = float(_gm.call("get_hp", _host_id))
@@ -591,6 +606,9 @@ func _host_sudden() -> void:
 			t_ring0 = t
 		if t_host_hurt < 0.0 and hhp < 219.9:
 			t_host_hurt = t
+			var hpos = _gm.call("_peer_position", _host_id)
+			if hpos != null:
+				host_hurt_diag = " d=%.2f r=%.2f" % [Vector2(hpos.x - center.x, hpos.z - center.z).length(), r]
 		if t_client_dead < 0.0 and not bool(_gm.call("is_alive", _client_id)):
 			t_client_dead = t
 		if st == "ended":
@@ -608,7 +626,7 @@ func _host_sudden() -> void:
 	_ok("host_inside_takes_no_damage_while_ring_open", host_hp_mid == 220.0, "host_hp@10s=%.1f" % host_hp_mid)
 	_ok("ring_closes_to_zero", t_ring0 >= 0.0 and min_radius_seen <= 0.05, "t_ring0=%.2fs min_r=%.3f" % [t_ring0, min_radius_seen])
 	_ok("ring_zero_at_about_20s", t_ring0 >= 19.5 and t_ring0 <= 20.8, "t_ring0=%.2fs" % t_ring0)
-	_ok("host_inside_hurt_after_zero_ring", t_host_hurt >= 19.5 and t_host_hurt <= 22.0, "t_host_hurt=%.2fs" % t_host_hurt)
+	_ok("host_inside_hurt_after_zero_ring", t_host_hurt >= 19.5 and t_host_hurt <= 22.0, "t_host_hurt=%.2fs%s" % [t_host_hurt, host_hurt_diag])
 	_ok("client_dead_by_zone_after_zero_ring", client_dead and t_client_dead >= 20.0 and t_client_dead <= 24.0, "t_client_dead=%.2fs" % t_client_dead)
 	_ok("host_survives_and_wins", host_alive_at_end and host_hp_at_client_death > 150.0 and host_hp_at_client_death < 220.0, "host_hp=%.1f" % host_hp_at_client_death)
 	var res: Dictionary = _gm.call("get_result")
@@ -782,7 +800,7 @@ func _host_spectate() -> void:
 	# 1) Kill client2: brawl continues, host gets a kill, client2 spectates host.
 	var c2pos := _peer_pos(_client2_id)
 	_ok("host_sees_client2_position", c2pos != Vector3.ZERO, str(c2pos))
-	_gm.call("local_attack_hit", c2pos, 2.5, 100.0, "fulk_slam")
+	_burst_kill(c2pos, 2.5)
 	await _wait_time(0.25)
 	_ok("client2_killed", not bool(_gm.call("is_alive", _client2_id)) and int(_gm.call("get_deaths", _client2_id)) == 1)
 	_ok("host_kill_counted", int(_gm.call("get_kills", _host_id)) == 1, str(_gm.call("get_kills", _host_id)))

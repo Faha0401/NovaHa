@@ -90,7 +90,7 @@ const POS_HISTORY := 0.65
 const WORLD_BLOCK_MASK := 17
 ## Weapons that hit every eligible target along one action (each target once).
 ## Cross / beer / the like are single-target: the action ends at the first hit.
-const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_dash", "kaho_robot_boom", "police_car"]
+const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_boom", "police_car"]
 ## Longest sweep segment a client may report in one message (metres). A car at
 ## 34 m/s reports ~1 m per message; this only rejects absurd jumps.
 const MAX_SWEEP_LEN := 12.0
@@ -136,25 +136,28 @@ const PACK_POINTS: Array[Vector3] = [
 ]
 
 # PvP damage table per attack script (weapon string -> damage).
-# Filled answer m13636: normal attacks deal a flat 5 damage to players, and
-# Paksum's ult snake strafe does NOT damage players (only its dash/envelope /
-# the listed specials keep the numbers below).
-# Weapons not in this table (e.g. "john_shield", "yoga_vomit", "paksum_strafe")
-# deal no player damage at all.
+# Updated 2026-12-18: every normal attack deals a flat 7 damage to players;
+# Boatship's ult spin 20, Fulk's Q ground slam 12, Fulk's R ult 40, Kaho's
+# robot explosion 25 (all summoned robots share the "kaho_robot_boom" id),
+# Paksum's special melee envelope 17 and Cyt's police car 22.
+# Kaho's robot dash deals NO player damage at all (the robot only moves during
+# the dash and hurts players only with its explosion), so "kaho_robot_dash" is
+# not in this table. Paksum's ult snake strafe still does NOT damage players.
+# Weapons not in this table (e.g. "john_shield", "yoga_vomit", "paksum_strafe",
+# "kaho_robot_dash") deal no player damage at all.
 const PVP_DAMAGE := {
-	"john_cross": 5.0,          # normal attack
-	"yoga_beer": 5.0,           # normal attack
-	"boatship_comb": 5.0,       # normal attack
-	"boatship_comb_spin": 15.0, # ultimate spinning slash
-	"fulk_punch": 5.0,          # normal attack
-	"fulk_slam": 140.0,         # special
-	"fulk_ult_slam": 230.0,     # ult
-	"kaho_laser": 5.0,          # normal attack
-	"kaho_robot_dash": 80.0,    # robot charge
-	"kaho_robot_boom": 150.0,   # ult explosion
-	"paksum_envelope": 5.0,     # normal attack
-	"cyt_slam": 5.0,            # normal attack
-	"police_car": 150.0,        # special
+	"john_cross": 7.0,          # normal attack
+	"yoga_beer": 7.0,           # normal attack
+	"boatship_comb": 7.0,       # normal attack
+	"boatship_comb_spin": 20.0, # ultimate spinning slash
+	"fulk_punch": 7.0,          # normal attack
+	"fulk_slam": 12.0,          # special (Q ground slam)
+	"fulk_ult_slam": 40.0,      # ult (R)
+	"kaho_laser": 7.0,          # normal attack
+	"kaho_robot_boom": 25.0,    # robot explosion (special; all robots share this id)
+	"paksum_envelope": 17.0,    # special melee envelope
+	"cyt_slam": 7.0,            # normal attack
+	"police_car": 22.0,         # special
 }
 
 ## PvP damage for a weapon; 0 means "this weapon never hurts players".
@@ -471,7 +474,7 @@ func local_laser_hit(origin: Vector3, direction: Vector3, length: float, damage:
 
 
 ## Monotonic id for one attack action (one thrown cross, one beer can, one
-## laser shot, one robot dash, one explosion, one police car). Effect scripts
+## laser shot, one robot explosion, one police car). Effect scripts
 ## take one id when the action starts and pass it to local_sweep_hit() /
 ## local_sweep_end(). The host keys hit dedupe on (sender, action, target).
 func next_action_id() -> int:

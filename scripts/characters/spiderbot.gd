@@ -10,8 +10,9 @@ extends Node3D
 ##
 ## Commands:
 ##  - shoot_beam(dir)        : fires one Kaho laser from its body.
-##  - start_explode_dash(dir): special - dashes in `dir`, shreds things on the
-##                             way, then explodes and removes itself.
+##  - start_explode_dash(dir): special - dashes in `dir` (movement only: the
+##                             dash deals NO damage), then explodes and removes
+##                             itself; the explosion is the only damage it deals.
 ##
 
 signal finished(bot: Node3D)
@@ -26,8 +27,6 @@ signal finished(bot: Node3D)
 
 @export var dash_speed: float = 15.0
 @export var dash_range: float = 7.0
-@export var dash_damage: float = 80.0
-@export var dash_hit_radius: float = 1.1
 @export var explode_radius: float = 2.6
 @export var explode_damage: float = 150.0
 
@@ -44,13 +43,10 @@ var _hop_clock: float = 0.0
 var _dash_dir: Vector3 = Vector3.FORWARD
 var _dash_left: float = 0.0
 var _dash_travel: float = 0.0
-## Hit action ids (backlog §3): one per dash, one per explosion. The host
-## dedupes (attacker, action, target), so a dash/boom hits each target once
-## and a dash's damage never blocks the explosion's (separate action ids).
-var _dash_action_id: int = 0
+## Hit action id (backlog §3): one per explosion. The host dedupes
+## (attacker, action, target), so a boom hits each target once. (The dash is
+## movement only and deals no damage, so it needs no action id.)
 var _boom_action_id: int = 0
-## Dash-centre position of the previous physics frame (sweep start).
-var _dash_prev_center: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
@@ -87,8 +83,6 @@ func start_explode_dash(dir: Vector3) -> bool:
 	_dash_left = maxf(dash_range / maxf(dash_speed, 0.1), 0.05)
 	_dash_travel = 0.0
 	_velocity = Vector3.ZERO
-	_dash_action_id = _next_action_id()
-	_dash_prev_center = global_position + Vector3(0.0, 0.4, 0.0)
 	return true
 
 
@@ -156,16 +150,8 @@ func _physics_dash(delta: float) -> void:
 		_model.rotation.y = atan2(_dash_dir.x, _dash_dir.z)
 		_hop_clock += delta * TAU * hop_rate * 1.5
 		_model.position.y = absf(sin(_hop_clock)) * hop_height
-	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
-	# World damage + kickables stay the per-frame sphere (`_damage_and_kick`
-	# with weapon "" skips the old PvP path); player damage is the swept
-	# segment of the dash centre so the 15 m/s dash cannot tunnel.
-	if controller != null and controller.has_method("_damage_and_kick"):
-		controller._damage_and_kick(center, dash_hit_radius, dash_damage, _dash_dir)
-	else:
-		WorldDamage.hit(self, center, dash_hit_radius, dash_damage)
-	_sweep(_dash_prev_center, center, dash_hit_radius, dash_damage, "kaho_robot_dash", _dash_action_id)
-	_dash_prev_center = center
+	# The dash is movement only: it deals NO damage to players, world objects or
+	# the ball. All of the robot's damage comes from the explosion in _explode().
 	if _dash_left <= 0.0 or _dash_travel >= dash_range:
 		_explode()
 
@@ -175,8 +161,6 @@ func _explode() -> void:
 		return
 	alive = false
 	dashing = false
-	# Flush the last unsent dash segment before the bot disappears.
-	_sweep_end(_dash_action_id)
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
 	if controller != null and controller.has_method("_damage_and_kick"):
 		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir)
@@ -185,6 +169,7 @@ func _explode() -> void:
 	# Explosion: a one-point sweep (sphere) with its own action id.
 	_boom_action_id = _next_action_id()
 	_sweep(center, center, explode_radius, explode_damage, "kaho_robot_boom", _boom_action_id)
+	_sweep_end(_boom_action_id)
 	if controller != null and controller.has_method("kaho_boom"):
 		controller.kaho_boom(center, explode_radius)
 		if controller.has_method("_net_fx"):

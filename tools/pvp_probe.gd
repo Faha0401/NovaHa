@@ -6,9 +6,10 @@ extends SceneTree
 ##   NOVAHA_SERVER=ws://127.0.0.1:17777 godot --headless --path . --script tools/pvp_probe.gd -- --role=host --mode=br --code=<file> --out=<json>
 ##   NOVAHA_SERVER=ws://127.0.0.1:17777 godot --headless --path . --script tools/pvp_probe.gd -- --role=client --mode=br --code=<file> --out=<json>
 ##
-## Modes: br (normal attack 5 dmg, special kill ends BR match), brawl (kill ->
-## 3 s respawn, shield blocks an attack and consumes a cross), brzone (host
-## leaves the zone after the 15 s grace and takes zone damage).
+## Modes: br (normal attack 7 dmg, PvP specials verify their table values and
+## kill -> ends BR match), brawl (kill -> 3 s respawn, shield blocks an attack
+## and consumes a cross), brzone (host leaves the zone after the 15 s grace and
+## takes zone damage). The host also checks the exact PVP_DAMAGE table.
 ##
 
 var _role := "host"
@@ -199,20 +200,62 @@ func _peer_pos(pid: int) -> Vector3:
 	return Vector3.ZERO
 
 
+## Exact PvP damage table (2026-12-18 values) and the piercing list; Kaho's
+## robot dash must be gone from both (the dash deals no damage at all).
+func _check_pvp_table() -> void:
+	var consts: Dictionary = _gm.get_script().get_script_constant_map()
+	var table: Dictionary = consts.get("PVP_DAMAGE", {})
+	var expected := {
+		"john_cross": 7.0, "yoga_beer": 7.0, "boatship_comb": 7.0,
+		"boatship_comb_spin": 20.0, "fulk_punch": 7.0, "fulk_slam": 12.0,
+		"fulk_ult_slam": 40.0, "kaho_laser": 7.0, "kaho_robot_boom": 25.0,
+		"paksum_envelope": 17.0, "cyt_slam": 7.0, "police_car": 22.0,
+	}
+	var ok := table.size() == expected.size()
+	var bad := ""
+	for w in expected:
+		if not table.has(w) or not is_equal_approx(float(table[w]), float(expected[w])):
+			ok = false
+			bad += "%s=%s " % [str(w), str(table.get(w))]
+	for w in table:
+		if not expected.has(w):
+			ok = false
+			bad += "unexpected:%s " % str(w)
+	_ok("pvp_damage_table_exact", ok, bad)
+	_ok("pvp_robot_dash_removed", not table.has("kaho_robot_dash"))
+	var piercing: Array = consts.get("PIERCING_WEAPONS", [])
+	_ok("piercing_list_ok", piercing.has("kaho_laser") and piercing.has("kaho_robot_boom") and piercing.has("police_car") and not piercing.has("kaho_robot_dash"), str(piercing))
+
+
 func _host_main() -> void:
+	_check_pvp_table()
 	var target := _client_id
 	if _mode == "brzone":
 		await _host_zone()
 		return
-	# 1) normal attack = 5 damage
+	# 1) normal attack = 7 damage
 	await _wait_time(0.35)
 	var center := _peer_pos(target)
 	_gm.call("local_attack_hit", center, 1.5, 60.0, "john_cross")
 	await _wait_time(0.45)
-	_ok("normal_attack_5dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 95.0), str(_gm.call("get_hp", target)))
-	# 2) special = 140 damage
+	_ok("normal_attack_7dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 93.0), str(_gm.call("get_hp", target)))
+	# 2) special (Fulk Q ground slam) = 12 damage
 	center = _peer_pos(target)
 	_gm.call("local_attack_hit", center, 2.0, 100.0, "fulk_slam")
+	await _wait_time(0.3)
+	_ok("fulk_slam_12dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 81.0), str(_gm.call("get_hp", target)))
+	# 3) finish the target with the other PvP specials: Fulk R ult 40, police
+	# car 22, Boatship ult spin 20 -> 81 - 40 - 22 - 20 < 0 (kill).
+	center = _peer_pos(target)
+	_gm.call("local_attack_hit", center, 2.0, 100.0, "fulk_ult_slam")
+	await _wait_time(0.25)
+	_ok("fulk_ult_slam_40dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 41.0), str(_gm.call("get_hp", target)))
+	center = _peer_pos(target)
+	_gm.call("local_attack_hit", center, 2.0, 100.0, "police_car")
+	await _wait_time(0.25)
+	_ok("police_car_22dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 19.0), str(_gm.call("get_hp", target)))
+	center = _peer_pos(target)
+	_gm.call("local_attack_hit", center, 2.0, 100.0, "boatship_comb_spin")
 	await _wait_time(0.4)
 	if _mode == "brawl":
 		_ok("killed_not_alive", not bool(_gm.call("is_alive", target)))
@@ -261,7 +304,7 @@ func _client_main() -> void:
 		_ok("zone_damaged_seen_client", hp < 100.0, str(hp))
 		return
 	await _wait_time(0.62)
-	_ok("normal_attack_5dmg_client", is_equal_approx(float(_gm.call("get_hp", _local_id)), 95.0), str(_gm.call("get_hp", _local_id)))
+	_ok("normal_attack_7dmg_client", is_equal_approx(float(_gm.call("get_hp", _local_id)), 93.0), str(_gm.call("get_hp", _local_id)))
 	if _mode == "brawl":
 		var dt := await _wait_until(func() -> bool: return not bool(_gm.call("is_alive", _local_id)), 3000)
 		_ok("client_dead_seen", dt and _dead_seen, str(_dead_seen))
