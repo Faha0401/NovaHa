@@ -9,6 +9,7 @@ extends CanvasLayer
 ##
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
+const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 
 const HP_BAR_W := 520.0
 const HP_BAR_H := 40.0
@@ -545,7 +546,7 @@ func _process(delta: float) -> void:
 			_end_root.visible = false
 			if _end_was_captured:
 				_end_was_captured = false
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				GameCursorScript.capture(get_tree())
 		_flash = 0.0
 		_hit_alpha = 0.0
 		_go_left = 0.0
@@ -688,7 +689,7 @@ func _update(delta: float) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif not ended and _end_was_captured:
 			_end_was_captured = false
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			GameCursorScript.capture(get_tree())
 	_end_root.visible = ended
 	if ended:
 		_fill_end_screen()

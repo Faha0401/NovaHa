@@ -324,7 +324,7 @@ func _ready() -> void:
 	_update_skill_hud()
 
 	_apply_camera_rotation()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameCursorScript.capture(get_tree())
 
 
 func _ensure_descend_action() -> void:
@@ -882,11 +882,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		_apply_mouse_look((event as InputEventMouseMotion).relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		# All keys below are remappable InputMap actions (settings_store.gd):
-		# first_person = V, pause = Esc, character_1..character_7 = 1..7.
+		# first_person = V, pause = Esc, character_1..character_7 = 1..7,
+		# special = Q, ultimate = R. Handle them all INSIDE this branch: a
+		# catch-all key branch here would swallow Q/R before the action
+		# branches below could see them (that broke skill casting).
 		if event.is_action_pressed("first_person"):
 			set_first_person(not _first_person)
 		elif InputMap.has_action("pause") and event.is_action_pressed("pause"):
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.is_action_pressed("special"):
+			if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
+				play_special()
+		elif event.is_action_pressed("ultimate"):
+			if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
+				play_ult()
 		elif not _pvp_lock_switching():
 			for i in range(CHARACTER_ORDER.size()):
 				if event.is_action_pressed("character_%d" % (i + 1)):
@@ -895,14 +904,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 			play_attack()
-	elif event.is_action_pressed("special"):
-		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
-			play_special()
-	elif event.is_action_pressed("ultimate"):
-		if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
-			play_ult()
 	elif event is InputEventMouseButton and event.pressed:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameCursorScript.capture(get_tree())
 
 
 func _physics_process(delta: float) -> void:

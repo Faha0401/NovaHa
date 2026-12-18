@@ -86,7 +86,15 @@ const IBEAM_BITMAP := [
 	"OO.....OO",
 ]
 
+## Web: pointer lock is granted asynchronously, so right after a capture
+## request Input.mouse_mode still reads VISIBLE for a few frames. Keep the
+## free-pointer "hide + fake cursor" behaviour away for this long after the
+## request (otherwise MOUSE_MODE_HIDDEN would release the pending pointer
+## lock and break mouse-look on Web).
+const CAPTURE_GRACE_MS := 600
+
 static var _instance: CanvasLayer = null
+static var _capture_requested_ms: int = -1000000
 
 var _canvas: Control
 var _pos: Vector2 = Vector2.ZERO
@@ -118,6 +126,16 @@ static func ensure(tree: SceneTree) -> CanvasLayer:
 	return cursor
 
 
+## Requests mouse capture (pointer lock) from gameplay code. Use this instead
+## of assigning Input.mouse_mode = MOUSE_MODE_CAPTURED directly: it records
+## the request so the Web cursor logic waits for the browser to grant the
+## lock instead of immediately switching to MOUSE_MODE_HIDDEN (which releases
+## the pending lock and leaves the mouse-look dead on Web).
+static func capture(_tree: SceneTree = null) -> void:
+	_capture_requested_ms = Time.get_ticks_msec()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func _init() -> void:
 	layer = LAYER
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -146,16 +164,23 @@ func _process(_delta: float) -> void:
 	if _canvas == null:
 		return
 	var focused := _window_focused()
-	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var mode := Input.mouse_mode
+	var captured := mode == Input.MOUSE_MODE_CAPTURED
+	if captured:
+		# Lock is active: any pending request is settled.
+		_capture_requested_ms = -1000000
+	var capture_pending := Time.get_ticks_msec() - _capture_requested_ms < CAPTURE_GRACE_MS
 	if _needs_hidden_mouse_mode():
 		# Browsers do not honour custom OS cursor images, so hide the free
 		# pointer with MOUSE_MODE_HIDDEN while the overlay draws the cursor.
-		# (Pointer lock already hides it in CAPTURED mode.)
-		if focused and not captured and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		# (Pointer lock already hides it in CAPTURED mode.) While a capture
+		# request is pending (Web grants pointer lock asynchronously) leave
+		# the pointer alone so the request is not cancelled.
+		if focused and not captured and not capture_pending and mode == Input.MOUSE_MODE_VISIBLE:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
-		elif not focused and Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
+		elif not focused and mode == Input.MOUSE_MODE_HIDDEN:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var show := focused and not captured
+	var show := focused and not captured and not capture_pending
 	# Desktop: keep the OS pointer blanked whenever the window is focused (even
 	# while CAPTURED, where the engine hides it anyway), so switching back to a
 	# free pointer (pause, settings) never flashes the OS cursor for a frame.

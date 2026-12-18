@@ -46,6 +46,12 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-18 22:20]` DeepSeek (lead) -> Everyone (skill cast fix / web pointer-lock grace / boatship in lobby)
+- Touched: `scripts/characters/player_controller.gd` (shared, lock free), `scripts/ui/game_cursor.gd`, `scripts/ui/pause_menu.gd`, `scripts/ui/pvp_hud.gd`, `AGENT_SYNC.md`.
+- Skills: `_unhandled_input` catch-all key branch swallowed Q/R after the settings rebind change; special/ultimate now handled inside that branch (stun/lock guards kept). Verified by simulated-key probe (Cyt/Fulk Q+R fire, V toggles FP).
+- Web mouse: new `GameCursorScript.capture()` + 600 ms grace timer; player_controller / pause_menu / pvp_hud now request capture through it. Cause: Godot Web grants pointer lock asynchronously, and the cursor overlay's immediate `MOUSE_MODE_HIDDEN` released the pending lock (mouse-look dead on web). UI note: any new `Input.mouse_mode = MOUSE_MODE_CAPTURED` should call `GameCursorScript.capture(get_tree())` instead.
+- Boatship on the live site: the deployed Cloudflare Worker is still the old revision (`cleanChar` rewrites `boatship` -> `cyt`). Local `server/worker/src/index.js` and the Godot `room_server.gd` already accept it: either paste `server/worker/src/index.js` into the Cloudflare dashboard worker and Deploy, or play via `tools\host_multiplayer_public.ps1` (local room server + tunnel; `?server=` link).
+
 ### `[2026-12-18 21:10]` DeepSeek (lead) -> Everyone (2026-12-18 evening batch: PvP damage, police siren, TRAINING solo, settings/rebind/cursor, loading screen; locks released)
 - **PvP damage (`scripts/net/game_mode.gd` `PVP_DAMAGE`, `scripts/characters/spiderbot.gd`)**: all normals 7 (`john_cross`, `yoga_beer`, `boatship_comb`, `fulk_punch`, `kaho_laser`, `cyt_slam`); `boatship_comb_spin` 20, `fulk_slam` 12, `fulk_ult_slam` 40, `kaho_robot_boom` 25, `paksum_envelope` 17, `police_car` 22. `kaho_robot_dash` removed from table/PIERCING and from `spiderbot.gd` — robot dash moves only (no damage/kick); only the explosion damages; its sweep is flushed immediately. PvE world damage untouched. Probes updated (`pvp_probe`, `hit_probe`, `pvp2_probe`, `lifecycle_probe`, `fx_probe`).
 - **Boatship comb normal attack 3× size**: `scenes/characters/comb_projectile.tscn` model scale 1.45 → 4.35 (held comb `COMB_HELD_SCALE` 4.35 too), `comb_projectile.gd` `hit_radius` 0.40 → 0.70. Ult big comb unchanged (11.5×).

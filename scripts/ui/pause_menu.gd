@@ -143,7 +143,7 @@ func _set_open(open: bool) -> void:
 	else:
 		_settings_panel.visible = false
 		_controls_panel.visible = false
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameCursorScript.capture(get_tree())
 
 
 func _show_main_pause() -> void:
