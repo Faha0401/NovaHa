@@ -9,7 +9,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| _(none)_ | | | |
+| scripts/characters/player_controller.gd | DeepSeek | 2026-12-18 10:53 | Approved SFX 02: movement, skills, status |
 
 > **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). No locks held.
 
