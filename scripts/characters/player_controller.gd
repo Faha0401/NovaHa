@@ -254,6 +254,10 @@ var _blind_left: float = 0.0
 var _stun_left: float = 0.0
 # PvP match state (driven by scripts/net/game_mode.gd).
 var _pvp_locked: bool = false
+## Full-screen UI block (pause menu / settings / controls). While true the
+## local player ignores movement, look, attacks and skills — the world keeps
+## running so online matches stay fair.
+var _ui_blocked: bool = false
 var _pvp_dead: bool = false
 # Held hidden between scene load and the host's spawn row (no default-spawn flash).
 var _pvp_spawn_pending: bool = false
@@ -878,6 +882,12 @@ func _apply_mouse_look(relative: Vector2) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _ui_blocked:
+		# Pause menu / settings / controls are open: ignore every game input
+		# (look, attacks, skills, character switching, first person, jump keys).
+		# The pause menu itself still receives Esc because it handles it in
+		# its own _unhandled_input.
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_apply_mouse_look((event as InputEventMouseMotion).relative)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -957,7 +967,7 @@ func _physics_process(delta: float) -> void:
 	# A gesture roots the character: no input, no jump, and the deceleration
 	# below brings him to a stop within ~0.1 s. Action clips started with
 	# root=false keep playing while the body stays free to move.
-	var rooted := (_acting and _action_rooted) or _pvp_locked or _pvp_dead
+	var rooted := (_acting and _action_rooted) or _pvp_locked or _pvp_dead or _ui_blocked
 	if Input.is_action_just_pressed("jump") and is_on_floor() and not rooted and not flying and _stun_left <= 0.0:
 		var jump_v: float = jump_velocity
 		if _fulk != null and bool(_fulk.in_ult):
@@ -1982,6 +1992,14 @@ static func _fx_vec(v: Vector3) -> Array:
 
 
 # --- PvP hooks (called by scripts/net/game_mode.gd) -------------------------
+
+## Freeze the local player while a full-screen menu (pause / settings /
+## controls) is open: no movement, no mouse-look, no attacks or skills.
+## Unlike pvp_set_controls_locked this is owned by the pause menu, not by
+## game_mode, so the two never clobber each other.
+func set_input_blocked(blocked: bool) -> void:
+	_ui_blocked = blocked
+
 
 ## Locks movement and abilities (countdown / dead / match end) while still
 ## allowing mouse-look.
