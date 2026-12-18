@@ -986,6 +986,7 @@ func _host_update_zone(delta: float) -> void:
 			_sd_left = SUDDEN_DEATH_TIME
 			_sd_from_radius = _zone_radius
 			_zone_from_radius = _zone_radius
+			_emit_zone_warning()
 	# Outside-zone damage after the grace hold.
 	if _match_time > BR_GRACE:
 		_zone_damage(delta)
@@ -1046,6 +1047,16 @@ func _enter_zone_step() -> void:
 			new_radius = minf(new_radius, _zone_max_radius(_zone_from_center.x, _zone_from_center.z))
 		_zone_to_radius = maxf(0.0, new_radius)
 	_zone_tick_accum = 0.0
+	if str(step.get("kind", "hold")) == "shrink":
+		_emit_zone_warning()
+
+
+## Tell the local player (and every client) that the ring is starting to close.
+func _emit_zone_warning() -> void:
+	if not _is_host:
+		return
+	Sfx.play_ui("sfx_zone_warning", -3.0)
+	_broadcast({"k": "zn"})
 
 
 # ------------------------------------------------------------ health packs
@@ -1456,6 +1467,8 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 		local_damaged.emit(damage, hp, MAX_HP)
 	if attacker_id == _local_id:
 		local_hit_confirmed.emit(victim, damage, weapon, killed)
+		if killed:
+			Sfx.play_ui("sfx_kill_confirm", -2.0)
 	elif attacker_id != 0:
 		_broadcast({"k": "hc", "a": attacker_id, "v": victim, "d": damage, "w": weapon, "kl": 1 if killed else 0})
 	if killed:
@@ -1906,7 +1919,12 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 			kill_feed_event.emit(_player_info(ki) if ki != 0 else {}, _player_info(int(data.get("v", 0))), str(data.get("w", "")))
 		"hc":
 			if int(data.get("a", 0)) == _local_id:
-				local_hit_confirmed.emit(int(data.get("v", 0)), float(data.get("d", 0.0)), str(data.get("w", "")), int(data.get("kl", 0)) == 1)
+				var killed_hit: bool = int(data.get("kl", 0)) == 1
+				local_hit_confirmed.emit(int(data.get("v", 0)), float(data.get("d", 0.0)), str(data.get("w", "")), killed_hit)
+				if killed_hit:
+					Sfx.play_ui("sfx_kill_confirm", -2.0)
+		"zn":
+			Sfx.play_ui("sfx_zone_warning", -3.0)
 		"sp":
 			var pid: int = int(data.get("i", 0))
 			var p: Array = data.get("p", [])

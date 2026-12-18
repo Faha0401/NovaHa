@@ -194,6 +194,8 @@ func start_ult() -> bool:
 		return false
 	in_ult = true
 	_ult_left = ULT_TIME
+	Sfx.play_at("sfx_fulk_transform", global_position + Vector3(0.0, 0.9, 0.0),
+		0.0, 1.0, 9.0, 40.0)
 	return true
 
 
@@ -281,8 +283,8 @@ func _slam_hit() -> void:
 	get_tree().call_group("playable", "add_camera_shake",
 		ULT_SLAM_SHAKE if big else SLAM_SHAKE,
 		ULT_SLAM_SHAKE_TIME if big else SLAM_SHAKE_TIME)
-	# Fulk's slam and ult slam share one sound (the ult slam just sits lower).
-	Sfx.play_at("sfx_fulk_slam_impact", center, 2.0, 0.90 if big else 1.0, 8.0, 36.0)
+	# Normal slam and the much heavier ult slam have their own sounds.
+	Sfx.play_at("sfx_fulk_ult_slam" if big else "sfx_fulk_slam_impact", center, 2.0, 1.0, 9.0 if big else 8.0, 40.0 if big else 36.0)
 
 
 ## Hulk-ult dash impact: only the big sphere slam effect, no extra attack
@@ -295,7 +297,7 @@ func ultimate_slam_effect() -> void:
 		WorldDamage.hit(self, center, ULT_SLAM_RADIUS, ULT_SLAM_DAMAGE, "fulk_ult_slam")
 		_kick_near(center, facing, ULT_SLAM_RADIUS)
 	get_tree().call_group("playable", "add_camera_shake", ULT_SLAM_SHAKE, ULT_SLAM_SHAKE_TIME)
-	Sfx.play_at("sfx_fulk_slam_impact", center, 2.0, 0.90, 9.0, 40.0)
+	Sfx.play_at("sfx_fulk_ult_slam", center, 2.0, 1.0, 9.0, 40.0)
 
 
 func _kick_near(center: Vector3, facing: Vector3, radius: float) -> void:

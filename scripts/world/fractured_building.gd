@@ -119,7 +119,17 @@ static func _register_debris(body: Node3D) -> void:
 			(oldest as Node).queue_free()
 
 
+# Classify by source scene, not the (often renamed) city instance.
+var _break_sound := "sfx_building_break"
+
+
 func _ready() -> void:
+	var asset := scene_file_path.get_file().get_basename().to_lower()
+	if (asset in ["bench", "prop_bench", "prop_crates", "box_a", "box_b", "fence"]
+			or asset.begins_with("garden_fence_") or asset.begins_with("woodlog")
+			or asset.begins_with("treestump") or asset.contains("tree_")
+			or asset.begins_with("willow_")):
+		_break_sound = "sfx_wood_break"
 	add_to_group("destructible")
 	_collect_shards()
 	_ready_done = true
@@ -129,6 +139,7 @@ func _collect_shards() -> void:
 	var model: Node = get_node_or_null("Model")
 	if model == null:
 		model = self
+	var grass := scene_file_path.get_file().get_basename().to_lower() in ["cozy_park_terrain", "grass", "grass_short", "grass_tile"]
 	var views: Array[MeshInstance3D] = []
 	var total_faces: int = 0
 	for node in model.find_children("*", "MeshInstance3D", true, false):
@@ -158,6 +169,8 @@ func _collect_shards() -> void:
 		# become invisible blocks.
 		var body := StaticBody3D.new()
 		body.name = "ShardCollider"
+		if grass:
+			body.add_to_group("grass_surface")
 		body.collision_layer = 16  # Destructible
 		body.collision_mask = 0
 		var col := CollisionShape3D.new()
@@ -272,7 +285,7 @@ func _break(shard: Shard, impact_world: Vector3, depth: int = 0) -> void:
 	var now_ms := Time.get_ticks_msec()
 	if now_ms - _last_break_sound_ms >= 220:
 		_last_break_sound_ms = now_ms
-		Sfx.play_at("sfx_building_break", impact_world, -10.0, randf_range(0.92, 1.08), 9.0, 40.0)
+		Sfx.play_at(_break_sound, impact_world, -5.0 if _break_sound == "sfx_wood_break" else -10.0, randf_range(0.92, 1.08), 9.0, 40.0)
 	shard.broken = true
 	_show_shards()
 	_spawn_debris(shard, impact_world)

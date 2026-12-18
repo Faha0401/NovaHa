@@ -256,6 +256,13 @@ func play_action(a: Dictionary) -> void:
 	if n == "fulk_ult_jump":
 		Sfx.play_at("sfx_fulk_ult_jump", global_position + Vector3(0.0, 0.3, 0.0), 9.0, 1.0, 10.0, 40.0)
 		return
+	if n == "jump":
+		Sfx.play_at("sfx_jump", global_position, -6.0, 1.0, 5.0, 20.0)
+		return
+	if n == "land":
+		var force: float = clampf(float(a.get("force", 0.0)), 0.0, 1.0)
+		Sfx.play_at("sfx_land", global_position, -9.0 + 8.0 * force, 1.08 - 0.24 * force, 5.0, 22.0)
+		return
 	if char_id == "cyt":
 		if n == "cyt_clip" and _anim != null:
 			var clip := str(a.get("c", ""))

@@ -12,10 +12,6 @@ extends Node
 ##  3D sources should be mono; stereo files still play but do not pan.
 
 const SFX_DIR := "res://assets/audio/sfx/"
-## Some ids share one file (Fulk's normal slam and ult slam are the same hit).
-const ALIASES := {
-	"sfx_fulk_ult_slam": "sfx_fulk_slam_impact",
-}
 ## Second / third batch drops live in `P2/` and `T3/` folders; ids that are
 ## not listed here fall back to `<id>.wav` directly in SFX_DIR.
 const FILES := {
@@ -85,7 +81,7 @@ func _on_any_button_pressed() -> void:
 
 
 func _get_stream(id: String) -> AudioStream:
-	var key := str(ALIASES.get(id, id))
+	var key := id
 	if _streams.has(key):
 		return _streams[key]
 	var path := SFX_DIR + str(FILES.get(key, key + ".wav"))
@@ -133,7 +129,7 @@ func play_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: float = 1.
 	if host == null:
 		host = get_tree().root
 	var p := AudioStreamPlayer3D.new()
-	p.name = "Sfx3D_" + str(ALIASES.get(id, id))
+	p.name = "Sfx3D_" + id
 	p.stream = stream
 	p.bus = &"SFX"
 	p.volume_db = volume_db
@@ -155,7 +151,7 @@ func play_on(node: Node3D, id: String, volume_db: float = 0.0, pitch: float = 1.
 	if stream == null or node == null:
 		return null
 	var p := AudioStreamPlayer3D.new()
-	p.name = "SfxOn_" + str(ALIASES.get(id, id))
+	p.name = "SfxOn_" + id
 	p.stream = stream
 	p.bus = &"SFX"
 	p.volume_db = volume_db

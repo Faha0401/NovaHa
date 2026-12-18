@@ -174,6 +174,8 @@ func start_ult() -> void:
 	_ult_left = ULT_TIME
 	_zone_label.visible = true
 	_ghost_timer = 0.0
+	Sfx.play_at("sfx_paksum_zone", global_position + Vector3(0.0, 0.9, 0.0),
+		-1.0, 1.0, 8.0, 36.0)
 
 
 func stop_ult() -> void:

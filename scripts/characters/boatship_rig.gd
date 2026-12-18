@@ -211,8 +211,8 @@ func start_throw(direction: Vector3 = Vector3.ZERO) -> bool:
 	_throw_time = 0.0
 	_throw_released = false
 	_throw_dir = direction
-	Sfx.play_at("sfx_swing_light", global_position + Vector3(0.0, 1.0, 0.0),
-		-4.0, randf_range(0.97, 1.03), 6.0, 30.0)
+	Sfx.play_at("sfx_boatship_comb_throw", global_position + Vector3(0.0, 1.0, 0.0),
+		-3.0, randf_range(0.97, 1.03), 7.0, 32.0)
 	return true
 
 
@@ -225,8 +225,8 @@ func start_spin() -> bool:
 		return false
 	_spin_time = 0.0
 	_spin_angle = 0.0
-	Sfx.play_at("sfx_swing_light", global_position + Vector3(0.0, 1.0, 0.0),
-		-2.0, randf_range(0.9, 1.06), 7.0, 34.0)
+	Sfx.play_at("sfx_boatship_spin", global_position + Vector3(0.0, 1.0, 0.0),
+		-1.0, randf_range(0.96, 1.04), 8.0, 36.0)
 	return true
 
 
@@ -240,6 +240,8 @@ func start_spill() -> bool:
 	_spill_time = 0.0
 	_spill_released = false
 	_throw_time = -1.0
+	Sfx.play_at("sfx_boatship_cola", global_position + Vector3(0.0, 0.9, 0.0),
+		0.0, 1.0, 9.0, 44.0)
 	return true
 
 
@@ -256,6 +258,8 @@ func start_ult() -> bool:
 	_spill_time = -1.0
 	_spin_time = -1.0
 	_spin_angle = 0.0
+	Sfx.play_at("sfx_boatship_grow", global_position + Vector3(0.0, 0.9, 0.0),
+		0.0, 1.0, 9.0, 40.0)
 	return true
 
 

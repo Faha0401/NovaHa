@@ -286,6 +286,9 @@ var _first_person: bool = false
 var _crosshair: Label = null
 
 
+var _steps := preload("res://scripts/characters/footsteps.gd").new()
+
+
 func _ready() -> void:
 	add_to_group("playable")
 	_ensure_descend_action()
@@ -814,7 +817,6 @@ func _boatship_spin_hit() -> void:
 		return
 	var center: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
 	WorldDamage.hit(self, center, boatship_spin_radius, boatship_spin_damage, "boatship_spin")
-	Sfx.play_at("sfx_swing_light", center, 0.0, 0.9, 8.0, 36.0)
 	var gm := get_tree().get_first_node_in_group("game_mode")
 	if gm != null and gm.has_method("local_attack_hit"):
 		gm.call("local_attack_hit", center, boatship_spin_radius, boatship_spin_damage, "boatship_comb_spin")
@@ -825,6 +827,8 @@ func _boatship_spin_hit() -> void:
 func apply_blind(seconds: float) -> void:
 	if _pvp_dead or seconds <= 0.0:
 		return
+	if not is_blinded():
+		Sfx.play_ui("sfx_cola_blind", -4.0)
 	_blind_left = maxf(_blind_left, seconds)
 	if _cola_overlay != null:
 		_cola_overlay.call("set_active", true)
@@ -839,6 +843,8 @@ func is_blinded() -> bool:
 func apply_stun(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
+	if not is_stunned() and not _pvp_dead:
+		Sfx.play_ui("sfx_stun", -3.0)
 	_stun_left = maxf(_stun_left, seconds)
 
 
@@ -932,6 +938,9 @@ func _physics_process(delta: float) -> void:
 			jump_v *= fulk_ult_jump_mult
 			Sfx.play_at("sfx_fulk_ult_jump", global_position, 9.0, 1.0, 10.0, 40.0)
 			_net_fx("act", {"n": "fulk_ult_jump"})
+		else:
+			Sfx.play_at("sfx_jump", global_position, -6.0, 1.0, 5.0, 20.0)
+			_net_fx("act", {"n": "jump"})
 		velocity.y = jump_v
 	if flying:
 		# John hovers during his ultimate; Space rises, Ctrl descends.
@@ -990,6 +999,7 @@ func _physics_process(delta: float) -> void:
 		# Walk up low lips (road asphalt, building base slabs) by lifting the
 		# body, moving forward and dropping back onto the higher floor.
 		if _try_step_up(delta):
+			_steps.advance(self, delta, not flying)
 			_face_movement(wish, delta)
 			_drive_animation(horizontal.length())
 			_kick_contacts(Vector3(velocity.x, 0.0, velocity.z))
@@ -997,7 +1007,13 @@ func _physics_process(delta: float) -> void:
 	# move_and_slide zeroes the blocked component of velocity when we hit a
 	# rigid body, so remember the walk direction before the slide for the kick.
 	var drive := Vector3(velocity.x, 0.0, velocity.z)
+	var fall_speed := -velocity.y if not is_on_floor() else 0.0
 	move_and_slide()
+	_steps.advance(self, delta, is_on_floor() and has_input and not flying)
+	if is_on_floor() and fall_speed > 3.0 and not rooted and not flying:
+		var force := clampf((fall_speed - 3.0) / 9.0, 0.0, 1.0)
+		Sfx.play_at("sfx_land", global_position, -9.0 + 8.0 * force, 1.08 - 0.24 * force, 5.0, 22.0)
+		_net_fx("act", {"n": "land", "force": force})
 	_kick_contacts(drive)
 	_face_movement(wish if has_input else Vector3.ZERO, delta)
 	_drive_animation(horizontal.length())
@@ -1711,10 +1727,15 @@ func _tick_skills(delta: float) -> void:
 			_skill_dur[k] = d
 			if d <= 0.0:
 				_skill_cd[k] = float(_skill_total.get(k, 0.0))
+	var notify_ready := false
 	for k in _skill_cd.keys():
 		var c: float = float(_skill_cd[k])
 		if c > 0.0:
 			_skill_cd[k] = maxf(0.0, c - delta)
+			if c <= delta and (k == _skill_key("q") or k == _skill_key("r")):
+				notify_ready = true
+	if notify_ready and not _pvp_dead and not _pvp_locked:
+		Sfx.play_ui("sfx_skill_ready", -4.0)
 	if _kaho_attack_cd > 0.0:
 		_kaho_attack_cd = maxf(0.0, _kaho_attack_cd - delta)
 	_update_skill_hud()
@@ -1804,6 +1825,7 @@ func _spawn_kaho_robot() -> bool:
 	var pos: Vector3 = kaho_trail_point(float(bot.call("current_slot_distance")))
 	pos.y = global_position.y
 	bot.global_position = pos
+	Sfx.play_at("sfx_kaho_boot", pos + Vector3(0.0, 0.4, 0.0), -2.0, 1.0, 7.0, 30.0)
 	if bot.has_signal("finished"):
 		bot.connect("finished", Callable(self, "_on_kaho_robot_finished"))
 	_kaho_robots.append(bot)

@@ -230,6 +230,15 @@ func my_name() -> String:
 	return _local_name
 
 
+## Peer ids currently in the lobby room (empty when not in a room).
+func _room_player_ids() -> Array:
+	var ids: Array = []
+	for p in _room.get("players", []):
+		if p is Dictionary:
+			ids.append(int(p.get("id", -1)))
+	return ids
+
+
 func get_room() -> Dictionary:
 	return _room
 
@@ -351,7 +360,20 @@ func _handle_message(msg: Dictionary) -> void:
 		"welcome":
 			_client_id = int(msg.get("id", 0))
 		"room":
+			var old_ids: Array = _room_player_ids()
 			_room = msg.get("room", {})
+			var new_ids: Array = _room_player_ids()
+			# Someone else joined / left the lobby while we were already in it.
+			# (Joining a room yourself has old_ids == [] -> no sound.)
+			if not old_ids.is_empty() and old_ids != new_ids:
+				for pid in new_ids:
+					if int(pid) != _client_id and not old_ids.has(pid):
+						Sfx.play_ui("sfx_room_join", -4.0)
+						break
+				for pid in old_ids:
+					if int(pid) != _client_id and not new_ids.has(pid):
+						Sfx.play_ui("sfx_room_leave", -4.0)
+						break
 			_set_status("in_room")
 			_update_overlay_room()
 			room_updated.emit(_room)

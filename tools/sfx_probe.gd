@@ -27,7 +27,30 @@ func _initialize() -> void:
 		_finish()
 		return
 
-	# 1. every id resolves (the ult-slam alias maps to the slam file)
+	# SFX 02: shipping WAVs, not the ignored audition directory.
+	var spatial := ["cyt_domain_open", "cyt_domain_close", "kaho_boot", "paksum_zone",
+		"fulk_transform", "fulk_ult_slam", "boatship_comb_throw", "boatship_cola",
+		"boatship_spin", "boatship_grow", "jump", "land", "wood_break"]
+	for surface in ["concrete", "grass"]:
+		for i in range(1, 5):
+			spatial.append("step_%s_%d" % [surface, i])
+	var feedback := ["zone_warning", "skill_ready", "kill_confirm", "stun", "cola_blind", "room_join", "room_leave"]
+	for key in spatial + feedback:
+		var clip := sfx.call("_get_stream", "sfx_" + key) as AudioStreamWAV
+		_check("format " + key, clip != null and clip.mix_rate == 48000 and clip.stereo == feedback.has(key))
+	_check("dedicated ult impact", sfx.call("_get_stream", "sfx_fulk_ult_slam") != sfx.call("_get_stream", "sfx_fulk_slam_impact"))
+	var cola := sfx.call("_get_stream", "sfx_boatship_cola") as AudioStream
+	_check("short cola", cola != null and absf(cola.get_length() - 0.84) < 0.01)
+	var fence := (load("res://scenes/world/created/garden_fence_panel.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(fence)
+	await create_timer(0.25).timeout
+	var broken: int = fence.call("apply_damage", Vector3.ZERO, 8.0, 100.0)
+	var wood := root.find_children("Sfx3D_sfx_wood_break*", "AudioStreamPlayer3D", true, false)
+	var other := root.find_children("Sfx3D_sfx_building_break*", "AudioStreamPlayer3D", true, false)
+	_check("fence burst plays wood only once", broken > 0 and wood.size() == 1 and other.is_empty())
+	fence.queue_free()
+
+	# 1. every id resolves
 	for id in IDS:
 		_check("loads " + id, bool(sfx.call("has_sound", id)))
 

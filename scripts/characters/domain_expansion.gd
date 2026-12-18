@@ -21,6 +21,8 @@ const FACE_TEXTURE := preload("res://assets/models/characters/Cyt/cyt_face_tile.
 var _elapsed: float = 0.0
 var _material: StandardMaterial3D
 var _ring_material: StandardMaterial3D
+var _open_sound_played: bool = false
+var _close_sound_played: bool = false
 
 ## Meshes are big (64x24 hemisphere + 64x8 torus); building them per cast was a
 ## noticeable spawn hitch on Web. Cache by size in this session.
@@ -140,8 +142,18 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _open_sound_played:
+		# _ready() runs before the spawner sets our global position, so the
+		# open sound is deferred to the first physics tick.
+		_open_sound_played = true
+		Sfx.play_at("sfx_cyt_domain_open", global_position + Vector3(0.0, 1.0, 0.0),
+			1.0, 1.0, 12.0, 60.0)
 	_elapsed += delta
 	if _elapsed >= duration:
+		if not _close_sound_played:
+			_close_sound_played = true
+			Sfx.play_at("sfx_cyt_domain_close", global_position + Vector3(0.0, 1.0, 0.0),
+				0.0, 1.0, 12.0, 60.0)
 		queue_free()
 		return
 	var alpha := fill_alpha
