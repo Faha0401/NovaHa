@@ -13,6 +13,7 @@ const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
+const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 
 const SLIDE_OFF_X := -580.0
 const CITY_SCENE := "res://scenes/world/city.tscn"
@@ -60,7 +61,7 @@ func _ready() -> void:
 	# Back on the title screen: any solo training session is over.
 	if has_node("/root/NetSession") and NetSession.has_method("end_solo"):
 		NetSession.end_solo()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	GameCursorScript.release()
 	SettingsPanelScript.apply_saved_graphics(get_tree())
 	_start_city_background()
 	if _camera != null:

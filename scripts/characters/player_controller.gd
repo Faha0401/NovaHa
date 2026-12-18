@@ -889,7 +889,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("first_person"):
 			set_first_person(not _first_person)
 		elif InputMap.has_action("pause") and event.is_action_pressed("pause"):
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameCursorScript.release()
 		elif event.is_action_pressed("special"):
 			if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 				play_special()

@@ -686,7 +686,7 @@ func _update(delta: float) -> void:
 			Sfx.play_ui("sfx_victory" if end_won else "sfx_defeat", -2.0)
 		if ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_end_was_captured = true
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameCursorScript.release()
 		elif not ended and _end_was_captured:
 			_end_was_captured = false
 			GameCursorScript.capture(get_tree())

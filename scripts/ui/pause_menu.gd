@@ -38,6 +38,9 @@ var _center: CenterContainer
 var _menu_panel: PanelContainer
 var _settings_panel: PanelContainer
 var _controls_panel: PanelContainer
+## Tick (msec) when the cursor loss auto-opened the pause menu. The Web
+## browser's Esc key that released the pointer lock must not toggle it again.
+var _auto_paused_ms: int = -1000000
 
 
 func _ready() -> void:
@@ -45,16 +48,31 @@ func _ready() -> void:
 	# Loads user://settings.cfg (key bindings + mouse sensitivity) and makes
 	# sure the in-game cursor / runtime InputMap actions exist.
 	SettingsStore.ensure_loaded()
-	GameCursorScript.ensure(get_tree())
+	var cursor := GameCursorScript.ensure(get_tree())
+	if cursor != null:
+		cursor.connect("capture_lost", _on_capture_lost)
 	SettingsPanelScript.apply_saved_graphics(get_tree())
 	_build_ui()
 	_set_open(false)
+
+
+func _on_capture_lost() -> void:
+	# Web: the browser released the pointer lock on its own (Esc). Open the
+	# pause menu so the game does not keep running with a normal mouse pointer.
+	if _is_open:
+		return
+	_auto_paused_ms = Time.get_ticks_msec()
+	_set_open(true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and InputMap.has_action("pause") and event.is_action_pressed("pause"):
 		if _settings_panel.visible or _controls_panel.visible:
 			_show_main_pause()
+		elif _is_open and Time.get_ticks_msec() - _auto_paused_ms < 350:
+			# Same Esc keypress that let the browser release pointer lock
+			# (capture_lost already opened the pause menu).
+			pass
 		else:
 			_set_open(not _is_open)
 		get_viewport().set_input_as_handled()
@@ -139,7 +157,7 @@ func _set_open(open: bool) -> void:
 	_center.visible = open
 	if open:
 		_show_main_pause()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameCursorScript.release()
 	else:
 		_settings_panel.visible = false
 		_controls_panel.visible = false
@@ -165,7 +183,7 @@ func _show_controls() -> void:
 
 
 func _on_main_menu() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	GameCursorScript.release()
 	# Leave the room (clean disconnect) before returning to the title screen;
 	# a bare scene change would keep NetSession attached to the old room.
 	var gm := get_tree().get_first_node_in_group("game_mode")

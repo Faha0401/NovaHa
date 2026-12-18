@@ -2,10 +2,11 @@ extends CanvasLayer
 ##
 ## NovaHa in-game cursor.
 ##
-## Replaces the OS mouse pointer with a small pixel-art arrow / I-beam drawn on
-## a top CanvasLayer, so the pointer stays in the game's cartoon style and the
-## OS cursor never peeks out of the window while playing or navigating menus
-## (including after Esc / pause).
+## Replaces the OS mouse pointer with a small semi-3D arrow (texture
+## assets/ui/cursor/arrow.png, golden tint on hover) / pixel-art I-beam drawn
+## on a top CanvasLayer, so the pointer stays in the game's cartoon style and
+## the OS cursor never peeks out of the window while playing or navigating
+## menus (including after Esc / pause).
 ##
 ## How it is shown, per mouse mode:
 ##   * MOUSE_MODE_CAPTURED (gameplay / pointer lock): the fake cursor and the
@@ -93,14 +94,33 @@ const IBEAM_BITMAP := [
 ## lock and break mouse-look on Web).
 const CAPTURE_GRACE_MS := 600
 
+## Semi-3D arrow cursor (transparent PNG, points right; the hot point is the
+## arrow tip on the right edge). arrow_hover.png is the same shape with the
+## light faces tinted gold for clickable buttons.
+const ARROW_TEX_PATH := "res://assets/ui/cursor/arrow.png"
+const HOVER_TEX_PATH := "res://assets/ui/cursor/arrow_hover.png"
+const ARROW_HEIGHT := 54.0
+## Tip position as a fraction of the texture size (measured on arrow.png).
+const ARROW_HOTSPOT_FRAC := Vector2(0.989, 0.528)
+
+## Emitted when the pointer lock is lost without the game asking for it
+## (Web: the browser releases the lock when the player presses Esc, and Chrome
+## consumes that key). The pause menu listens and opens itself so the game
+## does not keep running with a normal mouse pointer.
+signal capture_lost
+
 static var _instance: CanvasLayer = null
 static var _capture_requested_ms: int = -1000000
+static var _expect_release: bool = false
 
 var _canvas: Control
 var _pos: Vector2 = Vector2.ZERO
 var _shape: int = SHAPE_ARROW
 var _os_hidden: bool = false
 var _blank_cursor: Image
+var _arrow_tex: Texture2D
+var _hover_tex: Texture2D
+var _was_captured: bool = false
 
 
 ## Returns the single GameCursor instance, creating and attaching it to the
@@ -132,8 +152,17 @@ static func ensure(tree: SceneTree) -> CanvasLayer:
 ## lock instead of immediately switching to MOUSE_MODE_HIDDEN (which releases
 ## the pending lock and leaves the mouse-look dead on Web).
 static func capture(_tree: SceneTree = null) -> void:
+	_expect_release = false
 	_capture_requested_ms = Time.get_ticks_msec()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Frees the pointer on purpose (menus, pause, title screen). Marks the release
+## as expected so the capture_lost signal does not fire for it. Use this
+## instead of assigning Input.mouse_mode = MOUSE_MODE_VISIBLE directly.
+static func release() -> void:
+	_expect_release = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _init() -> void:
@@ -143,6 +172,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if ResourceLoader.exists(ARROW_TEX_PATH):
+		_arrow_tex = load(ARROW_TEX_PATH) as Texture2D
+	if ResourceLoader.exists(HOVER_TEX_PATH):
+		_hover_tex = load(HOVER_TEX_PATH) as Texture2D
 	_canvas = Control.new()
 	_canvas.name = "CursorCanvas"
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -169,6 +202,14 @@ func _process(_delta: float) -> void:
 	if captured:
 		# Lock is active: any pending request is settled.
 		_capture_requested_ms = -1000000
+		_was_captured = true
+	elif _was_captured:
+		_was_captured = false
+		if _expect_release:
+			_expect_release = false
+		else:
+			# Lost the lock without asking (Web: browser Esc).
+			capture_lost.emit()
 	var capture_pending := Time.get_ticks_msec() - _capture_requested_ms < CAPTURE_GRACE_MS
 	if _needs_hidden_mouse_mode():
 		# Browsers do not honour custom OS cursor images, so hide the free
@@ -251,15 +292,21 @@ func _shape_for(hovered: Control) -> int:
 func _draw_cursor() -> void:
 	if _canvas == null:
 		return
-	var rows: Array = ARROW_BITMAP
-	var hotspot := Vector2.ZERO
 	if _shape == SHAPE_IBEAM:
-		rows = IBEAM_BITMAP
-		hotspot = Vector2(4 * CELL, 8 * CELL)
-	var origin := _pos - hotspot
+		var beam := _pos - Vector2(4 * CELL, 8 * CELL)
+		_draw_bitmap(IBEAM_BITMAP, beam + Vector2(1, 1), COLOR_FILL, true)
+		_draw_bitmap(IBEAM_BITMAP, beam, COLOR_FILL, false)
+		return
+	var tex: Texture2D = _hover_tex if _shape == SHAPE_HOVER else _arrow_tex
+	if tex != null:
+		var s := ARROW_HEIGHT / float(tex.get_height())
+		var size := Vector2(tex.get_width(), tex.get_height()) * s
+		_canvas.draw_texture_rect(tex, Rect2(_pos - ARROW_HOTSPOT_FRAC * size, size), false)
+		return
+	# Fallback: the original pixel-art arrow bitmap.
 	var fill := COLOR_HOVER if _shape == SHAPE_HOVER else COLOR_FILL
-	_draw_bitmap(rows, origin + Vector2(1, 1), fill, true)
-	_draw_bitmap(rows, origin, fill, false)
+	_draw_bitmap(ARROW_BITMAP, _pos + Vector2(1, 1), fill, true)
+	_draw_bitmap(ARROW_BITMAP, _pos, fill, false)
 
 
 func _draw_bitmap(rows: Array, origin: Vector2, fill: Color, shadow: bool) -> void:
