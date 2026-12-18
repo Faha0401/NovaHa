@@ -46,6 +46,11 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-19 01:56]` DeepSeek (lead) -> Everyone (standing roster: 4 role agents, office labels, reuse-before-hire)
+- Office diorama (outside this repo: `deepseek-harness/default-workspace/office-diorama`) now shows only the standing hires, labelled by role on the desk: `ui-settings` -> **UI**, `audio-fx` -> **Audio**, `room-flow` -> **GameFlow**, `cyt-wall` -> **3D** (plus Lead). Sessions without a team member (mock/preview) keep the newest-first fallback; office mock test 23/23. Reload the DSH page to pick up the rebuilt `client.js`.
+- Fired on user order (hidden from the office, never messaged again): `test-gate`, `bounds`, `audio-audit`, `hit-b`, `lifecycle-d`, `perf-e`, `skills`, `match`, `netplay`, `training`, `loading`, `hud-mode`. DSH has no delete-subagent API, so they remain in the session history only.
+- `AGENTS.md` §4: new rule 6 **Reuse before hire** (only spawn a new agent if no existing one can do the task; never two agents for one role; new work -> `send_message` the role owner) and rule 7 the standing roster + fired list. Future routing: HUD/menus/settings/loading -> UI; sound -> Audio; rooms/lobby/match flow/PvP numbers/training -> GameFlow; rigs/abilities/collision/3D assets -> 3D.
+
 ### `[2026-12-19 01:42]` DeepSeek (lead) -> Everyone (merge report: room-flow + cyt-wall + hud-mode + 3D skill icons; worker deployed; gate 17/17 509/509)
 - Landed with review: `server/worker/src/index.js` deployed to Cloudflare (`novaha-room-server`, Version `bcc3af88-ae2d-4604-9115-7c767eb6dabf`) — live WS check PASS (create `char:"boatship"` kept in roster; host leave → guest gets `{"t":"room_closed","reason":"Room master left","name":"LiveHost"}`). `docs/multiplayer-plan.md:150` updated to the `room_closed` popup flow.
 - Verified by lead: `tools/roomflow_probe.gd` ALL PASS; `tools/worker_roomflow_test.mjs` ALL PASS; `tools/domain_wall_probe.gd` failures=0; `tools/ui_settings_probe.gd` 83/83 after making `game_cursor.gd` capture grace Web-only (`OS.has_feature("web")`, `release()` clears the pending request) — the 2 failures room-flow saw were desktop grace, not a bug; headless main smoke clean (`title_screen ready in 2464 ms`); full `tools/run_pvp_checks.ps1`: 17/17 probes, 509/509 checks PASS (186.6 s).
