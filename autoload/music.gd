@@ -23,7 +23,9 @@ const ULT_TRACKS := {
 	"john": "res://assets/audio/sfx/P2/Johnma_Ult.wav",
 }
 const THEME_VOLUME_DB := -7.0
-const ULT_VOLUME_DB := -2.0
+## -8 dB ≈ half the amplitude of the old -2 dB setting, at the user's request
+## (the ult theme was noticeably louder than the ducked combat bed).
+const ULT_VOLUME_DB := -8.0
 const COMBAT_DUCK_DB := -15.0
 
 var _players: Dictionary = {}

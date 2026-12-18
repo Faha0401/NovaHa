@@ -148,6 +148,9 @@ func _build_model() -> void:
 		_rig.call("setup", sk, _model, _visual)
 		# Remote rigs replay the animation but never deal damage or kick.
 		_rig.set("cosmetic", true)
+		# ... and never touch the shared Music autoload (John Ma's ult choir).
+		if "play_ult_music" in _rig:
+			_rig.set("play_ult_music", false)
 
 
 func _resolve_clip() -> String:

@@ -42,6 +42,10 @@ var in_ult: bool = false
 ## here since this rig deals no damage itself (the cross signal is unconnected
 ## on remote copies and the flying cross comes from an "fx" packet).
 var cosmetic: bool = false
+## Only the local John Ma's own ultimate swaps the shared Music track. Remote
+## copies replay the pose silently, otherwise every peer's speaker would start
+## the choir theme whenever someone else ults.
+var play_ult_music: bool = true
 
 var _skel: Skeleton3D
 var _model: Node3D
@@ -132,8 +136,9 @@ func start_ult() -> bool:
 	in_ult = true
 	_ult_time = 0.0
 	# The whole ~10 s track loops for the duration of the ultimate while the
-	# combat theme is ducked underneath.
-	Music.play_ult_theme("john", ULT_TIME)
+	# combat theme is ducked underneath (local player only — see play_ult_music).
+	if play_ult_music:
+		Music.play_ult_theme("john", ULT_TIME)
 	return true
 
 
@@ -151,7 +156,8 @@ func _advance(delta: float) -> void:
 		if _ult_time >= ULT_TIME:
 			in_ult = false
 			_ult_time = 0.0
-			Music.stop_ult_theme()
+			if play_ult_music:
+				Music.stop_ult_theme()
 
 	if _throw_time >= 0.0:
 		_throw_time += delta

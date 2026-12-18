@@ -67,7 +67,6 @@ var _center: CenterContainer
 
 # Join view
 var _join_panel: PanelContainer
-var _name_input: LineEdit
 var _code_input: LineEdit
 var _join_status_lbl: Label
 var _room_list_box: VBoxContainer
@@ -227,18 +226,6 @@ func _build_join_panel() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiStyle.style_label(title, 42, Color.WHITE, 14)
 	col.add_child(title)
-
-	var name_lbl := Label.new()
-	name_lbl.text = "PLAYER NAME"
-	UiStyle.style_label(name_lbl, 18, Color(1.0, 0.86, 0.38), 6)
-	col.add_child(name_lbl)
-
-	_name_input = LineEdit.new()
-	_name_input.text = _player_name
-	_name_input.placeholder_text = "Enter name..."
-	_name_input.max_length = 16
-	UiStyle.style_line_edit(_name_input, 22)
-	col.add_child(_name_input)
 
 	var code_lbl := Label.new()
 	code_lbl.text = "ROOM CODE OR IP:PORT"
@@ -472,9 +459,6 @@ func _show_waiting_room() -> void:
 
 
 func _on_join_confirm() -> void:
-	var pname := _name_input.text.strip_edges()
-	if pname != "":
-		_player_name = pname
 	var code := _code_input.text.strip_edges()
 	if code == "":
 		_join_status_lbl.text = "Enter a room code or IP address!"

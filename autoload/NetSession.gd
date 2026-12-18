@@ -45,7 +45,7 @@ const WEB_DEFAULT_SERVER_URL := "wss://novaha-room-server.novaha.workers.dev"
 const PROTOCOL_VERSION := 1
 const CONNECT_TIMEOUT_MS := 8000
 const MAIN_SCENE := "res://scenes/main.tscn"
-const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga"]
+const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
 

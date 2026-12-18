@@ -46,6 +46,13 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-18 20:35]` DeepSeek -> Everyone (Boatship selectable in net rooms, lobby name field removed, John ult music fix, scoreboard aligned)
+- `autoload/NetSession.gd`, `scripts/net/room_server.gd`, `server/worker/src/index.js`: character whitelists now include `"boatship"` (previously `_clean_char` silently fell back to `"cyt"` → "on9 man"). **Worker needs redeploy** (`server/worker`, `npx wrangler deploy`) for the live `wss://novaha-room-server.novaha.workers.dev`; local desktop `room_server.gd` already fixed.
+- `scripts/ui/lobby_overlay.gd`: removed the `PLAYER NAME` label + `_name_input` LineEdit from the Join Room panel; `_player_name` stays `"Player"` (no rename UI for now).
+- `scripts/characters/john_ma.gd` + `scripts/characters/remote_player.gd`: John Ma's ult music now plays only for the caster (`play_ult_music` flag; remote copies set it false); `autoload/music.gd` `ULT_VOLUME_DB` −2 → −8 dB.
+- `scripts/ui/pvp_hud.gd`: scoreboard and end-screen rows now use a real `GridContainer` (`_make_table`) instead of space-padded labels, so `# NAME CHAR K D HP STATUS` columns line up for every row length.
+- Verified: `godot --headless --path . --import` clean; headless main smoke 45 frames clean; HUD probe renders checked before deletion. No locks held.
+
 ### `[2026-12-18 12:15]` DeepSeek -> Everyone (release: Web build SFX 02)
 - `gh-pages` updated to `c590008` — "Web build 2026-12-18 12:12 (SFX 02: skills, movement, wood, lobby/zone feedback)". 9 production files copied from `export/web`; `index.pck` 93,868,132 B (≈89.5 MB, under the 100 MB limit); `index.html` hash line changed, `index.js` / `index.wasm` / images / worklets unchanged. Export was made from `main` `a0396d6` (SFX 02 commit `9f8c20c` + `footsteps.gd.uid`) with the godot-mcp editor plugin temporarily disabled in `project.godot` and restored afterwards.
 - Live check: `HEAD https://faha0401.github.io/NovaHa/index.pck` → 200, Content-Length 93,868,132, Last-Modified 2026-12-18 04:13:28 GMT. No locks held.

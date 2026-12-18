@@ -14,7 +14,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const MAX_PLAYERS = 6;
 const PROTOCOL_VERSION = 1;
-const CHARS = ["cyt", "john", "kaho", "paksum", "fulk", "yoga"];
+const CHARS = ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"];
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_NAME_LEN = 16;
 

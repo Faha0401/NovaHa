@@ -56,8 +56,8 @@ var _hit_lines: Array = []             # [ColorRect]
 
 var _score_panel: PanelContainer = null
 var _score_title: Label = null
-var _score_rows: Array = []            # [Label]
-var _score_cols: Label = null
+var _score_rows: Array = []            # [[Label]] — one Array of 7 cell Labels per player row
+var _score_cols: Array = []            # [Label] — header cells (GridContainer aligns them)
 var _score_cols2: Label = null
 
 # Full-screen match-end result screen (Phase 2c): win/lose banner, mode,
@@ -65,8 +65,8 @@ var _score_cols2: Label = null
 var _end_root: Control = null
 var _end_title: Label = null
 var _end_sub: Label = null
-var _end_cols: Label = null
-var _end_rows: Array = []              # [Label]
+var _end_cols: Array = []              # [Label] — header cells (GridContainer aligns them)
+var _end_rows: Array = []              # [[Label]] — one Array of 5 cell Labels per row
 var _end_btn: Button = null
 var _end_shown := false
 var _end_was_captured := false
@@ -109,6 +109,43 @@ func _centered_label(font_size: int, color: Color = Color.WHITE, outline: int = 
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiStyle.style_label(l, font_size, color, outline)
 	return l
+
+
+## Builds a fixed-column table (header + `row_count` rows) out of Labels inside
+## a GridContainer. The themed font is proportional, so space-padded strings
+## never line up — real grid cells keep every column on the same line.
+func _make_table(parent: Control, headers: Array, widths: Array, numeric: Array,
+		head_size: int, cell_size: int, row_count: int) -> Dictionary:
+	var grid := GridContainer.new()
+	grid.name = "Table"
+	grid.columns = headers.size()
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 3)
+	parent.add_child(grid)
+	var head: Array = []
+	var rows: Array = []
+	for c in range(headers.size()):
+		var h := Label.new()
+		h.text = str(headers[c])
+		h.custom_minimum_size = Vector2(float(widths[c]), 0.0)
+		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if bool(numeric[c]) else HORIZONTAL_ALIGNMENT_LEFT
+		UiStyle.style_label(h, head_size, Color(0.66, 0.74, 0.86), 5)
+		grid.add_child(h)
+		head.append(h)
+	for r in range(row_count):
+		var cells: Array = []
+		for c in range(headers.size()):
+			var lbl := Label.new()
+			lbl.text = ""
+			lbl.custom_minimum_size = Vector2(float(widths[c]), 0.0)
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if bool(numeric[c]) else HORIZONTAL_ALIGNMENT_LEFT
+			UiStyle.style_label(lbl, cell_size, Color(0.94, 0.96, 1.0), 6)
+			lbl.visible = false
+			grid.add_child(lbl)
+			cells.append(lbl)
+		rows.append(cells)
+	return {"head": head, "rows": rows}
 
 
 func _build() -> void:
@@ -292,20 +329,13 @@ func _build() -> void:
 	_score_title.text = "SCOREBOARD"
 	sv.add_child(_score_title)
 
-	_score_cols = Label.new()
-	_score_cols.text = "#   NAME            CHAR       K   D    HP     STATUS"
-	_score_cols.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	UiStyle.style_label(_score_cols, 17, Color(0.66, 0.74, 0.86), 5)
-	sv.add_child(_score_cols)
-
-	for i in range(8):
-		var row := Label.new()
-		row.text = ""
-		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		UiStyle.style_label(row, 20, Color(0.94, 0.96, 1.0), 6)
-		row.visible = false
-		sv.add_child(row)
-		_score_rows.append(row)
+	# The themed font is proportional, so space-padded text never lines up —
+	# use real grid cells so every column shares the same edge.
+	var score_table := _make_table(sv, ["#", "NAME", "CHAR", "K", "D", "HP", "STATUS"],
+		[40.0, 200.0, 118.0, 46.0, 46.0, 66.0, 150.0],
+		[false, false, false, true, true, true, false], 17, 20, 8)
+	_score_cols = score_table.get("head", [])
+	_score_rows = score_table.get("rows", [])
 
 	_score_cols2 = Label.new()
 	_score_cols2.text = "TAB - SCOREBOARD     ESC - MENU"
@@ -358,20 +388,11 @@ func _build_end_screen() -> void:
 	_end_sub.text = ""
 	v.add_child(_end_sub)
 
-	_end_cols = Label.new()
-	_end_cols.text = "  #   NAME            CHAR        K     D"
-	_end_cols.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	UiStyle.style_label(_end_cols, 18, Color(0.66, 0.74, 0.86), 5)
-	v.add_child(_end_cols)
-
-	for i in range(8):
-		var row := Label.new()
-		row.text = ""
-		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		UiStyle.style_label(row, 22, Color(0.94, 0.96, 1.0), 6)
-		row.visible = false
-		v.add_child(row)
-		_end_rows.append(row)
+	var end_table := _make_table(v, ["#", "NAME", "CHAR", "K", "D"],
+		[60.0, 300.0, 180.0, 90.0, 90.0],
+		[true, false, false, true, true], 18, 22, 8)
+	_end_cols = end_table.get("head", [])
+	_end_rows = end_table.get("rows", [])
 
 	_end_btn = Button.new()
 	_end_btn.name = "ReturnToTitleButton"
@@ -420,11 +441,12 @@ func _fill_end_screen() -> void:
 	]
 	var rows: Array = _gm.call("get_leaderboard")
 	for i in range(_end_rows.size()):
-		var lbl: Label = _end_rows[i]
-		if i >= rows.size():
-			lbl.visible = false
+		var cells: Array = _end_rows[i]
+		var show: bool = i < rows.size()
+		for c in cells:
+			(c as Label).visible = show
+		if not show:
 			continue
-		lbl.visible = true
 		var r: Dictionary = rows[i]
 		var nm: String = str(r.get("name", "?"))
 		if nm.length() > 12:
@@ -434,15 +456,19 @@ func _fill_end_screen() -> void:
 			if ch == cid:
 				ch = ch.capitalize()
 				break
-		lbl.text = "%d.  %-12s  %-8s   %-3d   %-3d" % [
-			int(r.get("place", i + 1)),
+		var values: Array = [
+			"%d." % int(r.get("place", i + 1)),
 			nm,
 			ch,
-			int(r.get("kills", 0)),
-			int(r.get("deaths", 0)),
+			str(int(r.get("kills", 0))),
+			str(int(r.get("deaths", 0))),
 		]
 		var mine := int(r.get("id", 0)) == local_id
-		lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48) if mine else Color(0.94, 0.96, 1.0))
+		var col := Color(1.0, 0.90, 0.48) if mine else Color(0.94, 0.96, 1.0)
+		for c in range(cells.size()):
+			var lbl: Label = cells[c]
+			lbl.text = str(values[c])
+			lbl.add_theme_color_override("font_color", col)
 
 
 # ------------------------------------------------------------- signals
@@ -700,16 +726,18 @@ func _fill_scoreboard() -> void:
 	var rows: Array = _gm.call("get_leaderboard")
 	var local_id := int(_gm.call("get_local_id"))
 	for i in range(_score_rows.size()):
-		var lbl: Label = _score_rows[i]
-		if i >= rows.size():
-			lbl.visible = false
+		var cells: Array = _score_rows[i]
+		var show: bool = i < rows.size()
+		for c in cells:
+			(c as Label).visible = show
+		if not show:
 			continue
-		lbl.visible = true
 		var r: Dictionary = rows[i]
 		var alive: bool = bool(r.get("alive", true))
 		var hp_v: float = float(r.get("hp", 0.0))
 		var st := "ALIVE" if alive else "OUT"
-		if alive and int(r.get("id", 0)) == local_id:
+		var mine := int(r.get("id", 0)) == local_id
+		if alive and mine:
 			st += " (YOU)"
 		var nm: String = str(r.get("name", "?"))
 		if nm.length() > 12:
@@ -719,14 +747,17 @@ func _fill_scoreboard() -> void:
 			if ch == cid:
 				ch = ch.capitalize()
 				break
-		lbl.text = "%d.  %-12s  %-8s  %-2d  %-2d   %-4d   %s" % [
-			int(r.get("place", i + 1)),
+		var values: Array = [
+			str(int(r.get("place", i + 1))),
 			nm,
 			ch,
-			int(r.get("kills", 0)),
-			int(r.get("deaths", 0)),
-			int(round(hp_v)),
+			str(int(r.get("kills", 0))),
+			str(int(r.get("deaths", 0))),
+			str(int(round(hp_v))),
 			st,
 		]
-		var base := Color(1.0, 0.90, 0.48) if int(r.get("id", 0)) == local_id else Color(0.94, 0.96, 1.0)
-		lbl.add_theme_color_override("font_color", base if alive else Color(0.62, 0.66, 0.72))
+		var base := Color(1.0, 0.90, 0.48) if mine else Color(0.94, 0.96, 1.0)
+		for c in range(cells.size()):
+			var lbl: Label = cells[c]
+			lbl.text = str(values[c])
+			lbl.add_theme_color_override("font_color", base if alive else Color(0.62, 0.66, 0.72))
