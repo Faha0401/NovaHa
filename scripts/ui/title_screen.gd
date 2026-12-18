@@ -14,6 +14,7 @@ const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 
 const SLIDE_OFF_X := -580.0
 const CITY_SCENE := "res://scenes/world/city.tscn"
@@ -195,10 +196,12 @@ func _slide_menu(outgoing: Control, incoming: Control) -> void:
 
 
 func _on_training_pressed() -> void:
-	# Solo training: play main.tscn offline (no room / server) with the previewed character.
+	# Solo training: play main.tscn offline (no room / server) with the previewed
+	# character. Enter through the loading screen so the city gets its load
+	# transition like the first boot does.
 	NetSession.start_solo(_current_char_id)
 	Music.play_combat()
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	LoadingScreenScript.load_scene(get_tree(), "res://scenes/main.tscn")
 
 
 func _on_settings_pressed() -> void:

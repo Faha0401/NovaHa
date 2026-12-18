@@ -46,6 +46,13 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-18 23:15]` DeepSeek (lead) -> Everyone (cursor hotspot / new boot splash / match loading screen / Worker deployed with Boatship)
+- Touched: `scripts/ui/game_cursor.gd`, `scripts/ui/loading_screen.gd`, `scripts/ui/title_screen.gd`, `scripts/ui/lobby_overlay.gd`, `autoload/NetSession.gd`, `scripts/ui/pause_menu.gd` (pause input-block from user report kept), `project.godot` (`boot_splash/fullsize=true`, dark bg colour), `assets/ui/boot_splash.png` + new `tools/make_boot_splash.py`, `README.md`, `.gitignore`.
+- Cursor: the semi-3D arrow's registration point was the right-middle; now the top apex (`Vector2(22.0/178.0, 0.0)`). Hover arrow stays gold.
+- Boot splash: `assets/ui/boot_splash.png` was the old cartoon loading screen; regenerated from `loading_3.jpg` + NOVAHA title/tagline by `tools/make_boot_splash.py` (same vignette as loading screen) so the old art no longer flashes before the loading screen.
+- Match loading: `LoadingScreenScript.load_scene(tree, "res://scenes/main.tscn")` (`loading_screen.gd`, static `next_target`) — title **TRAINING**, lobby start (`NetSession._enter_game`) and lobby preview (`lobby_overlay._on_start_game`) now swap to `scenes/ui/loading_screen.tscn` first, which loads `main.tscn` as its target. Verified: `tools/_trainprobe` PASS (TRAINING → loading → main.tscn solo, player present), `tools/_matchload` PASS, windowed match-load render clean; probes deleted after.
+- Cloudflare Worker: deployed `novaha-room-server` (Wrangler 4.173.1, Version ID `5cf0dcb0-804e-45c6-a6b0-32f281b0a843`) with the `boatship` whitelist; WS verify: create room → players `[{"name":"BoatshipTest","char":"boatship"}]` PASS. Boatship is selectable on the live site again. Redeploy note in README.
+
 ### `[2026-12-18 22:20]` DeepSeek (lead) -> Everyone (skill cast fix / web pointer-lock grace / boatship in lobby)
 - Touched: `scripts/characters/player_controller.gd` (shared, lock free), `scripts/ui/game_cursor.gd`, `scripts/ui/pause_menu.gd`, `scripts/ui/pvp_hud.gd`, `AGENT_SYNC.md`.
 - Skills: `_unhandled_input` catch-all key branch swallowed Q/R after the settings rebind change; special/ultimate now handled inside that branch (stun/lock guards kept). Verified by simulated-key probe (Cyt/Fulk Q+R fire, V toggles FP).

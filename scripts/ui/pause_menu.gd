@@ -155,6 +155,11 @@ func _set_open(open: bool) -> void:
 	_is_open = open
 	_blur_rect.visible = open
 	_center.visible = open
+	# While the pause menu (or its settings / controls pages) is open the local
+	# player must not move, look or cast anything — the world keeps running for
+	# online fairness, but keyboard input is ignored until Resume / Esc.
+	if is_inside_tree():
+		get_tree().call_group("playable", "set_input_blocked", open)
 	if open:
 		_show_main_pause()
 		GameCursorScript.release()
@@ -162,6 +167,12 @@ func _set_open(open: bool) -> void:
 		_settings_panel.visible = false
 		_controls_panel.visible = false
 		GameCursorScript.capture(get_tree())
+
+
+func _exit_tree() -> void:
+	# Scene change / menu teardown while open must never leave the player frozen.
+	if is_inside_tree():
+		get_tree().call_group("playable", "set_input_blocked", false)
 
 
 func _show_main_pause() -> void:

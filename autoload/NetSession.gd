@@ -46,6 +46,7 @@ const WEB_DEFAULT_SERVER_URL := "wss://novaha-room-server.novaha.workers.dev"
 const PROTOCOL_VERSION := 1
 const CONNECT_TIMEOUT_MS := 8000
 const MAIN_SCENE := "res://scenes/main.tscn"
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
@@ -445,7 +446,10 @@ func _enter_game() -> void:
 	var cs := get_tree().current_scene
 	if cs != null and cs.scene_file_path == MAIN_SCENE:
 		return
-	get_tree().change_scene_to_file(MAIN_SCENE)
+	# Enter the match through the loading screen (it loads main.tscn and swaps
+	# it in once the city is built), so host start and joined-game start both
+	# get the same loading transition as boot.
+	LoadingScreenScript.load_scene(get_tree(), MAIN_SCENE)
 
 
 func _apply_player_selection_if_ready() -> void:

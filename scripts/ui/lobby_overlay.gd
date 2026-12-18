@@ -30,6 +30,7 @@ signal closed()
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 
 const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const CHAR_LABELS := {
@@ -497,7 +498,7 @@ func _on_leave_room() -> void:
 func _on_start_game() -> void:
 	start_match_requested.emit()
 	if not _external_net_handled:
-		get_tree().change_scene_to_file("res://scenes/main.tscn")
+		LoadingScreenScript.load_scene(get_tree(), "res://scenes/main.tscn")
 
 
 func _refresh_preview_room() -> void:

@@ -24,3 +24,7 @@ __pycache__/
 
 # Downloaded helper binaries (cloudflared)
 /tools/bin/
+
+# Wrangler local state / secrets (server/worker)
+server/worker/.wrangler/
+server/worker/.dev.vars

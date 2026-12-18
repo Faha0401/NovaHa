@@ -94,14 +94,15 @@ const IBEAM_BITMAP := [
 ## lock and break mouse-look on Web).
 const CAPTURE_GRACE_MS := 600
 
-## Semi-3D arrow cursor (transparent PNG, points right; the hot point is the
-## arrow tip on the right edge). arrow_hover.png is the same shape with the
-## light faces tinted gold for clickable buttons.
+## Semi-3D arrow cursor (transparent PNG, classic pointer orientation: the
+## sharp tip is the top apex of the arrow). arrow_hover.png is the same shape
+## with the light faces tinted gold for clickable buttons.
 const ARROW_TEX_PATH := "res://assets/ui/cursor/arrow.png"
 const HOVER_TEX_PATH := "res://assets/ui/cursor/arrow_hover.png"
 const ARROW_HEIGHT := 54.0
-## Tip position as a fraction of the texture size (measured on arrow.png).
-const ARROW_HOTSPOT_FRAC := Vector2(0.989, 0.528)
+## Hot point = the arrow tip (topmost apex of arrow.png, pixel (22, 0) on the
+## 178x204 texture), so a click lands exactly on the point the player aims with.
+const ARROW_HOTSPOT_FRAC := Vector2(22.0 / 178.0, 0.0)
 
 ## Emitted when the pointer lock is lost without the game asking for it
 ## (Web: the browser releases the lock when the player presses Esc, and Chrome

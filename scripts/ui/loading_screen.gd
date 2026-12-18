@@ -26,6 +26,22 @@ const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const DEFAULT_TARGET := "res://scenes/ui/title_screen.tscn"
 const BG_COUNT := 3
 const BG_PATH := "res://assets/ui/loading/loading_%d.jpg"
+const LOADING_SCENE := "res://scenes/ui/loading_screen.tscn"
+
+## Scene requested by the next boot of the loading screen. Set through
+## `load_scene()` when a match (or any other scene) is entered mid-session;
+## empty means "use this scene's exported target" (the title screen).
+static var next_target := ""
+
+
+## Shows the loading screen while `scene_path` loads, then swaps to it.
+## Used when entering a match (solo training, host start, joined-game start)
+## and whenever a mid-session scene change deserves the loading screen.
+static func load_scene(tree: SceneTree, scene_path: String) -> void:
+	if tree == null or scene_path == "":
+		return
+	next_target = scene_path
+	tree.change_scene_to_file(LOADING_SCENE)
 
 const OUTLINE := Color(0.06, 0.07, 0.11, 1.0)
 const BAR_GREEN := Color(0.24, 0.80, 0.36, 1.0)
@@ -86,6 +102,10 @@ var _box_tip: StyleBoxFlat
 func _ready() -> void:
 	_started_at = Time.get_ticks_msec()
 	_target = target_scene
+	if next_target != "":
+		# Requested mid-session through load_scene() (e.g. entering a match).
+		_target = next_target
+		next_target = ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--loading-target="):
 			_target = arg.trim_prefix("--loading-target=")
