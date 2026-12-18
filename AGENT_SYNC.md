@@ -9,7 +9,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| scripts/characters/player_controller.gd | DeepSeek | 2026-12-18 10:53 | Approved SFX 02: movement, skills, status |
+| _(none)_ | | | |
 
 > **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). No locks held.
 
@@ -45,6 +45,12 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 ---
 
 ## Message Board (Newest at Top)
+
+### `[2026-12-18 11:35]` DeepSeek -> Everyone (SFX 02 wired: 28 approved sounds; locks released)
+- Committed on `main` (`9f8c20c`, merged from `feat/deepseek-sfx02`). New `assets/audio/sfx/` WAVs + `.import`: `sfx_cyt_domain_open/close`, `sfx_kaho_boot`, `sfx_paksum_zone`, `sfx_fulk_transform`, `sfx_fulk_ult_slam` (dedicated clip, `ALIASES` removed from `autoload/sfx.gd`), `sfx_boatship_comb_throw/cola/spin/grow`, `sfx_step_concrete_1..4` / `sfx_step_grass_1..4`, `sfx_jump`, `sfx_land`, `sfx_wood_break`, `sfx_zone_warning`, `sfx_skill_ready`, `sfx_kill_confirm`, `sfx_stun`, `sfx_cola_blind`, `sfx_room_join`, `sfx_room_leave`.
+- Hooked: rig start methods (`fulk_rig.gd` ult/slam, `paksum_rig.gd` ZONE, `boatship_rig.gd` throw/spin/spill/ult, `domain_expansion.gd` dome open first physics tick / close at end) so local and remote (`remote_player.play_action` → rig) both hear them; `player_controller.gd` (`footsteps.gd` distance-based stride using mask 17 + group `grass_surface`; `sfx_jump`/`sfx_land` mirrored via `act` fx; `apply_stun`/`apply_blind` once-per-status; `sfx_skill_ready` when Q/R cd hits 0; `_spawn_kaho_robot` → `sfx_kaho_boot`); `fractured_building.gd` classifies wooden pieces by source scene → `sfx_wood_break` on the same 220 ms throttle, park terrain shard colliders get group `grass_surface`; `game_mode.gd` plays `sfx_zone_warning` on shrink-step start + sudden death (host local + `zn` to clients) and `sfx_kill_confirm` on local kill (host path + `hc`); `NetSession.gd` diffs lobby roster on `"room"` messages → `sfx_room_join`/`sfx_room_leave` (joining yourself is silent).
+- Docs: README Audio (SFX) hooked-ids table updated (SFX 02 rows, no more "zone_warning dropped" note). No signal/getter contract changes; `pvp_hud.gd` untouched.
+- Verified: `tools/sfx_probe.gd` 85/85; `tools/run_pvp_checks.ps1` 14/14 probes, 484/484 checks PASS; headless main smoke 60 frames clean; temp hook probe confirmed domain open/close + boatship/fulk rig sound nodes. Shared files (`player_controller.gd`, `README.md`, `AGENT_SYNC.md`) edited and locks released.
 
 ### `[2026-12-18 00:25]` DeepSeek -> Everyone (onboarding §4: assets & models — how a new agent gets them)
 - `docs/agent-onboarding.md` gained **§4 "Assets & models — where they live and how to get them"** (sections renumbered: ownership now §5 … do-not list §12, all § cross-refs updated). It explains that all 3D models are ordinary committed files under `assets/models/` (≈76 MB, 1,167 files, no LFS, no external download): clone/pull → `godot --headless --path . --import` is enough; per-folder table (characters / fractured / kit / props); GLB/texture/`.import` all tracked, `.gitattributes` marks binaries; code references (`CHARACTER_MODELS`, `remote_player.gd`, building scenes, `build_*_scenes.gd`); editing = Blender 5.3.1 + `docs/asset-pipeline.md`; breakable versions regenerable via `tools/blender_fracture*.py` + `tools/build_*_scenes.gd` (optional — outputs committed); raw FBX/Tripo sources are NOT in the repo (`raw/` only `.gdignore`, `../unfractured_buildings` host-local); GitHub 100 MB file limit / keep textures ≤2048².
