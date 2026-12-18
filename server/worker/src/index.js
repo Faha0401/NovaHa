@@ -6,9 +6,13 @@
 // sleep between messages; per-connection state lives in ws.serializeAttachment
 // and rooms are rebuilt from those attachments whenever the DO wakes.
 //
-// Client -> server: create, join, leave, ready, char, mode, start, list, ping, game
+// Client -> server: create, join, leave, ready, char, mode, start, ended, list, ping, game
 //   (+ "rtc": signaling relay for WebRTC — {t:"rtc", to, d} -> {t:"rtc", from, d})
-// Server -> client: welcome, room, rooms, started, left, error, game, pong, rtc
+//   "ended" (host only): the match finished — the room reopens for the lobby
+//   (started=false, guests not ready) so leavers on the end screen do not close it.
+// Server -> client: welcome, room, rooms, started, left, room_closed, error, game, pong, rtc
+//   "room_closed": the room master left and the room was dissolved — remaining
+//   players get {t:"room_closed", reason, name} and return to the main menu.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -246,6 +250,9 @@ export class RoomHub extends DurableObject {
       case "start":
         this._startRoom(id);
         break;
+      case "ended":
+        this._endRoom(id);
+        break;
       case "game":
         this._relayGame(id, msg);
         break;
@@ -347,13 +354,17 @@ export class RoomHub extends DurableObject {
     this._save(c);
     this._send(id, { t: "left", reason });
     if (wasHost) {
+      // No host migration: the room closes and every remaining player is told
+      // the room master left with a dedicated event (client shows a popup and
+      // returns to the main menu) instead of a plain "left".
+      const hostName = c.name;
       for (const pid of room.players) {
         const p = this.clients.get(pid);
         if (!p) continue;
         p.room = "";
         p.ready = false;
         this._save(p);
-        this._send(pid, { t: "left", reason: "Host left — room closed" });
+        this._send(pid, { t: "room_closed", reason: "Room master left", name: hostName });
       }
       this.rooms.delete(code);
     } else if (room.players.length === 0) {
@@ -390,6 +401,26 @@ export class RoomHub extends DurableObject {
     this._saveRoom(code);
     const wire = this._roomWire(code);
     for (const pid of room.players) this._send(pid, { t: "started", room: wire });
+    this._broadcastRooms();
+  }
+
+  // Host only: the match just ended on the end screen. Reopen the room for
+  // the lobby so players leaving after the match behave like a normal lobby
+  // leave (non-host leave keeps the room; room master leave closes it): the
+  // room is listed again, `started=false`, and only the host stays ready.
+  _endRoom(id) {
+    const c = this.clients.get(id);
+    const code = c ? c.room : "";
+    if (code === "" || !this.rooms.has(code)) return;
+    const room = this.rooms.get(code);
+    if (room.host !== id || !room.started) return;
+    room.started = false;
+    for (const pid of room.players) {
+      const p = this.clients.get(pid);
+      if (p) p.ready = pid === id;
+    }
+    this._saveRoom(code);
+    this._broadcastRoom(code);
     this._broadcastRooms();
   }
 

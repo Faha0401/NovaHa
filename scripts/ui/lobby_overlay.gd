@@ -17,6 +17,10 @@ extends Control
 ##     set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "")
 ##     set_available_rooms(rooms: Array)  # Array of { "code": String, "host": String, "players": int, "max": int }
 ##     set_error(message: String)
+##     set_room_mode(mode: String)
+##     show_room_master_left(reason: String, host_name: String = "")
+##       # the room master left and the room was dissolved: full-screen popup that
+##       # returns to the main menu through the loading screen when dismissed
 ##
 
 signal create_room_requested(player_name: String)
@@ -31,6 +35,7 @@ signal closed()
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
+const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 
 const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const CHAR_LABELS := {
@@ -66,11 +71,24 @@ void fragment() {
 var _blur_rect: ColorRect
 var _center: CenterContainer
 
+# Create view (host name entry — the host's name travels into the room roster)
+var _create_panel: PanelContainer
+var _create_name_input: LineEdit
+var _create_status_lbl: Label
+
 # Join view
 var _join_panel: PanelContainer
+var _name_input: LineEdit
 var _code_input: LineEdit
 var _join_status_lbl: Label
 var _room_list_box: VBoxContainer
+
+# "Room master left" popup (the room was dissolved under us)
+var _closed_panel: PanelContainer
+var _closed_title_lbl: Label
+var _closed_text_lbl: Label
+var _closed_ok_btn: Button
+var _closed_shown: bool = false
 
 # Waiting room view
 var _room_panel: PanelContainer
@@ -104,23 +122,31 @@ func _ready() -> void:
 	visible = false
 
 
+## Opens the CREATE ROOM view: the host picks their PLAYER NAME first (like the
+## join panel) and then creates the room with it; the name travels to the
+## server in the `create` payload and into the room roster for every peer.
 func open_create_room(default_char: String = "cyt") -> void:
 	_selected_char = default_char if CHAR_LABELS.has(default_char) else "cyt"
 	_is_host = true
 	_is_ready = true
-	_room_code = _generate_room_code()
+	_room_code = ""
 	visible = true
-	_show_waiting_room()
-	_refresh_preview_room()
-	create_room_requested.emit(_player_name)
+	_closed_shown = false
+	_create_name_input.text = _player_name
+	_create_status_lbl.text = ""
+	_show_create_panel()
+	_create_name_input.call_deferred("grab_focus")
 
 
 func open_join_room(default_char: String = "cyt") -> void:
 	_selected_char = default_char if CHAR_LABELS.has(default_char) else "cyt"
 	visible = true
+	_closed_shown = false
 	_join_status_lbl.text = ""
+	_name_input.text = _player_name
 	_show_join_panel()
 	set_available_rooms([])
+	_code_input.call_deferred("grab_focus")
 
 
 func close_overlay() -> void:
@@ -137,6 +163,10 @@ func set_room_state(room_code: String, is_host: bool, players: Array, status_tex
 	_is_host = is_host
 	if mode != "":
 		_mode = "brawl" if mode == "brawl" else "br"
+	# Live room state always brings the waiting room on screen (e.g. when
+	# NetSession re-hooks the title overlay while still in a room).
+	visible = true
+	_closed_shown = false
 	_show_waiting_room()
 	_room_code_lbl.text = "ROOM: %s" % room_code
 	_room_status_lbl.text = status_text if status_text != "" else ("HOSTING • %d/6 PLAYERS" % players.size())
@@ -180,10 +210,57 @@ func set_available_rooms(rooms: Array) -> void:
 
 func set_error(message: String) -> void:
 	_join_status_lbl.text = message
+	if _create_panel != null and _create_panel.visible:
+		_create_status_lbl.text = message
 	if _room_panel.visible:
 		_room_status_lbl.text = message
 	if message != "":
 		Sfx.play_ui("sfx_ui_error", -4.0)
+
+
+## The room master left and the server dissolved the room. Shows a full-screen
+## popup ("ROOM MASTER LEFT") over the title; dismissing it (OK / Enter / Esc)
+## goes back to the main menu through the loading screen.
+func show_room_master_left(reason: String, host_name: String = "") -> void:
+	visible = true
+	_is_host = false
+	_is_ready = false
+	_room_code = ""
+	_external_net_handled = false
+	_create_panel.visible = false
+	_join_panel.visible = false
+	_room_panel.visible = false
+	_closed_panel.visible = true
+	_closed_shown = true
+	var txt := "Room master just left.\nThe room has been closed."
+	if host_name != "":
+		txt = "Room master %s just left.\nThe room has been closed." % host_name
+	_closed_text_lbl.text = txt
+	var why := reason.strip_edges()
+	if why != "" and not why.to_lower().contains("left") and not why.to_lower().contains("closed"):
+		_closed_title_lbl.text = "ROOM CLOSED"
+	else:
+		_closed_title_lbl.text = "ROOM MASTER LEFT"
+	_closed_ok_btn.call_deferred("grab_focus")
+
+
+func _on_room_master_left_ok() -> void:
+	if not _closed_shown:
+		return
+	_closed_shown = false
+	_closed_panel.visible = false
+	visible = false
+	LoadingScreenScript.load_scene(get_tree(), TITLE_SCENE)
+
+
+func _input(event: InputEvent) -> void:
+	if not _closed_shown:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).physical_keycode
+		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			_on_room_master_left_ok()
 
 
 func _build_ui() -> void:
@@ -208,8 +285,122 @@ func _build_ui() -> void:
 	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_center)
 
+	_build_create_panel()
 	_build_join_panel()
 	_build_room_panel()
+	_build_closed_panel()
+
+
+## CREATE ROOM view: host enters their PLAYER NAME before the room is created.
+func _build_create_panel() -> void:
+	_create_panel = PanelContainer.new()
+	_create_panel.custom_minimum_size = Vector2(580, 0)
+	_create_panel.visible = false
+	_create_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.11, 0.14, 0.21, 0.96), 20, 5, 8))
+	_center.add_child(_create_panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	_create_panel.add_child(col)
+
+	var title := Label.new()
+	title.text = "CREATE ROOM"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(title, 42, Color.WHITE, 14)
+	col.add_child(title)
+
+	var name_lbl := Label.new()
+	name_lbl.text = "PLAYER NAME"
+	UiStyle.style_label(name_lbl, 18, Color(1.0, 0.86, 0.38), 6)
+	col.add_child(name_lbl)
+
+	_create_name_input = LineEdit.new()
+	_create_name_input.placeholder_text = "Enter name..."
+	_create_name_input.max_length = 16
+	_create_name_input.text = _player_name
+	UiStyle.style_line_edit(_create_name_input, 22)
+	_create_name_input.text_submitted.connect(func(_t: String) -> void: _on_create_confirm())
+	col.add_child(_create_name_input)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "You will be the room master — pick a mode and start the match when your friends are ready."
+	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(hint_lbl, 16, Color(0.82, 0.86, 0.94), 5)
+	col.add_child(hint_lbl)
+
+	_create_status_lbl = Label.new()
+	_create_status_lbl.text = ""
+	_create_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(_create_status_lbl, 16, Color(1.0, 0.45, 0.45), 6)
+	col.add_child(_create_status_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 14)
+	col.add_child(btn_row)
+
+	var back_btn := Button.new()
+	back_btn.text = "BACK"
+	back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back_btn.custom_minimum_size = Vector2(0, 64)
+	UiStyle.style_button(back_btn, Color(0.88, 0.28, 0.28), 28, 10)
+	back_btn.pressed.connect(close_overlay)
+	btn_row.add_child(back_btn)
+
+	var create_btn := Button.new()
+	create_btn.text = "CREATE ROOM"
+	create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	create_btn.custom_minimum_size = Vector2(0, 64)
+	UiStyle.style_button(create_btn, Color(0.22, 0.76, 0.34), 28, 10)
+	create_btn.pressed.connect(_on_create_confirm)
+	btn_row.add_child(create_btn)
+
+
+## Full-screen "ROOM MASTER LEFT" popup drawn over the lobby views.
+func _build_closed_panel() -> void:
+	_closed_panel = PanelContainer.new()
+	_closed_panel.name = "RoomMasterLeftPanel"
+	_closed_panel.custom_minimum_size = Vector2(760, 0)
+	_closed_panel.visible = false
+	_closed_panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.11, 0.07, 0.09, 0.97), 22, 6, 8))
+	_center.add_child(_closed_panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	_closed_panel.add_child(col)
+
+	var brand := Label.new()
+	brand.text = "N O V A H A"
+	brand.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(brand, 22, Color(0.72, 0.80, 0.94), 6)
+	col.add_child(brand)
+
+	_closed_title_lbl = Label.new()
+	_closed_title_lbl.text = "ROOM MASTER LEFT"
+	_closed_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(_closed_title_lbl, 60, Color(1.0, 0.60, 0.42), 16)
+	col.add_child(_closed_title_lbl)
+
+	_closed_text_lbl = Label.new()
+	_closed_text_lbl.text = "Room master just left.\nThe room has been closed."
+	_closed_text_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(_closed_text_lbl, 26, Color(0.94, 0.96, 1.0), 8)
+	col.add_child(_closed_text_lbl)
+
+	_closed_ok_btn = Button.new()
+	_closed_ok_btn.name = "RoomClosedOkButton"
+	_closed_ok_btn.text = "BACK TO MAIN MENU"
+	_closed_ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_closed_ok_btn.custom_minimum_size = Vector2(380, 70)
+	UiStyle.style_button(_closed_ok_btn, Color(0.34, 0.42, 0.58), 28, 10)
+	_closed_ok_btn.pressed.connect(_on_room_master_left_ok)
+	col.add_child(_closed_ok_btn)
+
+	var hint := Label.new()
+	hint.text = "ENTER / ESC - BACK TO MAIN MENU"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_label(hint, 16, Color(0.70, 0.77, 0.88), 4)
+	col.add_child(hint)
 
 
 func _build_join_panel() -> void:
@@ -228,6 +419,20 @@ func _build_join_panel() -> void:
 	UiStyle.style_label(title, 42, Color.WHITE, 14)
 	col.add_child(title)
 
+	# PLAYER NAME entry (restored: the joiner's name travels into the room roster).
+	var name_lbl := Label.new()
+	name_lbl.text = "PLAYER NAME"
+	UiStyle.style_label(name_lbl, 18, Color(1.0, 0.86, 0.38), 6)
+	col.add_child(name_lbl)
+
+	_name_input = LineEdit.new()
+	_name_input.placeholder_text = "Enter name..."
+	_name_input.max_length = 16
+	_name_input.text = _player_name
+	UiStyle.style_line_edit(_name_input, 22)
+	_name_input.text_submitted.connect(func(_t: String) -> void: _on_join_confirm())
+	col.add_child(_name_input)
+
 	var code_lbl := Label.new()
 	code_lbl.text = "ROOM CODE OR IP:PORT"
 	UiStyle.style_label(code_lbl, 18, Color(1.0, 0.86, 0.38), 6)
@@ -237,6 +442,7 @@ func _build_join_panel() -> void:
 	_code_input.placeholder_text = "e.g. NV4H7K or 127.0.0.1:7777"
 	_code_input.max_length = 32
 	UiStyle.style_line_edit(_code_input, 22)
+	_code_input.text_submitted.connect(func(_t: String) -> void: _on_join_confirm())
 	col.add_child(_code_input)
 
 	var list_lbl := Label.new()
@@ -447,16 +653,43 @@ func _build_room_panel() -> void:
 	footer.add_child(_start_btn)
 
 
+func _show_create_panel() -> void:
+	_closed_panel.visible = false
+	_create_panel.visible = true
+	_join_panel.visible = false
+	_room_panel.visible = false
+
+
 func _show_join_panel() -> void:
+	_closed_panel.visible = false
+	_create_panel.visible = false
 	_join_panel.visible = true
 	_room_panel.visible = false
 
 
 func _show_waiting_room() -> void:
+	_closed_panel.visible = false
+	_create_panel.visible = false
 	_join_panel.visible = false
 	_room_panel.visible = true
 	_refresh_char_buttons()
 	_update_room_buttons()
+
+
+func _on_create_confirm() -> void:
+	var pname := _create_name_input.text.strip_edges()
+	if pname != "":
+		_player_name = pname
+	else:
+		_create_name_input.text = _player_name
+	_create_status_lbl.text = ""
+	_is_host = true
+	_is_ready = true
+	_room_code = ""
+	_external_net_handled = false
+	_show_waiting_room()
+	_refresh_preview_room()
+	create_room_requested.emit(_player_name)
 
 
 func _on_join_confirm() -> void:
@@ -464,6 +697,11 @@ func _on_join_confirm() -> void:
 	if code == "":
 		_join_status_lbl.text = "Enter a room code or IP address!"
 		return
+	var pname := _name_input.text.strip_edges()
+	if pname != "":
+		_player_name = pname
+	else:
+		_name_input.text = _player_name
 	_join_status_lbl.text = ""
 	_is_host = false
 	_is_ready = false
@@ -502,7 +740,7 @@ func _on_start_game() -> void:
 
 
 func _refresh_preview_room() -> void:
-	_room_code_lbl.text = "ROOM: %s" % _room_code
+	_room_code_lbl.text = "ROOM: %s" % (_room_code if _room_code != "" else "------")
 	_room_status_lbl.text = ("HOSTING • 1/6 PLAYERS (LOCAL PREVIEW)" if _is_host else "JOINED • 1/6 PLAYERS (LOCAL PREVIEW)")
 	var players := [
 		{

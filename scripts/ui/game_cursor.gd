@@ -163,6 +163,7 @@ static func capture(_tree: SceneTree = null) -> void:
 ## instead of assigning Input.mouse_mode = MOUSE_MODE_VISIBLE directly.
 static func release() -> void:
 	_expect_release = true
+	_capture_requested_ms = -1000000
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -211,7 +212,9 @@ func _process(_delta: float) -> void:
 		else:
 			# Lost the lock without asking (Web: browser Esc).
 			capture_lost.emit()
-	var capture_pending := Time.get_ticks_msec() - _capture_requested_ms < CAPTURE_GRACE_MS
+	# Only the Web grants pointer lock asynchronously; desktop locks on the spot
+	# so the grace window would just delay the cursor after a quick release.
+	var capture_pending := OS.has_feature("web") and Time.get_ticks_msec() - _capture_requested_ms < CAPTURE_GRACE_MS
 	if _needs_hidden_mouse_mode():
 		# Browsers do not honour custom OS cursor images, so hide the free
 		# pointer with MOUSE_MODE_HIDDEN while the overlay draws the cursor.

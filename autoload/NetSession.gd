@@ -29,14 +29,23 @@ extends Node
 ## Signals:
 ##   status_changed(status), room_updated(room), rooms_updated(rooms),
 ##   error_occurred(message), room_left(reason), game_started(room),
-##   game_message(from_id, data)
+##   game_message(from_id, data), room_closed(reason, host_name)
 ##
+##   room_left(reason): YOU are out of the room (you left, or the server
+##     dropped you). The connection stays open.
+##   room_closed(reason, host_name): the ROOM MASTER left, the room was
+##     dissolved and you were kicked out with everyone else. The lobby overlay
+##     (on the title) or the PvP HUD (in game / on the end screen) shows a
+##     "room master left" popup and then returns to the main menu through the
+##     loading screen. If nobody is listening yet (the event arrived during a
+##     loading screen) it is kept for `consume_room_closed()`.
 
 signal status_changed(status: String)
 signal room_updated(room: Dictionary)
 signal rooms_updated(rooms: Array)
 signal error_occurred(message: String)
 signal room_left(reason: String)
+signal room_closed(reason: String, host_name: String)
 signal game_started(room: Dictionary)
 signal game_message(from_id: int, data: Dictionary)
 signal rtc_message(from_id: int, data: Dictionary)
@@ -68,6 +77,13 @@ var _local_char: String = "cyt"
 var _apply_char_pending: bool = false
 ## Solo/training session: main.tscn runs offline for one player, with no room.
 var _solo: bool = false
+## Set by leave_room() until the server's `left` reply arrives: the room we
+## just left must not be re-opened on screen (e.g. the title's waiting-room
+## overlay) while that reply is still in flight.
+var _leaving: bool = false
+## A "room master left" event that arrived while no UI was listening (loading
+## screen); the next lobby overlay / PvP HUD consumes it and shows the popup.
+var _pending_room_closed: Dictionary = {}
 var _overlay: Control = null
 var _overlay_hooked: bool = false
 var _last_list_ms: int = 0
@@ -154,7 +170,27 @@ func send_rtc(to_id: int, data: Dictionary) -> void:
 
 func leave_room() -> void:
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_leaving = true
 		_send({"t": "leave"})
+
+
+## Host only: the match on the end screen is over. Tell the room server to
+## reopen the room for the lobby (started=false, guests not ready), so a
+## player leaving through RETURN TO TITLE behaves like a normal lobby leave:
+## a guest leaving keeps the room open for the host and the remaining players,
+## and the room master leaving closes the room with a `room_closed` event.
+func notify_match_ended() -> void:
+	if is_in_room() and is_host() and bool(_room.get("started", false)):
+		_send({"t": "ended"})
+
+
+## "Room master left" event that arrived while no UI was listening (loading
+## screen, or a script-driven session). Returns {reason, host} or {} when
+## there is none; the pending event is cleared once returned.
+func consume_room_closed() -> Dictionary:
+	var pending := _pending_room_closed
+	_pending_room_closed = {}
+	return pending
 
 
 func list_rooms() -> void:
@@ -199,6 +235,8 @@ func disconnect_server() -> void:
 	_client_id = 0
 	_room = {}
 	_apply_char_pending = false
+	_leaving = false
+	_pending_room_closed = {}
 	_set_status("idle")
 
 
@@ -313,6 +351,8 @@ func resolve_target(target: String) -> Dictionary:
 func _send_when_connected(url: String, msg: Dictionary) -> void:
 	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_room = {}
+		_leaving = false
+		_pending_room_closed = {}
 		_send(msg)
 		return
 	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
@@ -371,6 +411,7 @@ func _poll_socket() -> void:
 	_client_id = 0
 	_room = {}
 	_apply_char_pending = false
+	_leaving = false
 	if was_open:
 		_set_status("idle")
 		_error("Disconnected from server")
@@ -390,6 +431,7 @@ func _handle_message(msg: Dictionary) -> void:
 			_client_id = int(msg.get("id", 0))
 		"room":
 			_solo = false
+			_leaving = false
 			var old_ids: Array = _room_player_ids()
 			_room = msg.get("room", {})
 			var new_ids: Array = _room_player_ids()
@@ -413,6 +455,7 @@ func _handle_message(msg: Dictionary) -> void:
 			_overlay_call("set_available_rooms", [_rooms])
 		"started":
 			_solo = false
+			_leaving = false
 			_room = msg.get("room", {})
 			_room["started"] = true
 			_update_overlay_room()
@@ -420,13 +463,26 @@ func _handle_message(msg: Dictionary) -> void:
 			_enter_game()
 		"left":
 			var reason := str(msg.get("reason", "Left room"))
+			var self_leave := _leaving
+			# Older worker/room-server builds dissolved the room by sending
+			# `left` with this reason to the remaining players; treat it as the
+			# dedicated `room_closed` event so they still get the popup.
+			if not self_leave and _is_room_master_left_reason(reason):
+				_handle_room_closed(reason, "")
+				return
 			var was_in_room := is_in_room()
 			_room = {}
+			_leaving = false
 			if is_connected_server():
 				_set_status("connected")
 			room_left.emit(reason)
-			if was_in_room and _overlay_valid():
+			if was_in_room and not self_leave and _overlay_valid():
 				_overlay.call("set_error", reason)
+		"room_closed":
+			_handle_room_closed(
+				str(msg.get("reason", "Room master left")),
+				str(msg.get("name", ""))
+			)
 		"error":
 			_error(str(msg.get("message", "Server error")))
 		"game":
@@ -480,6 +536,35 @@ func _apply_player_selection_if_ready() -> void:
 
 # --- lobby UI hookup (no UI files edited) ----------------------------------
 
+func _handle_room_closed(reason: String, host_name: String) -> void:
+	var self_leave := _leaving
+	_room = {}
+	_leaving = false
+	if is_connected_server():
+		_set_status("connected")
+	if self_leave:
+		# We had already asked to leave (RETURN TO TITLE / LEAVE ROOM) when the
+		# room master's leave dissolved the room: no popup for us, it's just our
+		# own leave arriving.
+		room_left.emit(reason)
+		return
+	var overlay_handles := _overlay_valid() and _overlay.has_method("show_room_master_left")
+	if overlay_handles:
+		_overlay.call("show_room_master_left", reason, host_name)
+	else:
+		# The lobby overlay is not on screen (in game, or the event arrived
+		# while the loading screen was up): keep the event until the PvP HUD
+		# (consume_room_closed in _ready / _on_net_room_closed) or the next
+		# title's lobby overlay asks for it.
+		_pending_room_closed = {"reason": reason, "host": host_name}
+	room_closed.emit(reason, host_name)
+
+
+func _is_room_master_left_reason(reason: String) -> bool:
+	var r := reason.to_lower()
+	return r.contains("host left") or r.contains("room master left")
+
+
 func _ensure_overlay() -> void:
 	var cs := get_tree().current_scene
 	if cs == null or not cs.has_method("get_lobby_overlay"):
@@ -506,6 +591,10 @@ func _ensure_overlay() -> void:
 		_update_overlay_room()
 	_overlay_call("set_room_mode", [selected_mode])
 	_overlay_call("set_available_rooms", [_rooms])
+	if not _pending_room_closed.is_empty():
+		var pending := _pending_room_closed
+		_pending_room_closed = {}
+		_overlay_call("show_room_master_left", [str(pending.get("reason", "")), str(pending.get("host", ""))])
 
 
 func _overlay_valid() -> bool:
@@ -590,7 +679,7 @@ func _on_ui_closed() -> void:
 
 
 func _update_overlay_room() -> void:
-	if not is_in_room():
+	if not is_in_room() or _leaving:
 		return
 	if not _overlay_valid():
 		return
@@ -633,6 +722,8 @@ func _fail(message: String) -> void:
 	_last_state = -1
 	_client_id = 0
 	_room = {}
+	_leaving = false
+	_pending_room_closed = {}
 	_set_status("idle")
 	_error(message)
 

@@ -11,6 +11,8 @@ const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const SettingsStore := preload("res://scripts/ui/settings_store.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
+const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 
 const BLUR_SHADER := """
 shader_type canvas_item;
@@ -201,4 +203,6 @@ func _on_main_menu() -> void:
 	if gm != null and is_instance_valid(gm) and gm.has_method("leave_to_title"):
 		gm.call("leave_to_title")
 		return
-	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
+	# No match node (e.g. the menu was opened in a non-match scene): still go
+	# through the loading screen so the title is fully built when shown.
+	LoadingScreenScript.load_scene(get_tree(), TITLE_SCENE)

@@ -4,11 +4,43 @@ extends Node3D
 ##
 ## A semi-transparent half-sphere dome whose surface is tiled with Cyt's face
 ## (the face image repeats instead of being stretched once across the dome).
-## Every node in the "playable" group is kept inside the dome while it lasts;
-## after `duration` seconds the dome fades and the characters are free again.
+##
+## The wall is BOTH real collision and a per-frame backstop:
+##   - "Wall" (StaticBody3D, collision layer 1 "World") is a hollow
+##     hemisphere shell. The player CharacterBody3D mask (17) and the camera
+##     SpringArm3D mask (17) both include layer 1, so move_and_slide slides
+##     along the wall from either side and the third-person camera can no
+##     longer slip out through the dome. Nothing physical can walk, jump, fly,
+##     dash or slide through it.
+##   - `_trap_playable()` runs after the playable bodies have moved and is the
+##     backstop for what physics cannot see: scripted position writes,
+##     respawns/teleports and a very fast dash tunneling a thin shell. It keeps
+##     each playable body on the side of the wall it was already on (inside
+##     bodies stay inside the half-sphere, outside bodies are kept outside) and
+##     cancels the velocity that would carry it through.
+## After `duration` seconds the dome (wall included) frees itself and the
+## characters are free again.
 ##
 
 const FACE_TEXTURE := preload("res://assets/models/characters/Cyt/cyt_face_tile.png")
+
+## Collision layer of the "Wall" StaticBody3D: layer 1 "World". The player's
+## collision_mask and SpringArm3D collision_mask are both 17 (World +
+## Destructible), and so are the footstep ray and the hit-occlusion ray.
+const WALL_COLLISION_LAYER := 1
+## Collision hull resolution. Coarser than the visual shell: the chord sag is
+## well inside the body margin (the visible surface stays just outside the
+## collider, so a blocked body is never seen outside the dome wall).
+const WALL_SEGMENTS_DESKTOP := 32
+const WALL_RINGS_DESKTOP := 12
+const WALL_SEGMENTS_WEB := 20
+const WALL_RINGS_WEB := 8
+## Fallback body (the player capsule) when a shape cannot be read.
+const FALLBACK_TOP := 1.4
+const FALLBACK_RADIUS := 0.35
+## One-frame displacement above this is a teleport (respawn / scripted move),
+## not walking, flying or dashing: the body re-picks its side by geometry.
+const TELEPORT_STEP := 2.0
 
 @export var radius: float = 8.0
 @export var duration: float = 8.0
@@ -24,10 +56,17 @@ var _ring_material: StandardMaterial3D
 var _open_sound_played: bool = false
 var _close_sound_played: bool = false
 
+## Backstop state, keyed by CharacterBody3D instance id (rebuilt per dome;
+## the dome lives `duration` seconds, so nothing needs pruning).
+var _side_inside: Dictionary = {}   # id -> bool (true = trapped inside)
+var _body_dims: Dictionary = {}     # id -> Vector2(top sphere-centre height, capsule radius)
+var _body_prev: Dictionary = {}     # id -> Vector3 (last frame position relative to the dome)
+
 ## Meshes are big (64x24 hemisphere + 64x8 torus); building them per cast was a
 ## noticeable spawn hitch on Web. Cache by size in this session.
 static var _dome_cache: Dictionary = {}
 static var _ring_cache: Dictionary = {}
+static var _wall_cache: Dictionary = {}
 
 
 ## Pooled per-cast StandardMaterials (dome + rim; alpha is animated per
@@ -45,6 +84,7 @@ static var _ring_mat_pool: Array = []
 static func warm_up(r: float = 8.0) -> void:
 	_get_dome(r)
 	_get_ring(r)
+	_get_wall(r)
 	while _dome_mat_pool.size() < MAT_PREWARM:
 		_dome_mat_pool.append(StandardMaterial3D.new())
 	while _ring_mat_pool.size() < MAT_PREWARM:
@@ -96,6 +136,31 @@ static func _get_ring(r: float) -> TorusMesh:
 	return ring
 
 
+## Collision hull of the dome wall: the same hemisphere shell as the visual
+## dome, coarser (chord sag ~0.07 m at r = 8, well inside the 0.35 m capsule
+## radius, so the block happens just inside the visible face surface).
+static func _get_wall(r: float) -> ConcavePolygonShape3D:
+	var key := "%.2f" % r
+	var shape: ConcavePolygonShape3D = _wall_cache.get(key, null)
+	if shape == null:
+		var hull := SphereMesh.new()
+		hull.radius = r
+		hull.height = r
+		hull.is_hemisphere = true
+		if OS.has_feature("web"):
+			hull.radial_segments = WALL_SEGMENTS_WEB
+			hull.rings = WALL_RINGS_WEB
+		else:
+			hull.radial_segments = WALL_SEGMENTS_DESKTOP
+			hull.rings = WALL_RINGS_DESKTOP
+		shape = hull.create_trimesh_shape() as ConcavePolygonShape3D
+		if shape != null:
+			# The shell must stop a body pressing outward from the inside too.
+			shape.backface_collision = true
+		_wall_cache[key] = shape
+	return shape
+
+
 func _ready() -> void:
 	add_to_group("domain_zone")
 
@@ -133,6 +198,22 @@ func _ready() -> void:
 	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rim)
 
+	# Real wall: a hollow hemisphere on the World layer. The player
+	# CharacterBody3D mask (17) and the camera SpringArm3D mask (17) both
+	# include it, so move_and_slide slides along it from either side (walking,
+	# jumping, flying, dashing) and the third-person camera can no longer slip
+	# out through the dome. The per-frame backstop in _trap_playable() still
+	# runs after every body's step for teleports, respawns and tunneling.
+	var wall := StaticBody3D.new()
+	wall.name = "Wall"
+	wall.collision_layer = WALL_COLLISION_LAYER
+	wall.collision_mask = 0
+	var wall_shape := CollisionShape3D.new()
+	wall_shape.name = "WallShape"
+	wall_shape.shape = _get_wall(radius)
+	wall.add_child(wall_shape)
+	add_child(wall)
+
 
 func _exit_tree() -> void:
 	_release_mat(_dome_mat_pool, _material)
@@ -167,32 +248,141 @@ func _physics_process(delta: float) -> void:
 	_trap_playable()
 
 
-## Every playable character is kept inside the dome. Only nodes in the
-## "playable" group are affected (other bodies are free to come and go).
+## Backstop for the dome wall (the "Wall" StaticBody3D is the primary barrier;
+## this runs after every playable body's own physics step).
+##
+## Each playable CharacterBody3D is kept on the side of the wall it was already
+## on, so the dome is a two-way barrier: inside bodies (caster included) cannot
+## leave and outside bodies cannot get in. "Inside" means the whole collision
+## capsule fits inside the hemisphere: the capsule's top sphere centre
+## (feet + top_h) must stay within `radius - capsule_radius` of the dome centre,
+## so feet, head and top are all inside the visible shell - grounded, jumping,
+## flying or dashing. The velocity component that would carry the body through
+## the wall next frame is cancelled (sliding along it is kept).
+## A per-frame displacement above TELEPORT_STEP is a teleport/respawn, not
+## movement: that body re-picks its side from its geometry.
 func _trap_playable() -> void:
-	var limit: float = maxf(radius - 0.45, 0.5)
-	var y_limit: float = radius * 0.85
+	var origin: Vector3 = global_position
+	var r_dome: float = maxf(radius, 0.5)
+	var step_sq: float = TELEPORT_STEP * TELEPORT_STEP
 	for node in get_tree().get_nodes_in_group("playable"):
 		if not (node is CharacterBody3D):
 			continue
 		var body: CharacterBody3D = node
-		var rel: Vector3 = body.global_position - global_position
-		var flat := Vector2(rel.x, rel.z)
-		var changed := false
-		if flat.length() > limit:
-			flat = flat.normalized() * limit
-			changed = true
-		var y := rel.y
-		if y > y_limit:
-			y = y_limit
-			changed = true
-		if y < 0.0:
-			y = 0.0
-			changed = true
-		if changed:
-			body.global_position = global_position + Vector3(flat.x, y, flat.y)
-			var outward := Vector3(rel.x, 0.0, rel.z).normalized()
-			if outward.length_squared() > 0.001:
-				var into_wall: float = body.velocity.dot(outward)
-				if into_wall > 0.0:
-					body.velocity -= outward * into_wall
+		var id: int = body.get_instance_id()
+		var rel: Vector3 = body.global_position - origin
+		var dims: Vector2 = _body_dims.get(id, Vector2.ZERO)
+		if dims == Vector2.ZERO:
+			dims = _measure_body(body)
+			_body_dims[id] = dims
+		var top_h: float = dims.x
+		var reach: float = maxf(r_dome - dims.y, 0.05)
+		var reach_sq: float = reach * reach
+		var top_y: float = rel.y + top_h
+		var h_sq: float = rel.x * rel.x + rel.z * rel.z
+		var has_prev: bool = _body_prev.has(id)
+		var prev: Vector3 = _body_prev.get(id, Vector3.ZERO)
+		var inside: bool = _side_inside.get(id, false)
+		if not has_prev or rel.distance_squared_to(prev) > step_sq:
+			inside = rel.y >= -0.25 and h_sq + top_y * top_y <= (reach + 0.05) * (reach + 0.05)
+			_side_inside[id] = inside
+		_body_prev[id] = rel
+		if inside:
+			# Keep the whole capsule in the half-sphere: feet on the floor
+			# (y >= 0) and the top sphere centre inside `reach`.
+			var y: float = rel.y
+			var max_y: float = maxf(reach - top_h, 0.0)
+			if y < 0.0:
+				y = 0.0
+			elif y > max_y:
+				y = max_y
+			var hy: float = y + top_h
+			var max_h_sq: float = maxf(reach_sq - hy * hy, 0.0)
+			var changed: bool = y != rel.y
+			if h_sq > max_h_sq:
+				if h_sq > 1e-8:
+					var s: float = sqrt(max_h_sq / h_sq)
+					rel.x *= s
+					rel.z *= s
+				else:
+					rel.x = 0.0
+					rel.z = 0.0
+				changed = true
+			rel.y = y
+			if changed:
+				body.global_position = origin + rel
+				var n := Vector3(rel.x, y + top_h, rel.z)
+				if n.length_squared() > 1e-6:
+					n = n.normalized()
+					var vn: float = body.velocity.dot(n)
+					if vn > 0.0:
+						body.velocity -= n * vn
+		else:
+			# Outside: the top sphere centre must stay at or beyond `reach`
+			# from the dome centre. Never pull an outside body in; a body that
+			# got in under the backstop (fast dash, scripted write) is pushed
+			# back out on its own side. Airborne: radial push; grounded: sideways.
+			var d_sq: float = h_sq + top_y * top_y
+			if d_sq >= reach_sq - 0.0001:
+				continue
+			var d: float = sqrt(d_sq)
+			var y_feet: float = 0.0
+			var hx: float = 0.0
+			var hz: float = 0.0
+			if d > 0.001:
+				hx = rel.x / d * reach
+				hz = rel.z / d * reach
+				y_feet = top_y / d * reach - top_h
+			if y_feet < 0.0:
+				y_feet = maxf(rel.y, 0.0)
+				var hmax: float = sqrt(maxf(reach_sq - (y_feet + top_h) * (y_feet + top_h), 0.0))
+				if h_sq > 1e-8:
+					var flat_len: float = sqrt(h_sq)
+					hx = rel.x / flat_len * hmax
+					hz = rel.z / flat_len * hmax
+				else:
+					hx = hmax
+					hz = 0.0
+			rel = Vector3(hx, y_feet, hz)
+			body.global_position = origin + rel
+			var n_out := Vector3(hx, y_feet + top_h, hz)
+			if n_out.length_squared() > 1e-6:
+				n_out = n_out.normalized()
+				var vn_out: float = body.velocity.dot(n_out)
+				if vn_out < 0.0:
+					body.velocity -= n_out * vn_out
+
+
+## Reads the body's first collision shape and returns
+## Vector2(top capsule-sphere centre height above the body origin, capsule radius).
+## Falls back to the player capsule when no supported shape is found.
+func _measure_body(body: CharacterBody3D) -> Vector2:
+	for child in body.get_children():
+		if not (child is CollisionShape3D):
+			continue
+		var cs: CollisionShape3D = child
+		var shape: Shape3D = cs.shape
+		if shape == null:
+			continue
+		var top: float
+		var half_w: float
+		if shape is CapsuleShape3D:
+			var cap: CapsuleShape3D = shape
+			top = cs.position.y + cap.height * 0.5
+			half_w = cap.radius
+		elif shape is BoxShape3D:
+			var box: BoxShape3D = shape
+			top = cs.position.y + box.size.y * 0.5
+			half_w = maxf(box.size.x, box.size.z) * 0.5
+		elif shape is CylinderShape3D:
+			var cyl: CylinderShape3D = shape
+			top = cs.position.y + cyl.height * 0.5
+			half_w = cyl.radius
+		elif shape is SphereShape3D:
+			var sph: SphereShape3D = shape
+			top = cs.position.y + sph.radius
+			half_w = sph.radius
+		else:
+			continue
+		return Vector2(maxf(top - half_w, 0.0), maxf(half_w, 0.05))
+	return Vector2(FALLBACK_TOP, FALLBACK_RADIUS)

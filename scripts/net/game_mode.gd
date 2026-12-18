@@ -30,6 +30,7 @@ signal local_damaged(amount: float, hp: float, max_hp: float)
 ## Local player's cross shield absorbed an attack.
 signal shield_blocked()
 
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 const TICK_INTERVAL := 0.1
 const HIT_REQUEST_MS := 45
@@ -611,6 +612,8 @@ func _connect_session() -> void:
 	NetSession.game_message.connect(_on_game_message)
 	NetSession.room_left.connect(_on_room_left)
 	NetSession.room_updated.connect(_on_room_updated)
+	if NetSession.has_signal("room_closed"):
+		NetSession.room_closed.connect(_on_room_closed)
 
 
 ## Server/worker room wire no longer carries a mode in older deploys; fall back
@@ -629,6 +632,14 @@ func _on_room_left(_reason: String) -> void:
 	# Host left / we were disconnected: back to the title screen (no lobby).
 	_active = false
 	_go_title()
+
+
+## The room master left and the room was dissolved while we were in the match
+## or on the end screen. The PvP HUD shows the "room master left" popup and
+## routes back to the main menu through the loading screen; stop the match
+## logic here without starting a second scene change.
+func _on_room_closed(_reason: String, _host_name: String) -> void:
+	_active = false
 
 
 func _on_room_updated(room: Dictionary) -> void:
@@ -718,7 +729,10 @@ func _go_title() -> void:
 	var tree := get_tree()
 	if tree.current_scene != null and tree.current_scene.scene_file_path == TITLE_SCENE:
 		return
-	tree.call_deferred("change_scene_to_file", TITLE_SCENE)
+	# Route through the loading screen (same transition as boot and the lobby's
+	# "enter room"): a raw change_scene_to_file shows the title half-built
+	# (grey background, T-posed character, missing buttons) for a few frames.
+	LoadingScreenScript.load_scene(tree, TITLE_SCENE)
 
 
 # --------------------------------------------------------------- host start
@@ -1653,6 +1667,11 @@ func _host_finish() -> void:
 	_result = _build_result()
 	_broadcast({"k": "end", "res": _result})
 	_apply_match_end(_result)
+	# Tell the room server the match is over so the room reopens for the lobby:
+	# leaving through RETURN TO TITLE then behaves like a normal lobby leave
+	# (a guest leaving keeps the room; the room master leaving closes it).
+	if _session_valid() and NetSession.has_method("notify_match_ended"):
+		NetSession.notify_match_ended()
 
 
 func _build_leaderboard() -> Array:

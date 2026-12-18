@@ -28,3 +28,6 @@ __pycache__/
 # Wrangler local state / secrets (server/worker)
 server/worker/.wrangler/
 server/worker/.dev.vars
+
+# Wrangler local state at the repo root
+.wrangler/

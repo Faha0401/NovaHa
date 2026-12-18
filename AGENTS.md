@@ -28,3 +28,13 @@ Full workflow (branches, pulling, PRs, board formats, verification, releases): [
 
 - `addons/godot-mcp/mcp_bridge.gd` is **single-client**: a new TCP connection kicks off the currently connected MCP client.
 - If DeepSeek is actively debugging via Godot MCP on port `6510`, Antigravity should prefer headless Godot verification or wait/coordinate in `AGENT_SYNC.md` before invoking live `godot-mcp` tools (or use a second editor instance with a different `bridge_port`).
+
+## 4. Lead Working Ethic (Manager Protocol)
+
+The root agent is the **manager** of all subagents. This is mandatory, not advisory:
+
+1. **Hire, then manage.** Spawn subagents for independent tasks (task board entry + explicit file scope), but never "hire and forget".
+2. **Review every hand-back yourself.** When a subagent reports its work as done, the Lead must read its diff, run the relevant headless probes / smoke tests, and check the claimed behaviour before treating the task as complete. Do not take a "finished" claim at face value.
+3. **Merge and verify.** If the work is right, integrate it (commit/push/docs); if it is wrong or partial, rework or reassign it. The task stays open until the Lead has verified the merged result.
+4. **No firing on impulse.** Hired subagents keep their context and are never deleted/released unless the user explicitly says so (for example, to free context). Reuse existing agents for follow-up work instead of re-hiring blindly.
+5. **Report the merge.** After integrating subagent work, record what was verified and landed in AGENT_SYNC.md (Message Board) so the other agents see the current truth.

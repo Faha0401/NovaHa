@@ -10,7 +10,9 @@ extends CanvasLayer
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
+const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 
+const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 const HP_BAR_W := 520.0
 const HP_BAR_H := 40.0
 const HP_PAD := 4.0
@@ -72,6 +74,14 @@ var _end_btn: Button = null
 var _end_shown := false
 var _end_was_captured := false
 
+# "Room master left" popup (shown over the match / end screen when the room
+# master leaves and the room is dissolved). OK routes through the loading
+# screen back to the main menu (title).
+var _closed_root: Control = null
+var _closed_text: Label = null
+var _closed_btn: Button = null
+var _closed_shown := false
+
 var _time := 0.0
 var _hurt_sfx_next := 0.0
 var _last_state := ""
@@ -87,6 +97,16 @@ func _ready() -> void:
 	layer = 11
 	_player = get_parent()
 	_build()
+	if has_node("/root/NetSession"):
+		var ns: Node = get_node("/root/NetSession")
+		if ns.has_signal("room_closed") and not ns.is_connected("room_closed", _on_net_room_closed):
+			ns.connect("room_closed", _on_net_room_closed)
+		# A "room master left" event can arrive while the loading screen is up
+		# (e.g. right after a match ended): consume it now that the HUD exists.
+		if ns.has_method("consume_room_closed"):
+			var pending: Dictionary = ns.call("consume_room_closed")
+			if not pending.is_empty():
+				_show_room_closed_popup(str(pending.get("reason", "")), str(pending.get("host", "")))
 
 
 # ------------------------------------------------------------------ layout
@@ -345,6 +365,97 @@ func _build() -> void:
 	sv.add_child(_score_cols2)
 
 	_build_end_screen()
+	_build_room_closed_popup()
+
+
+func _build_room_closed_popup() -> void:
+	_closed_root = Control.new()
+	_closed_root.name = "RoomClosedPopup"
+	_full_rect(_closed_root)
+	_closed_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_closed_root.visible = false
+	_root.add_child(_closed_root)
+
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	_full_rect(dim)
+	dim.color = Color(0.03, 0.04, 0.07, 0.84)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_closed_root.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	_full_rect(center)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_closed_root.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.name = "ClosedPanel"
+	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.11, 0.07, 0.09, 0.97), 22, 6, 8))
+	center.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var brand := _centered_label(22, Color(0.72, 0.80, 0.94), 6)
+	brand.text = "N O V A H A"
+	v.add_child(brand)
+
+	var title := _centered_label(60, Color(1.0, 0.60, 0.42), 16)
+	title.text = "ROOM MASTER LEFT"
+	v.add_child(title)
+
+	_closed_text = _centered_label(26, Color(0.94, 0.96, 1.0), 8)
+	_closed_text.text = "Room master just left.\nThe room has been closed."
+	v.add_child(_closed_text)
+
+	_closed_btn = Button.new()
+	_closed_btn.name = "RoomClosedOkButton"
+	_closed_btn.text = "BACK TO MAIN MENU"
+	_closed_btn.custom_minimum_size = Vector2(380.0, 70.0)
+	_closed_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UiStyle.style_button(_closed_btn, Color(0.34, 0.42, 0.58), 28, 10)
+	_closed_btn.pressed.connect(_on_room_closed_ok)
+	v.add_child(_closed_btn)
+
+	var hint := _centered_label(16, Color(0.70, 0.77, 0.88), 4)
+	hint.text = "ENTER / ESC - BACK TO MAIN MENU"
+	v.add_child(hint)
+
+
+func _on_net_room_closed(_reason: String, host_name: String) -> void:
+	# The HUD handles the event, so clear the autoload's pending copy: the
+	# title's lobby overlay must not show the same popup again after OK.
+	if has_node("/root/NetSession"):
+		var ns: Node = get_node("/root/NetSession")
+		if ns.has_method("consume_room_closed"):
+			ns.call("consume_room_closed")
+	_show_room_closed_popup(_reason, host_name)
+
+
+func _show_room_closed_popup(_reason: String, host_name: String) -> void:
+	if _closed_shown or _closed_root == null:
+		return
+	_closed_shown = true
+	var txt := "Room master just left.\nThe room has been closed."
+	if host_name != "":
+		txt = "Room master %s just left.\nThe room has been closed." % host_name
+	_closed_text.text = txt
+	_root.visible = true
+	_closed_root.visible = true
+	_closed_root.move_to_front()
+	GameCursorScript.release()
+	_closed_btn.call_deferred("grab_focus")
+
+
+func _on_room_closed_ok() -> void:
+	if not _closed_shown:
+		return
+	_closed_shown = false
+	_closed_root.visible = false
+	LoadingScreenScript.load_scene(get_tree(), TITLE_SCENE)
 
 
 func _build_end_screen() -> void:
@@ -415,6 +526,14 @@ func _on_end_return() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _closed_shown:
+		# "Room master left" popup owns the keyboard while it is up.
+		if event is InputEventKey and event.pressed and not event.echo:
+			var ckey := (event as InputEventKey).physical_keycode
+			if ckey == KEY_ENTER or ckey == KEY_KP_ENTER or ckey == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				_on_room_closed_ok()
+		return
 	if not _end_shown:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -536,6 +655,11 @@ func _on_kill_feed(killer: Dictionary, victim: Dictionary, _weapon: String) -> v
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _closed_shown:
+		# "Room master left" popup is up: freeze the HUD and keep it visible
+		# even though GameMode stopped (OK returns to the main menu).
+		_root.visible = true
+		return
 	var active := false
 	if _ensure_gm():
 		active = bool(_gm.call("is_active"))

@@ -40,6 +40,8 @@ func _make_client(events: Array) -> Node:
 	n.rooms_updated.connect(func(rs: Array) -> void: events.append("rooms:" + str(rs.size())))
 	n.error_occurred.connect(func(m: String) -> void: events.append("error:" + m))
 	n.room_left.connect(func(r: String) -> void: events.append("left:" + r))
+	if n.has_signal("room_closed"):
+		n.room_closed.connect(func(r: String, h: String) -> void: events.append("closed:" + r + ":" + h))
 	n.game_started.connect(func(_r: Dictionary) -> void: events.append("started"))
 	n.game_message.connect(func(from: int, db: Dictionary) -> void: events.append("game:" + str(from) + ":" + str(int(db.get("n", -1)))))
 	return n
@@ -154,15 +156,13 @@ func _run() -> void:
 	await _wait(0.5)
 	_check(_has(log_c, "error:Room ZZZZZZ not found"), "bad code error")
 
-	# --- host leaves -> room closes, member gets left ---
+	# --- host leaves -> room closes, member gets room_closed (not room_left) ---
+	var left_before := log_b.filter(func(e: String) -> bool: return e.begins_with("left:")).size()
 	a.leave_room()
 	await _wait(0.5)
 	_check(not a.is_in_room(), "A left")
-	var b_got_host_left := false
-	for e in log_b:
-		if str(e).begins_with("left:Host left"):
-			b_got_host_left = true
-	_check(b_got_host_left, "B told host left")
+	_check(_has(log_b, "closed:Room master left:Host"), "B told room master left (room_closed)")
+	_check(log_b.filter(func(e: String) -> bool: return e.begins_with("left:")).size() == left_before, "B got no plain left event on host leave")
 	_check(not b.is_in_room(), "B room cleared on host leave")
 	_check(server._rooms_wire().is_empty(), "server has no open rooms")
 

@@ -18,6 +18,8 @@ extends Node
 ##   {t:"ready",  ready}               -> set ready flag
 ##   {t:"char",   char}                -> set character id
 ##   {t:"start"}                       -> host only: start when all players ready
+##   {t:"ended"}                       -> host only: match finished — the room reopens for
+##                                        the lobby (started=false, only host ready)
 ##   {t:"list"}                        -> ask for rooms list
 ##   {t:"game",   d}                   -> relayed to other players in the same started room
 ##   {t:"ping"}                        -> replies {t:"pong"}
@@ -27,6 +29,8 @@ extends Node
 ##   {t:"rooms", rooms}                -> [{code, host, players, max}] (for lobby)
 ##   {t:"started", room}               -> broadcast when the match starts
 ##   {t:"left", reason}                -> you are out of the room (stay connected)
+##   {t:"room_closed", reason, name}   -> the room master left and the room was dissolved;
+##                                        remaining players get this (not "left")
 ##   {t:"error", message}              -> request was rejected
 ##   {t:"game", from, d}               -> relayed packet
 ##   {t:"rtc", from, d}                -> Plan A signaling relay, only to {to}
@@ -205,6 +209,8 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 				_broadcast_room(str(c.room))
 		"start":
 			_start_room(id)
+		"ended":
+			_end_match(id)
 		"mode":
 			_set_room_mode(id, _clean_mode(str(msg.get("mode", "br"))))
 		"game":
@@ -307,14 +313,17 @@ func _leave_room(id: int, reason: String) -> void:
 	c.ready = false
 	_send(id, {"t": "left", "reason": reason})
 	if was_host:
-		# v1: no host migration — the room closes when the host leaves.
+		# v1: no host migration — the room closes when the room master leaves.
+		# Remaining players get a dedicated event so the client can show the
+		# "room master left" popup and return to the main menu.
+		var host_name := str(c.name)
 		for pid in room.players.duplicate():
 			if _clients.has(pid):
 				_clients[pid].room = ""
 				_clients[pid].ready = false
-				_send(int(pid), {"t": "left", "reason": "Host left — room closed"})
+				_send(int(pid), {"t": "room_closed", "reason": "Room master left", "name": host_name})
 		_rooms.erase(code)
-		_log("room %s closed (host %d left)" % [code, id])
+		_log("room %s closed (room master %d left)" % [code, id])
 	else:
 		if room.players.is_empty():
 			_rooms.erase(code)
@@ -349,6 +358,28 @@ func _start_room(id: int) -> void:
 	var wire := _room_wire(code)
 	for pid in room.players:
 		_send(int(pid), {"t": "started", "room": wire})
+	_broadcast_rooms()
+
+
+## Host only: the match just ended on the end screen. Reopen the room for the
+## lobby so leaving after the match behaves like a normal lobby leave (a guest
+## leaving keeps the room; the room master leaving closes it): the room is
+## listed again, `started=false`, and only the host stays ready.
+func _end_match(id: int) -> void:
+	if not _clients.has(id):
+		return
+	var code := str(_clients[id].room)
+	if code == "" or not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if int(room.host) != id or not bool(room.started):
+		return
+	room.started = false
+	for pid in room.players:
+		if _clients.has(pid):
+			_clients[pid].ready = int(pid) == id
+	_log("room %s match ended (%d player(s) back in lobby)" % [code, room.players.size()])
+	_broadcast_room(code)
 	_broadcast_rooms()
 
 

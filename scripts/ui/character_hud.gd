@@ -65,6 +65,13 @@ func _ready() -> void:
 		_rows[id] = row
 
 
+## Shows/hides the roster panel. It is a training/solo character picker: in
+## multiplayer matches the character is fixed by the lobby pick, so
+## player_controller hides this panel (and ignores the number keys there).
+func set_selector_visible(show_selector: bool) -> void:
+	visible = show_selector
+
+
 func set_current(id: String) -> void:
 	if _current == id:
 		return

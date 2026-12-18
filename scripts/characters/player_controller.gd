@@ -265,6 +265,7 @@ var _pvp_follow: bool = false
 var _pvp_follow_eye: Vector3 = Vector3.ZERO
 var _pvp_follow_target: Vector3 = Vector3.ZERO
 var _hud: CanvasLayer = null
+var _char_select_locked: bool = false
 var _skill_hud: CanvasLayer = null
 var _pvp_hud: CanvasLayer = null
 var _skill_cd: Dictionary = {}
@@ -324,6 +325,7 @@ func _ready() -> void:
 	_char_id = start_character if CHARACTER_MODELS.has(start_character) else "cyt"
 	_load_character(_char_id)
 	_hud.set_current(_char_id)
+	_refresh_character_select()
 	_skill_hud.set_current(_char_id)
 	_update_skill_hud()
 
@@ -341,6 +343,7 @@ func _ensure_descend_action() -> void:
 
 
 func _process(delta: float) -> void:
+	_refresh_character_select()
 	_update_camera_shake(delta)
 	if _pvp_follow:
 		var dir: Vector3 = _pvp_follow_target - _pvp_follow_eye
@@ -2071,11 +2074,32 @@ func pvp_grant_kaho_robot() -> void:
 		_update_skill_hud()
 
 
-## True while a PvP match is running: character switching is disabled.
+## True in a live multiplayer session (net room: room PvP / br / brawl, the
+## character is fixed by the lobby pick) or while a PvP match is active.
+## Solo / training has no room and an idle GameMode, so it stays unlocked.
 func _pvp_lock_switching() -> bool:
+	var ns := get_node_or_null("/root/NetSession")
+	if ns != null and ns.has_method("is_in_room") and bool(ns.call("is_in_room")):
+		return true
 	if not is_inside_tree():
 		return false
 	var gm := get_tree().get_first_node_in_group("game_mode")
 	if gm == null:
 		return false
 	return bool(gm.call("is_active"))
+
+
+## The top-right CHARACTER roster is a training/solo character picker: in
+## multiplayer matches the character is fixed by the lobby pick, so the roster
+## is hidden (the number keys are ignored by _unhandled_input there too).
+func _refresh_character_select() -> void:
+	var locked := _pvp_lock_switching()
+	if locked == _char_select_locked and _hud != null:
+		return
+	_char_select_locked = locked
+	if _hud == null or not is_instance_valid(_hud):
+		return
+	if _hud.has_method("set_selector_visible"):
+		_hud.call("set_selector_visible", not locked)
+	else:
+		_hud.visible = not locked

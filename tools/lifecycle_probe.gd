@@ -23,6 +23,7 @@ extends SceneTree
 ##
 
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
+const LOADING_SCENE := "res://scenes/ui/loading_screen.tscn"
 const DEFAULT_SPAWN := Vector3(0.0, 1.2, 30.0)
 
 var _role := "host"
@@ -504,7 +505,31 @@ func _client_spawn() -> void:
 	_ok("client_end_locked", pl != null and bool(pl.get("_pvp_locked")), str(pl.get("_pvp_locked") if pl != null else "no player"))
 	_ok("client_dead_and_hidden_on_end", pl != null and bool(pl.get("_pvp_dead")) and not bool((pl.get("_visual") as Node3D).visible))
 	_ok("client_spectates_winner", int(_gm.get("_spectate_id")) == _host_id and pl != null and bool(pl.get("_pvp_follow")), "spectate=%s follow=%s" % [str(_gm.get("_spectate_id")), str(pl.get("_pvp_follow") if pl != null else "?")])
-	# Host leaves -> room closes -> client returns to title with the mouse restored.
+	# Host leaves -> the room closes -> the client gets the "ROOM MASTER LEFT"
+	# popup; Enter dismisses it and returns to the title through the loading
+	# screen with the mouse restored.
+	var popup := await _wait_until(func() -> bool:
+		var hud = _hud()
+		return hud != null and bool(hud.get("_closed_shown")), 6000)
+	var popup_text := ""
+	if popup:
+		var hud = _hud()
+		var lbl: Variant = hud.get("_closed_text")
+		if lbl != null and is_instance_valid(lbl):
+			popup_text = str((lbl as Label).text)
+	_ok("client_room_master_left_popup", popup, popup_text)
+	_ok("client_room_master_left_popup_names_host", popup_text.contains("Room master") and popup_text.contains("Host"), popup_text)
+	var saw_loading := false
+	if popup:
+		var ev := InputEventKey.new()
+		ev.keycode = KEY_ENTER
+		ev.physical_keycode = KEY_ENTER
+		ev.pressed = true
+		root.push_input(ev)
+		saw_loading = await _wait_until(func() -> bool:
+			var cs := _scene()
+			return cs != null and cs.scene_file_path == LOADING_SCENE, 3000)
+	_ok("client_loading_screen_on_leave", saw_loading)
 	var to_title := await _wait_title(9000)
 	_ok("client_title_after_host_leaves", to_title, str(_scene().scene_file_path) if _scene() != null else "no scene")
 	await _wait_time(0.25)
