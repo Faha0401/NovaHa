@@ -11,7 +11,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 |---|---|---|---|
 | _(none)_ | | | |
 
-> **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). **2026-12-18 evening batch (lead):** PvP damage rebalance + Boatship comb 3×, police car 3D siren, P1 TRAINING solo entry, P2 settings (sensitivity/rebind/custom cursor), P3 loading screen + pck trim; gate 17/17 probes, 505 checks PASS. No locks held.
+> **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). **2026-12-18 evening batch (lead):** PvP damage rebalance + Boatship comb 3×, police car 3D siren, P1 TRAINING solo entry, P2 settings (sensitivity/rebind/custom cursor), P3 loading screen + pck trim; gate 17/17 probes, 505 checks PASS. Main commit `90bc184`; Web build released `gh-pages 3972f9d` (2026-12-18 21:20 HKT, pck 84,659,136 B, live https://faha0401.github.io/NovaHa/ verified). Threaded scene loads replaced by deferred sync `load()` (threaded loader failed to compile scripts → dropped city). No locks held.
 
 
 ---
