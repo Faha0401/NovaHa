@@ -6,12 +6,16 @@ extends Node3D
 ## Used for abilities whose hit area is not already obvious in-world (a sphere
 ## centred in front of the caster, a big ground slam, a dash landing point...).
 ## Nothing here touches physics, damage or collision -- it is one MeshInstance3D
-## with three translucent unshaded surfaces:
-##   * translucent fill            (where the attack lands)
-##   * bright red ring band        (the exact hit radius)
-##   * thin dark outer outline     (contrast on bright sand-coloured roads)
+## with one translucent unshaded surface: a soft red disc whose alpha fades out
+## towards the hit radius (no hard ring stroke / outer outline).
 ## Depth test stays ON, so walls and buildings hide it like a real ground decal,
 ## and it is unshaded so it stays readable on bright roads and in first person.
+##
+## The disc always lies on the GROUND under the attack: every physics tick its
+## centre (caster position + facing offset, or a fixed landing point) is raycast
+## down onto the world (layer 1) / destructible shards (layer 16), so jumping
+## does not lift the ring off the street and a slam aimed at a landing spot
+## shows the disc where the hit will actually land.
 ##
 ## Callers normally use the static factories:
 ##   AttackAreaIndicatorScript.spawn_following(host, caster, radius, facing_offset, visual)
@@ -23,25 +27,39 @@ extends Node3D
 const SCRIPT_PATH := "res://scripts/characters/attack_area_indicator.gd"
 const GROUP := "damage_area_indicator"
 
-const FILL_COLOR := Color(1.0, 0.10, 0.08, 0.28)
-const RING_COLOR := Color(1.0, 0.24, 0.16, 0.92)
-const OUTLINE_COLOR := Color(0.14, 0.02, 0.02, 0.55)
-## How far above the caster's feet the disc sits (avoids z-fighting with roads).
+## Soft disc colour (alpha at the centre; fades to 0 at the hit radius).
+const TINT := Color(1.0, 0.16, 0.10, 0.42)
+## Radius fraction where the alpha starts fading towards the rim.
+const FADE_START := 0.30
+
+const SHADER_CODE := """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+uniform vec4 tint : source_color = vec4(1.0, 0.16, 0.10, 0.42);
+uniform float fade_start = 0.30;
+void fragment() {
+	float d = clamp(length(UV * 2.0 - 1.0), 0.0, 1.0);
+	ALBEDO = tint.rgb;
+	ALPHA = tint.a * (1.0 - smoothstep(fade_start, 1.0, d));
+}
+"""
+
+## How far above the ground the disc sits (avoids z-fighting with roads).
 const GROUND_LIFT := 0.05
-## Ring geometry (metres; the band width is a ratio of the hit radius, clamped).
-const FILL_SEGMENTS := 56
-const RING_WIDTH_RATIO := 0.075
-const RING_WIDTH_MIN := 0.08
-const RING_WIDTH_MAX := 0.16
-const OUTLINE_WIDTH := 0.05
+## Disc geometry.
+const FILL_SEGMENTS := 64
 const MAX_SAFETY_LIFETIME := 6.0
 
-static var _mesh_cache: Dictionary = {}
-static var _fill_mat: StandardMaterial3D
-static var _ring_mat: StandardMaterial3D
-static var _outline_mat: StandardMaterial3D
+## Collision layers the ground ray sees: 1 = World (ground, buildings, props),
+## 16 = Destructible shard colliders. Players are layer 2, so the caster's own
+## capsule never blocks the ray.
+const GROUND_RAY_MASK := 1 | 16
+const GROUND_RAY_UP := 0.6
+const GROUND_RAY_DOWN := 60.0
 
-## Hit radius in metres (the bright ring sits on this radius).
+static var _mesh_cache: Dictionary = {}
+static var _disc_mat: ShaderMaterial
+
+## Hit radius in metres (the alpha fade ends exactly on this radius).
 var radius: float = 1.0
 ## When set, the disc follows this node's global position (at its feet) each frame.
 var follow_node: Node3D
@@ -49,10 +67,14 @@ var follow_node: Node3D
 var facing_node: Node3D
 ## Distance in front of the follow node along the facing direction.
 var facing_offset: float = 0.0
+## Fixed world point used by spawn_at (the disc is ground-projected below it).
+var fixed_center: Vector3 = Vector3.ZERO
+var use_fixed_center: bool = false
 
 var _life: float = 0.0
 var _done: bool = false
 var _disc: MeshInstance3D
+var _snapped: bool = false
 
 
 func _init() -> void:
@@ -66,10 +88,11 @@ func _init() -> void:
 
 
 ## Spawn a disc that follows `follow_node` (centred at its feet, optionally
-## `facing_offset` metres along its facing direction). `facing_node` gives the
-## facing direction (-Z); pass the player's Visual node when the caster's root
-## never rotates. `lifetime` > 0 removes the disc after that many seconds
-## (safety net for interrupted casts). Returns null if the host is not in a tree.
+## `facing_offset` metres along its facing direction) and stays on the ground.
+## `facing_node` gives the facing direction (-Z); pass the player's Visual node
+## when the caster's root never rotates. `lifetime` > 0 removes the disc after
+## that many seconds (safety net for interrupted casts). Returns null if the
+## host is not in a tree.
 static func spawn_following(host: Node, follow: Node3D, radius_m: float, facing_offset_m: float = 0.0, facing: Node3D = null, lifetime: float = 0.0):
 	if host == null or not is_instance_valid(host) or not host.is_inside_tree():
 		return null
@@ -80,19 +103,22 @@ static func spawn_following(host: Node, follow: Node3D, radius_m: float, facing_
 	ind.facing_node = facing
 	ind.facing_offset = facing_offset_m
 	host.add_child(ind)
-	ind._update_transform()
+	ind._place(false)
 	ind.set_physics_process(true)
 	return ind
 
 
-## Spawn a disc at a fixed world point (e.g. a predicted landing point).
+## Spawn a disc at a fixed world point (e.g. a predicted landing point). The
+## disc drops to the ground below that point (its x/z is kept).
 static func spawn_at(host: Node, world_center: Vector3, radius_m: float, lifetime: float = 0.0):
 	if host == null or not is_instance_valid(host) or not host.is_inside_tree():
 		return null
 	var ind = _create(radius_m, lifetime)
+	ind.use_fixed_center = true
+	ind.fixed_center = world_center
 	host.add_child(ind)
-	ind.global_position = Vector3(world_center.x, world_center.y + GROUND_LIFT, world_center.z)
-	ind.set_physics_process(lifetime > 0.0)
+	ind._place(false)
+	ind.set_physics_process(true)
 	return ind
 
 
@@ -134,18 +160,53 @@ func _physics_process(delta: float) -> void:
 		if _life <= 0.0:
 			finish()
 			return
-	if follow_node != null:
-		if not is_instance_valid(follow_node) or not follow_node.is_inside_tree():
+	if not use_fixed_center:
+		if follow_node == null or not is_instance_valid(follow_node) or not follow_node.is_inside_tree():
 			finish()
 			return
-		_update_transform()
+	_place(true)
 
 
-func _update_transform() -> void:
-	var p: Vector3 = follow_node.global_position
-	if facing_offset != 0.0:
-		p += _flat_facing() * facing_offset
-	global_position = Vector3(p.x, p.y + GROUND_LIFT, p.z)
+## Compute the disc centre (x/z) from the follow node or fixed point, then drop
+## it onto the ground. `snap`: raycast in this physics tick; before the first
+## physics tick just hang it at the reference height so spawning never queries
+## the space state outside physics.
+func _place(snap: bool) -> void:
+	var ref: Vector3
+	if use_fixed_center:
+		ref = fixed_center
+	else:
+		ref = follow_node.global_position
+		if facing_offset != 0.0:
+			ref += _flat_facing() * facing_offset
+	var y: float = ref.y
+	if snap:
+		y = _ground_y(ref)
+		_snapped = true
+	elif _snapped:
+		y = global_position.y
+	global_position = Vector3(ref.x, y + GROUND_LIFT, ref.z)
+
+
+## Y of the first ground / world surface under `ref` (searched from slightly
+## above it downwards so a flying caster lands the disc on the street below).
+func _ground_y(ref: Vector3) -> float:
+	if not is_inside_tree():
+		return ref.y
+	var world: World3D = get_world_3d()
+	if world == null:
+		return ref.y
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state
+	if space == null:
+		return ref.y
+	var from := Vector3(ref.x, ref.y + GROUND_RAY_UP, ref.z)
+	var to := Vector3(ref.x, ref.y - GROUND_RAY_DOWN, ref.z)
+	var q := PhysicsRayQueryParameters3D.create(from, to, GROUND_RAY_MASK)
+	q.collide_with_areas = false
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return ref.y
+	return float(hit["position"].y)
 
 
 func _flat_facing() -> Vector3:
@@ -162,36 +223,16 @@ func _flat_facing() -> Vector3:
 
 # --- shared resources ---------------------------------------------------------
 
-static func _make_material(color: Color, priority: int) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	m.no_depth_test = false
-	m.albedo_color = color
-	m.render_priority = priority
-	m.disable_fog = true
-	m.disable_receive_shadows = true
-	return m
-
-
-static func _fill_material() -> StandardMaterial3D:
-	if _fill_mat == null:
-		_fill_mat = _make_material(FILL_COLOR, 0)
-	return _fill_mat
-
-
-static func _ring_material() -> StandardMaterial3D:
-	if _ring_mat == null:
-		_ring_mat = _make_material(RING_COLOR, 1)
-	return _ring_mat
-
-
-static func _outline_material() -> StandardMaterial3D:
-	if _outline_mat == null:
-		_outline_mat = _make_material(OUTLINE_COLOR, 2)
-	return _outline_mat
+static func _disc_material() -> ShaderMaterial:
+	if _disc_mat == null:
+		var sh := Shader.new()
+		sh.code = SHADER_CODE
+		_disc_mat = ShaderMaterial.new()
+		_disc_mat.shader = sh
+		_disc_mat.set_shader_parameter("tint", TINT)
+		_disc_mat.set_shader_parameter("fade_start", FADE_START)
+		_disc_mat.render_priority = 1
+	return _disc_mat
 
 
 static func _get_mesh(r: float) -> ArrayMesh:
@@ -199,10 +240,7 @@ static func _get_mesh(r: float) -> ArrayMesh:
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
 	var mesh := ArrayMesh.new()
-	var ring_w: float = clampf(r * RING_WIDTH_RATIO, RING_WIDTH_MIN, RING_WIDTH_MAX)
-	_add_disc(mesh, r, _fill_material())
-	_add_band(mesh, r - ring_w, r, _ring_material())
-	_add_band(mesh, r, r + OUTLINE_WIDTH, _outline_material())
+	_add_disc(mesh, r, _disc_material())
 	_mesh_cache[key] = mesh
 	return mesh
 
@@ -211,58 +249,31 @@ static func _add_disc(mesh: ArrayMesh, r: float, mat: Material) -> void:
 	var n: int = FILL_SEGMENTS
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
 	verts.resize(n + 2)
 	normals.resize(n + 2)
+	uvs.resize(n + 2)
 	verts[0] = Vector3.ZERO
 	normals[0] = Vector3.UP
+	uvs[0] = Vector2(0.5, 0.5)
 	for i in range(n + 1):
 		var a: float = TAU * float(i) / float(n)
-		verts[1 + i] = Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var c: float = cos(a)
+		var s: float = sin(a)
+		verts[1 + i] = Vector3(c * r, 0.0, s * r)
 		normals[1 + i] = Vector3.UP
+		uvs[1 + i] = Vector2(0.5 + 0.5 * c, 0.5 + 0.5 * s)
 	idx.resize(n * 3)
 	for i in range(n):
 		idx[i * 3] = 0
 		idx[i * 3 + 1] = 1 + i
 		idx[i * 3 + 2] = 2 + i
-	_add_surface(mesh, verts, normals, idx, mat)
-
-
-static func _add_band(mesh: ArrayMesh, r0: float, r1: float, mat: Material) -> void:
-	var n: int = FILL_SEGMENTS
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var idx := PackedInt32Array()
-	verts.resize((n + 1) * 2)
-	normals.resize((n + 1) * 2)
-	for i in range(n + 1):
-		var a: float = TAU * float(i) / float(n)
-		var c: float = cos(a)
-		var s: float = sin(a)
-		verts[i * 2] = Vector3(c * r0, 0.0, s * r0)
-		verts[i * 2 + 1] = Vector3(c * r1, 0.0, s * r1)
-		normals[i * 2] = Vector3.UP
-		normals[i * 2 + 1] = Vector3.UP
-	idx.resize(n * 6)
-	for i in range(n):
-		var a0: int = i * 2
-		var b0: int = a0 + 1
-		var a1: int = a0 + 2
-		var b1: int = a0 + 3
-		idx[i * 6] = a0
-		idx[i * 6 + 1] = b0
-		idx[i * 6 + 2] = a1
-		idx[i * 6 + 3] = b0
-		idx[i * 6 + 4] = b1
-		idx[i * 6 + 5] = a1
-	_add_surface(mesh, verts, normals, idx, mat)
-
-
-static func _add_surface(mesh: ArrayMesh, verts: PackedVector3Array, normals: PackedVector3Array, idx: PackedInt32Array, mat: Material) -> void:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(mesh.get_surface_count() - 1, mat)

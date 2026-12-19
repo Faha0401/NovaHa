@@ -8,7 +8,7 @@
 				"All gameplay numbers now live in one balance file — PvP damage, movement speed, cooldowns and the police car's speed and size can be tuned without touching code",
 				"Cyt's ultimate now calls two police cars — one aimed at the cursor, one random — and Cyt moves faster while the domain is up",
 				"Fulk's ultimate ground slam now has a short cooldown, so it can no longer be spammed",
-				"Red ground markers now show the hit area of area attacks such as Fulk's ground slams"
+				"Red ground markers now show the hit area of area attacks such as Fulk's ground slams — soft discs projected on the ground, with Fulk's ult marker at the landing spot"
 			]
 		},
 		{

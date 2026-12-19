@@ -231,13 +231,21 @@ func stop_ult() -> void:
 	_ult_left = 0.0
 
 
-func start_dash(seconds: float) -> void:
+func start_dash(seconds: float, target: Vector3 = Vector3.ZERO, has_target: bool = false) -> void:
 	dashing = true
 	_dash_left = seconds
-	# Hulk-ult dash: the landing spot is the dash end point, so the big slam
-	# disc follows the flying body and is removed by ultimate_slam_effect().
+	# Hulk-ult dash: the big slam disc is painted at the LANDING SPOT (the aim
+	# point under the cursor) instead of following the flying body; removed by
+	# ultimate_slam_effect(). Without a known target (remote dash fx that has
+	# no position) fall back to following him.
 	if in_ult:
-		_show_attack_area(_ult_slam_radius, 0.5 + _ult_slam_radius * 0.25, seconds + 0.6)
+		_clear_area_indicator()
+		if has_target and is_inside_tree():
+			var f: Vector3 = _facing_flat()
+			var center: Vector3 = target + f * (0.5 + _ult_slam_radius * 0.25)
+			_area_indicator = AttackAreaIndicatorScript.spawn_at(self, center, _ult_slam_radius, seconds + 0.6)
+		else:
+			_show_attack_area(_ult_slam_radius, 0.5 + _ult_slam_radius * 0.25, seconds + 0.6)
 
 
 func stop_dash() -> void:

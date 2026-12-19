@@ -306,7 +306,7 @@ func play_action(a: Dictionary) -> void:
 		"fulk_ult":
 			_rig.call("start_ult")
 		"fulk_dash":
-			_rig.call("start_dash", float(a.get("t", 0.5)))
+			_rig.call("start_dash", float(a.get("t", 0.5)), _action_vec(a.get("p", Vector3.ZERO)), a.has("p"))
 		"fulk_ult_slam":
 			_rig.call("ultimate_slam_effect")
 		"kaho_command":

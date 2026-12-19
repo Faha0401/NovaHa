@@ -1710,8 +1710,9 @@ func _start_fulk_dash() -> void:
 	var t: float = clampf(dist / maxf(fulk_dash_speed, 0.1), fulk_dash_min_time, fulk_dash_max_time)
 	_dash_left = t
 	_fulk_dash = true
-	_fulk.start_dash(t)
-	_net_fx("act", {"n": "fulk_dash", "t": t})
+	# The big slam disc is painted at the landing point, not on the flying body.
+	_fulk.start_dash(t, target, true)
+	_net_fx("act", {"n": "fulk_dash", "t": t, "p": _fx_vec(target)})
 
 
 ## Spawns the Cyt ult dome. Returns false when it was refused (not in the tree

@@ -7,10 +7,12 @@ extends SceneTree
 ## Drives the real main.tscn Player and RemotePlayer through the real ability
 ## functions and checks the red ground "damage area" disc
 ## (scripts/characters/attack_area_indicator.gd):
-##   * visual-only: one MeshInstance3D, 3 unshaded alpha depth-tested surfaces,
-##     no physics body / collision shape, radius geometry == hit radius;
-##   * follows the caster (and facing offset) while the wind-up plays, sits
-##     GROUND_LIFT above the feet;
+##   * visual-only: one MeshInstance3D, one unshaded soft-edged disc shader
+##     (alpha fades to 0 at the hit radius; no outline ring), no physics body
+##     / collision shape, radius geometry == hit radius;
+##   * follows the caster (and facing offset) while the wind-up plays, but is
+##     raycast down onto the ground (stays there when the caster jumps); Fulk's
+##     Hulk-ult slam disc is painted at the aim/landing point instead;
 ##   * vanishes exactly when the hit lands / the cast ends, or on expiry;
 ##   * every hooked ability: Fulk LMB/Q/R slam/dash, Cyt LMB wheel slam,
 ##     Paksum LMB/ult strafe, Boatship spin, Kaho robot explode dash, plus the
@@ -98,6 +100,19 @@ func _facing() -> Vector3:
 	return f.normalized()
 
 
+## Ground Y under (x, z) from the real physics world (world layer 1 / shard
+## layer 16 -- the same mask the disc raycasts with). The disc should sit
+## GROUND_LIFT above this no matter how high the caster is.
+func _ground_y_at(x: float, z: float) -> float:
+	await physics_frame
+	var space: PhysicsDirectSpaceState3D = _main.get_world_3d().direct_space_state
+	if space == null:
+		return 0.0
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 60.0, z), Vector3(x, -10.0, z), 1 | 16)
+	var hit: Dictionary = space.intersect_ray(q)
+	return float(hit["position"].y) if not hit.is_empty() else 0.0
+
+
 func _finish() -> void:
 	print("[damage-area] RESULT failures=%d %s" % [_failures.size(), str(_failures) if not _failures.is_empty() else "ALL PASS"])
 	quit(0 if _failures.is_empty() else 1)
@@ -117,34 +132,23 @@ func _test_visual_only() -> void:
 		and ind.find_children("*", "CollisionShape3D", true, false).is_empty(), "node=%s collision children=%d" % [ind.get_class(), ind.find_children("*", "CollisionObject3D", true, false).size()])
 	var disc: MeshInstance3D = ind.get("_disc") as MeshInstance3D
 	var mesh: ArrayMesh = disc.mesh as ArrayMesh if disc != null else null
-	_check("visual_mesh", mesh != null and mesh.get_surface_count() == 3, "surfaces=%d" % (mesh.get_surface_count() if mesh != null else -1))
+	var mat: ShaderMaterial = mesh.surface_get_material(0) as ShaderMaterial if mesh != null and mesh.get_surface_count() > 0 else null
+	var uv: Variant = mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV] if mesh != null and mesh.get_surface_count() > 0 else null
+	_check("visual_mesh", mesh != null and mesh.get_surface_count() == 1 and mat != null and uv != null and (uv as PackedVector2Array).size() > 0,
+		"surfaces=%d shader=%s uv=%s" % [mesh.get_surface_count() if mesh != null else -1, str(mat != null), str(uv != null)])
 	if mesh == null:
 		return
 	var aabb: AABB = mesh.get_aabb()
-	var outer: float = 2.4 + float(_ind_script.get("OUTLINE_WIDTH"))
-	_check("visual_radius_geometry", absf(aabb.size.x - 2.0 * outer) < 0.02 and absf(aabb.size.z - 2.0 * outer) < 0.02 and absf(aabb.size.y) < 0.001,
-		"aabb size=%s expected x/z=%.2f (2*(r+outline))" % [str(aabb.size), 2.0 * outer])
-	var all_ok := true
-	var red_ok := true
-	var detail := ""
-	for i in 3:
-		var m: StandardMaterial3D = mesh.surface_get_material(i) as StandardMaterial3D
-		if m == null:
-			all_ok = false
-			red_ok = false
-			detail += " surf%d=null" % i
-			continue
-		var surf_ok: bool = m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA \
-			and m.no_depth_test == false and m.cull_mode == BaseMaterial3D.CULL_DISABLED
-		all_ok = all_ok and surf_ok
-		# surface 0 = translucent red fill, 1 = bright red ring, 2 = dark red outline
-		if i < 2:
-			red_ok = red_ok and m.albedo_color.r > 0.8 and m.albedo_color.g < 0.4 and m.albedo_color.b < 0.4 and m.albedo_color.a > 0.2
-		else:
-			red_ok = red_ok and m.albedo_color.r > 0.08 and m.albedo_color.r > m.albedo_color.g * 3.0 and m.albedo_color.a > 0.3
-		detail += " surf%d(r=%.2f g=%.2f a=%.2f unshaded=%s depth_test=%s)" % [i, m.albedo_color.r, m.albedo_color.g, m.albedo_color.a, str(m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED), str(not m.no_depth_test)]
-	_check("visual_materials", all_ok, detail.strip_edges())
-	_check("visual_red", red_ok, detail.strip_edges())
+	_check("visual_radius_geometry", absf(aabb.size.x - 4.8) < 0.02 and absf(aabb.size.z - 4.8) < 0.02 and absf(aabb.size.y) < 0.001,
+		"aabb size=%s expected x/z=4.80 (2*r, soft edge fades inside the radius)" % str(aabb.size))
+	var code: String = mat.shader.code if mat != null and mat.shader != null else ""
+	var tint: Color = mat.get_shader_parameter("tint") if mat != null else Color(0.0, 0.0, 0.0, 0.0)
+	var fade_start: float = float(mat.get_shader_parameter("fade_start")) if mat != null else -1.0
+	var mat_ok: bool = mat != null and code.contains("unshaded") and code.contains("smoothstep") \
+		and code.contains("fog_disabled") and code.contains("shadows_disabled") and code.contains("depth_draw_never") \
+		and mat.render_priority == 1 and absf(fade_start - 0.30) < 0.01
+	_check("visual_materials", mat_ok, "shader=%s priority=%s tint=%s fade_start=%.2f" % [str(code.contains("smoothstep")), str(mat.render_priority if mat != null else -1), str(tint), fade_start])
+	_check("visual_red", tint.r > 0.8 and tint.g < 0.4 and tint.b < 0.4 and tint.a > 0.2, "tint=%s" % str(tint))
 	# shared mesh cache: same radius -> same ArrayMesh resource (no per-spawn mesh build)
 	var ind2: Node3D = _ind_script.spawn_at(_main, Vector3(-3.0, 0.0, 30.0), 2.4, 0.2)
 	var disc2: MeshInstance3D = ind2.get("_disc") as MeshInstance3D if ind2 != null else null
@@ -172,17 +176,21 @@ func _test_fulk_q() -> void:
 	var ind := _one_indicator()
 	var facing := _facing()
 	var want: Vector3 = _player.global_position + facing * 1.1
-	var ok_spawn: bool = ind != null and is_equal_approx(float(ind.get("radius")), 2.4) and _same_xz(ind.global_position, want) and absf(ind.global_position.y - (want.y + LIFT)) < 0.03
-	_check("fulk_q_indicator", ok_spawn, "count=%d ind=%s radius=%s pos=%s want xz=%s facing=%s" % [_indicators().size(), str(ind != null), str(ind.get("radius") if ind != null else null), str(ind.global_position if ind != null else Vector3.ZERO), str(Vector3(want.x, want.y + LIFT, want.z)), str(facing)])
-	# follows the caster and its facing direction during the wind-up
-	_player.global_position = Vector3(1.0, 0.05, 25.0)
+	var ground: float = await _ground_y_at(want.x, want.z)
+	var ok_spawn: bool = ind != null and is_equal_approx(float(ind.get("radius")), 2.4) and _same_xz(ind.global_position, want) and absf(ind.global_position.y - (ground + LIFT)) < 0.04
+	_check("fulk_q_indicator", ok_spawn, "count=%d ind=%s radius=%s pos=%s want xz=%s ground_y=%.3f facing=%s" % [_indicators().size(), str(ind != null), str(ind.get("radius") if ind != null else null), str(ind.global_position if ind != null else Vector3.ZERO), str(Vector3(want.x, ground + LIFT, want.z)), ground, str(facing)])
+	# follows the caster and its facing direction during the wind-up, and stays
+	# on the ground (the caster is lifted 1.5 m into the air for this step)
+	_player.global_position = Vector3(1.0, 1.55, 31.0)
+	_player.velocity = Vector3.ZERO
 	var vis: Node3D = _player.get("_visual")
 	vis.rotation.y = -PI * 0.5  # facing +X
 	await _frames(2)
 	facing = _facing()
 	want = _player.global_position + facing * 1.1
-	ok_spawn = ind != null and is_instance_valid(ind) and _same_xz(ind.global_position, want)
-	_check("fulk_q_follows", ok_spawn, "facing=%s ind=%s want xz=%s" % [str(facing), str(ind.global_position if ind != null and is_instance_valid(ind) else Vector3.ZERO), str(Vector3(want.x, want.y + LIFT, want.z))])
+	ground = await _ground_y_at(want.x, want.z)
+	ok_spawn = ind != null and is_instance_valid(ind) and _same_xz(ind.global_position, want) and absf(ind.global_position.y - (ground + LIFT)) < 0.04
+	_check("fulk_q_follows", ok_spawn, "facing=%s ind=%s want xz=%s ground_y=%.3f player_y=%.2f" % [str(facing), str(ind.global_position if ind != null and is_instance_valid(ind) else Vector3.ZERO), str(Vector3(want.x, ground + LIFT, want.z)), ground, _player.global_position.y])
 	var gone := await _wait_gone(80)
 	await _frames(1)
 	var rig: Node3D = _player.get("_fulk")
@@ -240,9 +248,17 @@ func _test_fulk_ult() -> void:
 	Input.mouse_mode = prev_mouse
 	await _frames(1)
 	var facing := _facing()
-	var want: Vector3 = _player.global_position + facing * 1.625
-	_check("fulk_ult_dash_indicator", ind != null and is_equal_approx(float(ind.get("radius")), 4.5) and _same_xz(ind.global_position, want, 0.05) and absf(ind.global_position.y - (want.y + LIFT)) < 0.05,
-		"path=%s airborne=%s count=%d radius=%s pos=%s want xz=%s facing=%s" % ["controller" if used_controller else "rig", str(airborne), _indicators().size(), str(ind.get("radius") if ind != null else null), str(ind.global_position if ind != null else Vector3.ZERO), str(Vector3(want.x, want.y + LIFT, want.z)), str(facing)])
+	var want: Vector3
+	if used_controller:
+		# The Hulk-ult slam disc is painted at the LANDING SPOT: the aim point
+		# under the cursor (+ the slam's facing offset), not under the body.
+		var target: Vector3 = _player.get("_fulk_dash_target")
+		want = target + facing * 1.625
+	else:
+		want = _player.global_position + facing * 1.625
+	var ground: float = await _ground_y_at(want.x, want.z)
+	_check("fulk_ult_dash_indicator", ind != null and is_equal_approx(float(ind.get("radius")), 4.5) and _same_xz(ind.global_position, want, 0.05) and absf(ind.global_position.y - (ground + LIFT)) < 0.06,
+		"path=%s airborne=%s count=%d radius=%s pos=%s want xz=%s ground_y=%.3f facing=%s" % ["controller" if used_controller else "rig", str(airborne), _indicators().size(), str(ind.get("radius") if ind != null else null), str(ind.global_position if ind != null else Vector3.ZERO), str(Vector3(want.x, ground + LIFT, want.z)), ground, str(facing)])
 	var gone := await _wait_gone(260)
 	await _frames(1)
 	var ended: bool = used_controller and float(_player.get("_fulk_ult_slam_cd")) > 0.0
