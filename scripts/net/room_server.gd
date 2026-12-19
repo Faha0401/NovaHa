@@ -55,6 +55,11 @@ var _port: int = DEFAULT_PORT
 var _bind_addr: String = "0.0.0.0"
 var _clock: float = 0.0
 var _verbose: bool = true
+## True when NetSession spawned this server in-process (editor / desktop play).
+## An embedded server never quits the game — if the port is already taken it
+## just steps aside and the game talks to the server that is already running.
+var _embedded: bool = false
+var _listen_failed: bool = false
 
 
 func _ready() -> void:
@@ -75,6 +80,13 @@ func _ready() -> void:
 		_port = int(env_port)
 	var err := _tcp.listen(_port, _bind_addr)
 	if err != OK:
+		if _embedded:
+			# Another local server (an instance of the game or a standalone
+			# room server) already owns the port — just use that one.
+			_listen_failed = true
+			_verbose = false
+			print("[room_server] embedded server skipped (port %d busy) — using the running server" % _port)
+			return
 		push_error("[room_server] failed to listen on %s:%d (error %d)" % [_bind_addr, _port, err])
 		print("[room_server] FAILED to listen on %s:%d (error %d)" % [_bind_addr, _port, err])
 		get_tree().quit(1)
@@ -83,6 +95,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _listen_failed:
+		return
 	_clock += delta
 	_accept_connections()
 	_poll_clients()
