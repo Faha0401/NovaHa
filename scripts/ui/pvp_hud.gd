@@ -11,6 +11,7 @@ extends CanvasLayer
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
 
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 const HP_BAR_W := 520.0
@@ -80,7 +81,9 @@ var _end_was_captured := false
 var _closed_root: Control = null
 var _closed_text: Label = null
 var _closed_btn: Button = null
+var _closed_hint: Label = null
 var _closed_shown := false
+var _end_hint: Label = null
 
 var _time := 0.0
 var _hurt_sfx_next := 0.0
@@ -167,6 +170,55 @@ func _make_table(parent: Control, headers: Array, widths: Array, numeric: Array,
 			cells.append(lbl)
 		rows.append(cells)
 	return {"head": head, "rows": rows}
+
+
+## Keycap names for the HUD hints follow the player's bindings
+## (Settings > CONTROLS); defaults keep the original wording.
+func _key_name(action: String) -> String:
+	SettingsStore.ensure_loaded()
+	return SettingsStore.get_keycap_text(action)
+
+
+func _score_hint_text() -> String:
+	return "%s - SCOREBOARD     %s - MENU" % [_key_name("scoreboard"), _key_name("pause")]
+
+
+func _closed_hint_text() -> String:
+	return "ENTER / %s - BACK TO MAIN MENU" % _key_name("pause")
+
+
+func _end_hint_text() -> String:
+	return "ENTER / %s - RETURN TO TITLE" % _key_name("pause")
+
+
+## The physical key currently bound to "pause" (Enter stays a fixed confirm).
+func _pause_keycode() -> int:
+	SettingsStore.ensure_loaded()
+	if InputMap.has_action("pause"):
+		for ev in InputMap.action_get_events("pause"):
+			if ev is InputEventKey:
+				var ke := ev as InputEventKey
+				var code: int = ke.physical_keycode if ke.physical_keycode != 0 else ke.keycode
+				if code != 0:
+					return code
+	return KEY_ESCAPE
+
+
+## Refreshes the hint labels after the player rebinds keys in the pause menu
+## (the HUD stays alive across a pause, so it cannot rely on build-time text).
+func _refresh_key_hints() -> void:
+	if _score_cols2 != null:
+		var score_txt := _score_hint_text()
+		if _score_cols2.text != score_txt:
+			_score_cols2.text = score_txt
+	if _closed_hint != null:
+		var closed_txt := _closed_hint_text()
+		if _closed_hint.text != closed_txt:
+			_closed_hint.text = closed_txt
+	if _end_hint != null:
+		var end_txt := _end_hint_text()
+		if _end_hint.text != end_txt:
+			_end_hint.text = end_txt
 
 
 func _build() -> void:
@@ -359,7 +411,7 @@ func _build() -> void:
 	_score_rows = score_table.get("rows", [])
 
 	_score_cols2 = Label.new()
-	_score_cols2.text = "TAB - SCOREBOARD     ESC - MENU"
+	_score_cols2.text = _score_hint_text()
 	_score_cols2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiStyle.style_label(_score_cols2, 16, Color(0.70, 0.77, 0.88), 5)
 	sv.add_child(_score_cols2)
@@ -421,8 +473,9 @@ func _build_room_closed_popup() -> void:
 	v.add_child(_closed_btn)
 
 	var hint := _centered_label(16, Color(0.70, 0.77, 0.88), 4)
-	hint.text = "ENTER / ESC - BACK TO MAIN MENU"
+	hint.text = _closed_hint_text()
 	v.add_child(hint)
+	_closed_hint = hint
 
 
 func _on_net_room_closed(_reason: String, host_name: String) -> void:
@@ -516,8 +569,9 @@ func _build_end_screen() -> void:
 	v.add_child(_end_btn)
 
 	var hint := _centered_label(16, Color(0.70, 0.77, 0.88), 4)
-	hint.text = "ENTER / ESC - RETURN TO TITLE"
+	hint.text = _end_hint_text()
 	v.add_child(hint)
+	_end_hint = hint
 
 
 func _on_end_return() -> void:
@@ -530,7 +584,7 @@ func _input(event: InputEvent) -> void:
 		# "Room master left" popup owns the keyboard while it is up.
 		if event is InputEventKey and event.pressed and not event.echo:
 			var ckey := (event as InputEventKey).physical_keycode
-			if ckey == KEY_ENTER or ckey == KEY_KP_ENTER or ckey == KEY_ESCAPE:
+			if ckey == KEY_ENTER or ckey == KEY_KP_ENTER or ckey == KEY_ESCAPE or ckey == _pause_keycode():
 				get_viewport().set_input_as_handled()
 				_on_room_closed_ok()
 		return
@@ -538,7 +592,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
-		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE:
+		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE or key == _pause_keycode():
 			get_viewport().set_input_as_handled()
 			_on_end_return()
 
@@ -655,6 +709,7 @@ func _on_kill_feed(killer: Dictionary, victim: Dictionary, _weapon: String) -> v
 
 func _process(delta: float) -> void:
 	_time += delta
+	_refresh_key_hints()
 	if _closed_shown:
 		# "Room master left" popup is up: freeze the HUD and keep it visible
 		# even though GameMode stopped (OK returns to the main menu).
@@ -781,7 +836,7 @@ func _update(delta: float) -> void:
 			_sub_lbl.text = "RESPAWNING IN %.1fs" % respawn
 		else:
 			_center_lbl.text = "ELIMINATED"
-			_sub_lbl.text = "SPECTATING  |  ESC FOR MENU"
+			_sub_lbl.text = "SPECTATING  |  %s FOR MENU" % _key_name("pause")
 	else:
 		_center_lbl.text = ""
 		_sub_lbl.text = ""

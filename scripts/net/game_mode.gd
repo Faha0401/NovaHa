@@ -95,6 +95,16 @@ const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_boom", "police_car"]
 ## Longest sweep segment a client may report in one message (metres). A car at
 ## 34 m/s reports ~1 m per message; this only rejects absurd jumps.
 const MAX_SWEEP_LEN := 12.0
+## Host-side clamps for client combat requests (hreq / lreq / shreq / sreq):
+## the reported hit centre or laser origin must be within this XZ distance of
+## the sender's host-authoritative position (melee reach + vertical offset fit
+## easily; off-map snipes are rejected). Shield and stun requests are capped at
+## the legitimate gameplay maxima (cross_shield.cross_count = 5,
+## john_shield_duration = 5.0 s, yoga_vomit_stun = 3.0 s).
+const HIT_REQUEST_MAX_DIST := 4.0
+const SHIELD_MAX_CROSSES := 5.0
+const SHIELD_MAX_DURATION := 6.0
+const STUN_REQUEST_MAX := 3.0
 
 # Zone steps: hold (duration only) or shrink (to => radius factor of `from`,
 # or abs => absolute radius). Centers move toward the old center first, then
@@ -250,6 +260,11 @@ var _zone_left_sync := 0.0   # client: host's zone shrink/ sudden-death clock fr
 var _spawn_pack: Array = []
 var _spawn_done := false
 var _client_spawn_target := Vector3.ZERO
+# Loading-barrier latch (client): the local body stays hidden from the start of
+# the match scene until the host's first spawn row has been applied. Kept here
+# (not only on the player) so an unresolved `_player` at _ready, a re-pin or a
+# new-match reset can never reveal the scene's default spawn early.
+var _spawn_pending := false
 
 # Lifecycle: match id (stale packet filter), loading barrier, sudden death.
 var _match_id := 0
@@ -1763,7 +1778,8 @@ func _pick_spectate_target(exclude: int = 0) -> int:
 
 func _apply_local_respawn(pos: Vector3) -> void:
 	_local_dead = false
-	_set_spawn_pending(false)
+	# Note: does NOT clear the loading-barrier latch. The caller that applies
+	# the host's spawn row calls _set_spawn_pending(false); a re-pin keeps it.
 	if _player != null and _player.has_method("pvp_respawn"):
 		_player.call("pvp_respawn", pos)
 	if _player != null and _player.has_method("pvp_set_dead"):
@@ -1790,9 +1806,16 @@ func _lock_local(locked: bool) -> void:
 
 ## Loading barrier: keep the local body hidden until the host's spawn row has
 ## been applied (client only; the host places itself inside _host_begin_match).
+## The pending flag is latched here and re-pushed whenever the player is
+## available, so the default spawn can never be shown before the first `s` row.
 func _set_spawn_pending(pending: bool) -> void:
-	if _player != null and _player.has_method("pvp_set_spawn_pending"):
-		_player.call("pvp_set_spawn_pending", pending)
+	_spawn_pending = pending
+	_push_spawn_pending()
+
+
+func _push_spawn_pending() -> void:
+	if _player != null and is_instance_valid(_player) and _player.has_method("pvp_set_spawn_pending"):
+		_player.call("pvp_set_spawn_pending", _spawn_pending)
 
 
 ## Loading barrier: ask the host for an immediate state packet (with the spawn
@@ -1865,6 +1888,8 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				if c.size() != 3:
 					return
 				var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
+				if not _request_origin_ok(from_id, center):
+					return
 				var radius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
 				var dmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
 				var wname := str(data.get("w", ""))
@@ -1898,6 +1923,8 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				if o.size() != 3 or d.size() != 3:
 					return
 				var origin := Vector3(float(o[0]), float(o[1]), float(o[2]))
+				if not _request_origin_ok(from_id, origin):
+					return
 				var dir := Vector3(float(d[0]), float(d[1]), float(d[2])).normalized()
 				var length: float = clampf(float(data.get("l", 60.0)), 1.0, 120.0)
 				var ldam: float = clampf(float(data.get("dam", 0.0)), 0.0, 500.0)
@@ -1909,14 +1936,14 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 			"shreq":
 				if not is_alive(from_id):
 					return
-				_shield_left[from_id] = maxf(0.0, float(data.get("n", 0.0)))
-				_shield_expire[from_id] = _match_time + float(data.get("dur", 5.0))
+				_shield_left[from_id] = clampf(float(data.get("n", 0.0)), 0.0, SHIELD_MAX_CROSSES)
+				_shield_expire[from_id] = _match_time + clampf(float(data.get("dur", 5.0)), 0.0, SHIELD_MAX_DURATION)
 				_broadcast({"k": "sh", "i": from_id, "n": _shield_left[from_id]})
 			"sreq":
 				if is_alive(from_id):
 					var cc: Array = data.get("c", [])
 					if cc.size() == 3:
-						_host_apply_puddle(from_id, Vector3(float(cc[0]), float(cc[1]), float(cc[2])), clampf(float(data.get("r", 1.0)), 0.1, 8.0), clampf(float(data.get("s", 1.0)), 0.0, 10.0), int(data.get("u", 0)))
+						_host_apply_puddle(from_id, Vector3(float(cc[0]), float(cc[1]), float(cc[2])), clampf(float(data.get("r", 1.0)), 0.1, 8.0), clampf(float(data.get("s", 1.0)), 0.0, STUN_REQUEST_MAX), int(data.get("u", 0)))
 		return
 	# Clients: only the host is authoritative for match state and events.
 	if from_id != _host_id:
@@ -1953,6 +1980,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 			if p.size() == 3:
 				var pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
 				if pid == _local_id:
+					_set_spawn_pending(false)
 					_apply_local_respawn(pos)
 		"sh":
 			var sid: int = int(data.get("i", 0))
@@ -2008,6 +2036,10 @@ func _client_apply_state(data: Dictionary) -> void:
 		if row.size() < 8:
 			continue
 		var id: int = int(row[0])
+		# Roster first: a tick built before the host processed a leave can land
+		# after the room update; never re-create stats for someone who is gone.
+		if not _roster_has(id):
+			continue
 		var hp: float = float(row[1])
 		var alive: bool = int(row[2]) == 1
 		var kills: int = int(row[3])
@@ -2084,6 +2116,8 @@ func _client_apply_state(data: Dictionary) -> void:
 				_client_spawn_target = Vector3(float(e[1]), float(e[2]), float(e[3]))
 				break
 		if not _spawn_done and _client_spawn_target != Vector3.ZERO:
+			# First host spawn row applied: loading barrier done (only here).
+			_set_spawn_pending(false)
 			_apply_local_respawn(_client_spawn_target)
 			_spawn_done = true
 		elif _spawn_done and _player != null and _client_spawn_target != Vector3.ZERO:
@@ -2100,7 +2134,9 @@ var _last_local_prot := -1.0
 ## Client: clear per-match local state when a new match (new match id) starts.
 func _reset_client_match_state() -> void:
 	_local_dead = false
-	_set_spawn_pending(false)
+	# The loading-barrier latch is cleared only when the first spawn row of the
+	# match is applied (see _client_apply_state); resetting here would expose
+	# the default spawn for a frame.
 	_result = {}
 	_spectate_id = 0
 	_spawn_done = false
@@ -2128,6 +2164,10 @@ func _process(delta: float) -> void:
 	if not _active:
 		return
 	if not _is_host:
+		# Loading barrier: keep the latch applied even if the player node was
+		# not resolved yet at _ready (or was re-created).
+		if _spawn_pending:
+			_push_spawn_pending()
 		if _state == "idle":
 			# Loading barrier: our scene is up but the host's first state has
 			# not landed yet — retry the sync request (lost packets, host still
@@ -2332,6 +2372,18 @@ func _peer_position(pid: int) -> Variant:
 			if av != null:
 				return av
 	return null
+
+
+## Host-side sanity check for client combat requests: the reported hit centre /
+## laser origin must be near the sender's host-authoritative position (the copy
+## NetGame keeps, which already applies the teleport guard). XZ distance: the
+## ~1 m vertical offset of melee centres does not matter, 4 m covers reach.
+func _request_origin_ok(from_id: int, point: Vector3) -> bool:
+	var pos: Variant = _peer_position(from_id)
+	if pos == null:
+		return false
+	var p: Vector3 = pos
+	return Vector2(point.x - p.x, point.z - p.z).length() <= HIT_REQUEST_MAX_DIST
 
 
 func _player_info(pid: int) -> Dictionary:

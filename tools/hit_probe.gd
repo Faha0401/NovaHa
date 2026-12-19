@@ -321,6 +321,15 @@ func _host_main() -> void:
 
 
 func _client_main() -> void:
+	# G2 (task-17): a client's hit request (`hreq`) is only accepted within
+	# HIT_REQUEST_MAX_DIST = 4.0 m (XZ) of the sender's host-authoritative
+	# position. Stand next to the host first so the legacy hreq at H below is a
+	# realistic in-range melee hit; the 20 Hz position report reaches the host
+	# long before t ~ 1.5 (the host's own sweep at t ~ 1.9 follows the client).
+	var host0 := _peer_pos(_host_id)
+	var me := _get_player()
+	if me != null:
+		me.global_position = host0 + Vector3(1.0, 0.0, 0.0)
 	await _wait_time(0.9)
 	var H := _peer_pos(_host_id)
 	var a1 := int(_gm.call("next_action_id"))

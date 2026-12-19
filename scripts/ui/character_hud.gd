@@ -5,6 +5,7 @@ extends CanvasLayer
 ##
 
 const ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
 const LABELS := {
 	"cyt": "on9 man",
 	"john": "John Ma",
@@ -56,7 +57,7 @@ func _ready() -> void:
 	for i in ORDER.size():
 		var id: String = ORDER[i]
 		var row := Label.new()
-		row.text = "%d   %s" % [i + 1, LABELS[id]]
+		row.text = _row_text(i, id, id == _current)
 		row.add_theme_font_size_override("font_size", 19)
 		row.add_theme_color_override("font_color", Color(0.86, 0.90, 0.95))
 		row.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
@@ -65,11 +66,41 @@ func _ready() -> void:
 		_rows[id] = row
 
 
+## The number keycap follows the player's bindings (Settings > CONTROLS), so
+## a rebound character key shows up here (defaults are "1".."7").
+func _key_text(index: int) -> String:
+	SettingsStore.ensure_loaded()
+	return SettingsStore.get_keycap_text("character_%d" % (index + 1))
+
+
+func _row_text(index: int, id: String, selected: bool) -> String:
+	var base := "%s   %s" % [_key_text(index), LABELS[id]]
+	return ("> " + base) if selected else base
+
+
+## Rebuilds the row texts from the current bindings / selection. Cheap enough
+## to call every frame while the roster is visible; only assigns changed text.
+func refresh_key_labels() -> void:
+	for key in _rows:
+		var row: Label = _rows[key]
+		var index: int = ORDER.find(key)
+		var new_text := _row_text(index, str(key), str(key) == _current)
+		if row.text != new_text:
+			row.text = new_text
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		refresh_key_labels()
+
+
 ## Shows/hides the roster panel. It is a training/solo character picker: in
 ## multiplayer matches the character is fixed by the lobby pick, so
 ## player_controller hides this panel (and ignores the number keys there).
 func set_selector_visible(show_selector: bool) -> void:
 	visible = show_selector
+	if show_selector:
+		refresh_key_labels()
 
 
 func set_current(id: String) -> void:
@@ -80,10 +111,8 @@ func set_current(id: String) -> void:
 		var row: Label = _rows[key]
 		var index: int = ORDER.find(key)
 		var selected: bool = key == id
-		row.text = "%d   %s" % [index + 1, LABELS[key]]
+		row.text = _row_text(index, str(key), selected)
 		row.add_theme_color_override(
 			"font_color",
 			Color(1.0, 0.86, 0.38) if selected else Color(0.86, 0.90, 0.95),
 		)
-		if selected:
-			row.text = "> %s" % row.text

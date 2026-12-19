@@ -15,6 +15,12 @@ extends RefCounted
 ##   sensitivity = 1.0                  (0.2 .. 3.0)
 ##   [input]
 ##   <action> = <physical keycode>      (only actions rebound from default)
+##   <action>_extras = [<keycode>, ..]  (current secondary keys; only written
+##                                       together with an override, [] included)
+##
+## Key conflicts: rebind() never lets two rebindable actions share a key. If
+## the requested key already belongs to another action (as its primary key or
+## as one of its secondary keys), the two actions swap keys instead.
 ##
 ## Rebindable actions. `extras` are the secondary default keys that come from
 ## project.godot's InputMap (WASD + arrow keys) and are restored by RESET
@@ -27,6 +33,7 @@ extends RefCounted
 const SETTINGS_PATH := "user://settings.cfg"
 const CONTROLS_SECTION := "controls"
 const INPUT_SECTION := "input"
+const EXTRAS_SUFFIX := "_extras"
 
 const SENSITIVITY_MIN := 0.2
 const SENSITIVITY_MAX := 3.0
@@ -67,8 +74,10 @@ const ACTIONS := [
 
 static var _loaded: bool = false
 static var _sensitivity: float = SENSITIVITY_DEFAULT
-static var _saved: Dictionary = {}   # action -> keycode read from disk
-static var _keys: Dictionary = {}    # action -> effective keycode
+static var _saved: Dictionary = {}    # action -> primary keycode read from disk
+static var _keys: Dictionary = {}     # action -> effective primary keycode
+static var _extras: Dictionary = {}   # action -> Array[int] effective secondary keys
+static var _custom: Dictionary = {}   # action -> true when its binding differs from the defaults
 
 
 ## Loads the config once and pushes key bindings into the InputMap. Cheap to
@@ -85,14 +94,31 @@ static func reload() -> void:
 	_loaded = false
 	_saved.clear()
 	_keys.clear()
+	_extras.clear()
+	_custom.clear()
 	ensure_loaded()
 
 
-static func _load() -> void:
-	_keys.clear()
+static func _default_extras(action: String) -> Array:
 	for meta in ACTIONS:
-		_keys[str(meta["action"])] = int(meta["key"])
+		if str(meta["action"]) == action:
+			return (meta.get("extras", []) as Array).duplicate()
+	return []
+
+
+static func _reset_bindings_to_defaults() -> void:
+	_keys.clear()
+	_extras.clear()
+	_custom.clear()
 	_saved.clear()
+	for meta in ACTIONS:
+		var action := str(meta["action"])
+		_keys[action] = int(meta["key"])
+		_extras[action] = (meta.get("extras", []) as Array).duplicate()
+
+
+static func _load() -> void:
+	_reset_bindings_to_defaults()
 	_sensitivity = SENSITIVITY_DEFAULT
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
@@ -108,15 +134,83 @@ static func _load() -> void:
 				if kc > 0:
 					_saved[action] = kc
 					_keys[action] = kc
+					# Legacy files (saved before extras were persisted) store
+					# only the primary key; a rebind replaces the whole slot.
+					_extras[action] = []
+					_custom[action] = true
+			if cfg.has_section_key(INPUT_SECTION, action + EXTRAS_SUFFIX):
+				var ex: Array = []
+				for v in cfg.get_value(INPUT_SECTION, action + EXTRAS_SUFFIX, []):
+					var k: int = int(v)
+					if k > 0 and k != int(_keys[action]) and not ex.has(k):
+						ex.append(k)
+				_extras[action] = ex
+				_custom[action] = true
+	_sanitize_bindings()
 	_apply_to_input_map()
+
+
+## Repairs bindings that collide (for example a settings.cfg written before
+## conflict handling existed): the first action in ACTIONS keeps its key, a
+## later owner falls back to a free default key and colliding secondary keys
+## are dropped. Guarantees unique bindings for a normal 19-action layout.
+static func _sanitize_bindings() -> void:
+	var owner_of: Dictionary = {}   # keycode -> action
+	for meta in ACTIONS:
+		var action := str(meta["action"])
+		var key := int(_keys[action])
+		if not owner_of.has(key):
+			owner_of[key] = action
+			continue
+		# Primary key collision: prefer the first owner's default key, then our
+		# own default key, then any free default key.
+		var alt := int(_keys[owner_of[key]])
+		for candidate in _fallback_keys(action, str(owner_of[key])):
+			if not owner_of.has(int(candidate)):
+				alt = int(candidate)
+				break
+		_keys[action] = alt
+		_custom[action] = true
+		owner_of[alt] = action
+	# Secondary keys: drop any that collide with a primary key or with an
+	# earlier secondary key.
+	var taken: Dictionary = owner_of.duplicate()
+	for meta in ACTIONS:
+		var action := str(meta["action"])
+		var kept: Array = []
+		for k in _extras[action]:
+			var kc := int(k)
+			if kc == int(_keys[action]) or taken.has(kc):
+				continue
+			taken[kc] = action
+			kept.append(kc)
+		if kept != _extras[action]:
+			_extras[action] = kept
+			_custom[action] = true
+
+
+static func _fallback_keys(action: String, owner_action: String) -> Array:
+	var out: Array = []
+	for meta in ACTIONS:
+		var a := str(meta["action"])
+		if a == owner_action:
+			out.append(int(meta["key"]))
+	for meta in ACTIONS:
+		var a := str(meta["action"])
+		if a == action:
+			out.append(int(meta["key"]))
+	for meta in ACTIONS:
+		out.append(int(meta["key"]))
+	return out
 
 
 static func _apply_to_input_map() -> void:
 	for meta in ACTIONS:
 		var action := str(meta["action"])
-		if _saved.has(action):
-			# Rebound by the player: replace every event with the chosen key.
-			_write_action(action, int(_saved[action]), [])
+		if _custom.has(action):
+			# Rebound (or had a secondary key changed): write the effective
+			# binding, primary key first, then its remaining secondary keys.
+			_write_action(action, int(_keys[action]), _extras.get(action, []))
 		elif not InputMap.has_action(action):
 			# Runtime action that project.godot does not define yet.
 			_write_action(action, int(meta["key"]), meta.get("extras", []))
@@ -152,26 +246,93 @@ static func set_sensitivity(value: float) -> void:
 
 ## Rebind one action to a physical key. Updates the InputMap immediately and
 ## persists the override.
+##
+## Conflict handling: if another rebindable action already owns `keycode` the
+## two actions SWAP keys, so no two rebindable actions ever share a key:
+##   - other action owns it as its primary key  -> primaries swap
+##   - other action owns it as a secondary key  -> that secondary key is
+##     dropped from the other action (its primary key stays)
+## The rebound action's old secondary keys are always dropped (the new key
+## replaces its slot). Returns true when the binding was applied/saved;
+## rebinding to the key an action already has is a no-op that returns true.
 static func rebind(action: String, keycode: int) -> bool:
 	ensure_loaded()
 	if keycode <= 0 or not _keys.has(action):
 		return false
-	_saved[action] = keycode
+	var old_key: int = int(_keys[action])
+	if keycode == old_key:
+		return true
+	# Who owns the requested key right now? Primary owners win over secondary.
+	var owner_action := ""
+	for meta in ACTIONS:
+		var other := str(meta["action"])
+		if other != action and int(_keys.get(other, 0)) == keycode:
+			owner_action = other
+			break
+	if owner_action == "":
+		for meta in ACTIONS:
+			var other := str(meta["action"])
+			if other != action and (_extras.get(other, []) as Array).has(keycode):
+				owner_action = other
+				break
+	_extras[action] = []
 	_keys[action] = keycode
-	_write_action(action, keycode, [])
-	return _save_value(INPUT_SECTION, action, keycode)
+	_custom[action] = true
+	var changed: Array = [action]
+	for meta in ACTIONS:
+		var other := str(meta["action"])
+		if other == action:
+			continue
+		var other_extras: Array = (_extras.get(other, []) as Array).duplicate()
+		var touched := false
+		if other == owner_action and int(_keys.get(other, 0)) == keycode:
+			# Primary-vs-primary conflict: swap the two primary keys.
+			_keys[other] = old_key
+			other_extras.erase(old_key)
+			touched = true
+		if other_extras.has(keycode):
+			# The requested key was one of this action's secondary keys.
+			other_extras.erase(keycode)
+			touched = true
+		if touched:
+			_extras[other] = other_extras
+			_custom[other] = true
+			if not changed.has(other):
+				changed.append(other)
+	for other in changed:
+		_write_action(str(other), int(_keys[other]), _extras.get(other, []))
+	return _persist_bindings(changed)
+
+
+## Writes the current binding of every action in `changed` to [input] in
+## settings.cfg (both the primary key and its secondary keys), leaving every
+## other section/key untouched. Actions that match their defaults again are
+## removed from [input].
+static func _persist_bindings(changed: Array) -> bool:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	for item in changed:
+		var action := str(item)
+		var is_custom: bool = _custom.has(action) or (_extras.get(action, []) as Array) != _default_extras(action)
+		if is_custom:
+			cfg.set_value(INPUT_SECTION, action, int(_keys[action]))
+			cfg.set_value(INPUT_SECTION, action + EXTRAS_SUFFIX, (_extras.get(action, []) as Array).duplicate())
+		else:
+			if cfg.has_section_key(INPUT_SECTION, action):
+				cfg.erase_section_key(INPUT_SECTION, action)
+			if cfg.has_section_key(INPUT_SECTION, action + EXTRAS_SUFFIX):
+				cfg.erase_section_key(INPUT_SECTION, action + EXTRAS_SUFFIX)
+	return cfg.save(SETTINGS_PATH) == OK
 
 
 ## Restores every action to its default binding (primary + extra keys from
 ## project.godot) and drops the saved [input] overrides.
 static func reset_defaults() -> void:
 	ensure_loaded()
-	_saved.clear()
+	_reset_bindings_to_defaults()
 	for meta in ACTIONS:
 		var action := str(meta["action"])
-		var key := int(meta["key"])
-		_keys[action] = key
-		_write_action(action, key, meta.get("extras", []))
+		_write_action(action, int(meta["key"]), meta.get("extras", []))
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	if cfg.has_section(INPUT_SECTION):
@@ -189,6 +350,50 @@ static func get_key_text(action: String) -> String:
 	if kc <= 0:
 		return "?"
 	return OS.get_keycode_string(kc)
+
+
+## Short uppercase keycap label for HUD hints. OS.get_keycode_string() returns
+## "Tab" / "Escape" / "Shift" / "Up"; the HUD hints used to be hard-coded
+## "TAB" / "ESC" / "ENTER", so the defaults must keep that exact wording.
+## Single-character keys ("Q", "1", "F1", ...) pass through unchanged.
+static func get_keycap_text(action: String) -> String:
+	var t := get_key_text(action)
+	if t.length() <= 1:
+		return t.to_upper()
+	match t:
+		"Escape":
+			return "ESC"
+		"Tab":
+			return "TAB"
+		"Enter", "Kp Enter":
+			return "ENTER"
+		"Up":
+			return "UP"
+		"Down":
+			return "DOWN"
+		"Left":
+			return "LEFT"
+		"Right":
+			return "RIGHT"
+	return t.to_upper()
+
+
+## Secondary keycodes currently bound to `action` (e.g. the arrow keys next to
+## WASD). Returned as a copy; an action that was rebound has none.
+static func get_extras(action: String) -> Array:
+	ensure_loaded()
+	return (_extras.get(action, []) as Array).duplicate()
+
+
+## Primary + secondary keycodes currently bound to `action`, in InputMap order.
+static func get_binding_keys(action: String) -> Array:
+	ensure_loaded()
+	var out: Array = []
+	if _keys.has(action):
+		out.append(int(_keys[action]))
+	for k in _extras.get(action, []):
+		out.append(int(k))
+	return out
 
 
 static func action_label(action: String) -> String:

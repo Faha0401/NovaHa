@@ -377,8 +377,9 @@ the theme switches, ducking and restore.
 - [x] City block (`scenes/world/city.tscn`) + Cyt controller
 - [x] Root motion stripped and the run cycle loop-closed, both at import
 - [x] Police-car special + action gestures (normal attacks no longer root; Cyt ult gesture short + non-rooting)
-- [x] 5-character roster switchable with 1–5 (on9 man / John Ma / wong gau / justsome / Fulk) + top-right roster HUD; on9 man domain expansion ult; John Ma T-pose rig (cross-throw attack, 5 s cross-shield special, 10 s flight ult); justsome procedural run/attack/envelope, ear-dash special, 10 s ZONE snake-strafe ult
+- [x] 7-character roster (on9 man / John Ma / wong gau / justsome / Fulk / Yoga / Boatship): top-right roster HUD; 1–7 switch only in solo training (character select is hidden in multiplayer rooms); on9 man domain expansion ult (physical dome wall since 2026-12-19); John Ma T-pose rig (cross-throw attack, 5 s cross-shield special, 10 s flight ult); justsome procedural run/attack/envelope, ear-dash special, 10 s ZONE snake-strafe ult; Fulk ground slam / 5 s Hulk; wong gau laser + spider robot (explosion only, no dash damage); Yoga beer drink / drunken stagger; Boatship comb throw / cola cup / 10 s giant comb
 - [x] Building Set imported as breakable scenes (A–H, scenes already at final small size 5/3, city instances root scale 1, layered floor slabs)
-- [ ] Host-authoritative netcode (WebRTC or WebSocket — web export can't use ENet)
+- [x] Host-authoritative netcode (WebSocket room relay + host-authoritative `GameMode`/`NetGame`; Web export can't use ENet)
+- [x] v1.0 launch audit — critical / potential findings: `docs/v1-launch-audit.md`
 - [x] Destructible buildings (pre-fractured in Blender, shattered by slam / police car at runtime)
 - [x] Breakable kit cars (5) + StreetProps set 1 (13) + StreetProps set 2 (28) + Ultimate Nature/Park set (30 + 6 breakable cozy pieces + breakable garden fence) + created set (towers/shops/court) — roads stay static for now; old forest scenes removed 2026-12-15

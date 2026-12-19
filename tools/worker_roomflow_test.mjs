@@ -154,35 +154,55 @@ check(last(A, "started").room.started === true, "started event carries started=t
 await send(hub, A, { t: "ended" });
 await send(hub, A, { t: "ended" });
 const afterEnded = last(A, "room").room;
-check(afterEnded.started === false, "host ended reopens room (started=false)");
-check(eq(readyNames(afterEnded), ["MasterFish"]), "after ended only host stays ready", JSON.stringify(readyNames(afterEnded)));
-check(eq((last(B, "room").room || {}).started, false), "guest sees room reopened");
-check(hub._roomsWire().some((r) => r.code === code && r.players === 2), "reopened room listed again");
+check(afterEnded.started === true, "host ended keeps started=true");
+check(afterEnded.ended === true, "host ended marks ended=true");
+check(eq(readyNames(afterEnded), ["MasterFish", "Sidekick"]), "ended leaves ready flags untouched", JSON.stringify(readyNames(afterEnded)));
+check(eq((last(B, "room").room || {}).started, true) && last(B, "room").room.ended === true, "guest sees room ended (started=true, ended=true)");
+check(!hub._roomsWire().some((r) => r.code === code), "ended room is not listed as open");
 
 // Hibernation wake-up: rebuild the hub from the socket attachments only.
 const hub2 = new RoomHub(ctx, {});
 hub2._sync();
 const rebuilt = hub2._roomWire(code);
-check(!!rebuilt && rebuilt.started === false && eq(names(rebuilt), ["MasterFish", "Sidekick"]), "attachments survive wake-up with reopened state", JSON.stringify(rebuilt));
+check(
+  !!rebuilt && rebuilt.started === true && rebuilt.ended === true && eq(names(rebuilt), ["MasterFish", "Sidekick"]),
+  "attachments survive wake-up with ended state",
+  JSON.stringify(rebuilt),
+);
+
+// Ended room is closed to joins.
+await send(hub2, C, { t: "join", code, name: "Third", char: "kaho" });
+check(
+  !C.ws.deserializeAttachment().room && last(C, "error")?.message === "Room " + code + " has ended",
+  "join rejected on ended room (has ended)",
+  JSON.stringify(last(C, "error")),
+);
+check(eq(names(last(A, "room").room), ["MasterFish", "Sidekick"]), "ended room roster unchanged after rejected join");
 
 // Non-host leaves after the match ended: room stays, host roster shrinks.
 await send(hub2, B, { t: "leave" });
 check(!!last(B, "left") && last(B, "left").reason === "You left the room", "guest got self left reason");
 const hostRoomAfterGuestLeave = last(A, "room").room;
-check(eq(names(hostRoomAfterGuestLeave), ["MasterFish"]) && hostRoomAfterGuestLeave.started === false, "room stays for host after guest leave", JSON.stringify(names(hostRoomAfterGuestLeave)));
+check(eq(names(hostRoomAfterGuestLeave), ["MasterFish"]) && hostRoomAfterGuestLeave.started === true, "room stays for host after guest leave", JSON.stringify(names(hostRoomAfterGuestLeave)));
 check(ofType(A, "room_closed").length === 0, "host not told room closed by guest leave");
-check(hub2.rooms.has(code) && hub2._roomsWire().some((r) => r.code === code), "room still open/listed after guest leave");
-
-// Third joins the kept room, then the room master leaves.
-await send(hub2, C, { t: "join", code, name: "Third", char: "kaho" });
-check(eq(names(last(A, "room").room), ["MasterFish", "Third"]), "third joined the kept room", JSON.stringify(names(last(A, "room").room)));
+check(hub2.rooms.has(code) && !hub2._roomsWire().some((r) => r.code === code), "ended room still alive but not listed after guest leave");
 await send(hub2, A, { t: "leave" });
 check(!!last(A, "left") && last(A, "left").reason === "You left the room", "host got self left reason");
+check(!hub2.rooms.has(code) && hub2._roomsWire().length === 0, "ended room deleted after its last player left");
+
+// Room master leaves a live lobby room: remaining client gets room_closed.
+const H = connect(hub2, ctx);
+await send(hub2, H, { t: "create", name: "Boss", char: "cyt" });
+const lobbyCode = last(H, "room").room.code;
+await send(hub2, C, { t: "join", code: lobbyCode, name: "Third", char: "kaho" });
+check(eq(names(last(H, "room").room), ["Boss", "Third"]), "third joined the new lobby room", JSON.stringify(names(last(H, "room").room)));
+await send(hub2, H, { t: "leave" });
+check(!!last(H, "left") && last(H, "left").reason === "You left the room", "host got self left reason");
 const closed = last(C, "room_closed");
-check(!!closed && closed.reason === "Room master left" && closed.name === "MasterFish", "remaining client got room_closed(reason=Room master left, name=MasterFish)", JSON.stringify(closed));
+check(!!closed && closed.reason === "Room master left" && closed.name === "Boss", "remaining client got room_closed(reason=Room master left, name=Boss)", JSON.stringify(closed));
 check(ofType(C, "left").length === 0, "remaining client got no plain left event");
 check(C.ws.deserializeAttachment().room === "", "remaining client attachment room cleared");
-check(hub2.rooms.size === 0 && hub2._roomsWire().length === 0, "room deleted after host leave");
+check(!hub2.rooms.has(lobbyCode) && hub2._roomsWire().length === 0, "room deleted after host leave");
 
 // Disconnect semantics: non-host close keeps the room; host close sends room_closed.
 const D = connect(hub2, ctx);

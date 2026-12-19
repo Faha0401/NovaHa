@@ -339,17 +339,24 @@ func _burst_kill(center: Vector3, radius: float = 2.0) -> void:
 # ---------------------------------------------------------------- spawn (BR)
 
 func _host_spawn() -> void:
-	# First observable frame after GameMode._ready (resumes at the start of the
-	# next process frame: this is what the host's first frame looked like).
-	await process_frame
+	# First observable frame after GameMode._ready (the main scene is built by
+	# the loading screen at process_frame; sample right away, no extra await:
+	# that is what the host's first frame looked like).
 	var pl := _get_player()
 	var pack: Array = _gm.get("_spawn_pack")
 	var my_row := _pack_row(pack, _local_id)
 	var pos: Vector3 = pl.global_position if pl != null else Vector3.ZERO
 	var st := str(_gm.call("get_state"))
+	var ready0 := (_gm.get("_ready_peers") as Dictionary).has(_client_id)
+	var waiting0 := bool(_gm.get("_waiting_for_loaders"))
+	var left_at0 := float(_gm.call("get_state_left"))
 	_ok("host_spawn_row_present", my_row != Vector3.INF, str(pack))
 	_ok("host_first_frame_countdown", st == "countdown", st)
-	_ok("host_barrier_waiting_client", bool(_gm.get("_waiting_for_loaders")) and not (_gm.get("_ready_peers") as Dictionary).has(_client_id), "waiting=%s ready=%s" % [str(_gm.get("_waiting_for_loaders")), str(_gm.get("_ready_peers"))])
+	# The client's `rdy` can race ahead of this sample (both clients load their
+	# scenes concurrently): then the barrier is either still holding the clock
+	# at 0 with the client already counted ready, or it was released and the
+	# countdown clock is running (which is only allowed with the client ready).
+	_ok("host_barrier_waiting_client", (not ready0 and waiting0 and left_at0 <= 0.0) or (ready0 and (waiting0 or (left_at0 > 0.0 and left_at0 <= 3.0))), "waiting=%s ready=%s left=%.2f" % [str(waiting0), str(_gm.get("_ready_peers")), left_at0])
 	_ok("host_first_frame_at_assigned_spawn", my_row != Vector3.INF and _xz_dist(pos, my_row) < 0.05, "pos=%s spawn=%s" % [str(pos), str(my_row)])
 	_ok("host_first_frame_not_default_spawn", _xz_dist(pos, DEFAULT_SPAWN) > 3.0, "pos=%s" % str(pos))
 	_ok("host_first_frame_visible", _visual_visible(), "visible=%s" % str(_visual_visible()))
@@ -426,12 +433,20 @@ func _host_spawn() -> void:
 func _client_spawn() -> void:
 	var pl := _get_player()
 	_ok("client_player_exists", pl != null)
-	# Frame 0: GameMode is ready, the host state has not landed yet -> the body
-	# is held hidden so the legacy default spawn is never shown.
+	# Frame 0: GameMode is ready. Either the host state has not landed yet (the
+	# body is held hidden with the spawn pending), or the host's first countdown
+	# tick already landed in this same process frame (the spawn row was applied
+	# and the body is legitimately visible AT THE ASSIGNED SPAWN). The body must
+	# never be visible at the default spawn.
 	var vis0 := pl != null and bool(pl.get("_visual").visible)
 	var pending0 := pl != null and bool(pl.get("_pvp_spawn_pending"))
-	_ok("client_frame0_hidden_pending_spawn", pl != null and not vis0 and pending0, "visible=%s pending=%s" % [str(vis0), str(pending0)])
-	_ok("client_frame0_waiting_host_state", str(_gm.call("get_state")) == "idle", str(_gm.call("get_state")))
+	var st0 := str(_gm.call("get_state"))
+	var done0 := bool(_gm.get("_spawn_done"))
+	var tgt0: Vector3 = _gm.get("_client_spawn_target")
+	var frame0_hidden := pl != null and not vis0 and pending0
+	var frame0_spawn_applied := pl != null and done0 and tgt0 != Vector3.ZERO and vis0 and not pending0 and not bool(pl.get("_pvp_dead")) and _xz_dist(pl.global_position, tgt0) < 0.35
+	_ok("client_frame0_hidden_pending_spawn", frame0_hidden or frame0_spawn_applied, "visible=%s pending=%s state=%s done=%s pos=%s target=%s" % [str(vis0), str(pending0), st0, str(done0), str(pl.global_position if pl != null else Vector3.ZERO), str(tgt0)])
+	_ok("client_frame0_waiting_host_state", st0 == "idle" or (st0 == "countdown" and done0), st0)
 	var frames := 0
 	var visible_frames := 0
 	var first_visible_seen := false
@@ -584,6 +599,13 @@ func _host_sudden() -> void:
 	_gm.call("_set_hp", _host_id, 220.0)
 	_gm.call("_set_hp", _client_id, 220.0)
 	pl.global_position = Vector3(center.x, 1.2, center.z)
+	# Keep the host body at the ring centre deterministically: the player's own
+	# physics (move_and_slide / collisions on uneven ground) can slide it out of
+	# the shrinking ring before the closure reaches zero, which would make the
+	# host take early zone damage. GameMode only reads the position, so pausing
+	# the player's physics does not change what is being tested.
+	if pl != null:
+		pl.set_physics_process(false)
 	var sd_ms := Time.get_ticks_msec()
 	var t_ring0 := -1.0
 	var t_host_hurt := -1.0

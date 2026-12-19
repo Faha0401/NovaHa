@@ -4,6 +4,11 @@
 3D multiplayer battle royale · Godot 4 · small destructible city block · characters are the FD group
 
 > Status: scope and character kits are locked enough to build against. Numbers marked `~` are guesses to tune, not decisions.
+>
+> **Historical concept doc — superseded where it disagrees with the build.** It was written for a 3-character
+> (Fulk / John Ma / Cyt) v1 on a ~120 m block. The shipped roster is 7 characters (on9 man / John Ma / wong gau /
+> justsome / Fulk / Yoga / Boatship) on the 8-building `scenes/world/city.tscn` block, with the real kits and
+> numbers in [README.md](../README.md) and `docs/asset-pipeline.md`.
 
 ---
 

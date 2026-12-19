@@ -84,6 +84,11 @@ var _leaving: bool = false
 ## A "room master left" event that arrived while no UI was listening (loading
 ## screen); the next lobby overlay / PvP HUD consumes it and shows the popup.
 var _pending_room_closed: Dictionary = {}
+## Unexpected disconnect while in a room (host dropped, worker evicted the
+## socket, network blip): the room is gone for us, so the match must not stay
+## frozen. The title screen consumes this and shows a "CONNECTION LOST" notice.
+var _pending_notice: String = ""
+const CONNECTION_LOST_NOTICE := "CONNECTION LOST"
 var _overlay: Control = null
 var _overlay_hooked: bool = false
 var _last_list_ms: int = 0
@@ -175,10 +180,11 @@ func leave_room() -> void:
 
 
 ## Host only: the match on the end screen is over. Tell the room server to
-## reopen the room for the lobby (started=false, guests not ready), so a
-## player leaving through RETURN TO TITLE behaves like a normal lobby leave:
-## a guest leaving keeps the room open for the host and the remaining players,
-## and the room master leaving closes the room with a `room_closed` event.
+## mark the room as ended (it stays unlisted and closed to joins until every
+## player leaves), so a player leaving through RETURN TO TITLE behaves like a
+## normal room leave: a guest leaving keeps the room open for the host and the
+## remaining players, and the room master leaving closes the room with a
+## `room_closed` event for everyone still on the end screen.
 func notify_match_ended() -> void:
 	if is_in_room() and is_host() and bool(_room.get("started", false)):
 		_send({"t": "ended"})
@@ -191,6 +197,18 @@ func consume_room_closed() -> Dictionary:
 	var pending := _pending_room_closed
 	_pending_room_closed = {}
 	return pending
+
+
+## "CONNECTION LOST" notice waiting for the title screen's lobby overlay.
+## Returns "" when there is none; the pending notice is cleared once returned.
+func consume_notice() -> String:
+	var notice := _pending_notice
+	_pending_notice = ""
+	return notice
+
+
+func has_notice() -> bool:
+	return _pending_notice != ""
 
 
 func list_rooms() -> void:
@@ -403,6 +421,9 @@ func _poll_socket() -> void:
 	# STATE_CLOSED
 	var was_open := _last_state == WebSocketPeer.STATE_OPEN
 	var was_connecting := _connecting
+	var old_url := _ws_url
+	var had_room := not _room.is_empty()
+	var was_leaving := _leaving
 	_ws = null
 	_ws_url = ""
 	_pending = {}
@@ -414,9 +435,19 @@ func _poll_socket() -> void:
 	_leaving = false
 	if was_open:
 		_set_status("idle")
-		_error("Disconnected from server")
+		# An unexpected close while we were in a room (host left the game,
+		# worker evicted the socket, network dropped): the server-side room is
+		# gone for us, so tell the match to bail out instead of freezing with
+		# a dead connection. A self-requested leave (was_leaving) is not an
+		# error: the "left" reply usually already handled it.
+		if had_room and not was_leaving:
+			_pending_notice = CONNECTION_LOST_NOTICE
+			room_left.emit("Connection lost")
+			_error("Connection lost — disconnected from the server")
+		else:
+			_error("Disconnected from server")
 	elif was_connecting:
-		_fail("Could not connect to server %s" % _ws_url)
+		_fail("Could not connect to server %s" % old_url)
 
 
 func _send(msg: Dictionary) -> void:
@@ -595,6 +626,10 @@ func _ensure_overlay() -> void:
 		var pending := _pending_room_closed
 		_pending_room_closed = {}
 		_overlay_call("show_room_master_left", [str(pending.get("reason", "")), str(pending.get("host", ""))])
+	if _pending_notice != "":
+		var notice := _pending_notice
+		_pending_notice = ""
+		_overlay_call("show_notice", [notice])
 
 
 func _overlay_valid() -> bool:

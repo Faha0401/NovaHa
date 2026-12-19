@@ -144,8 +144,18 @@ func _run_protocol() -> void:
 	_check(bool(a.get_room().get("started", false)), "non-host notify_match_ended ignored")
 	a.notify_match_ended()
 	await _wait(0.4)
-	_check(not bool(a.get_room().get("started", true)) and not bool(b.get_room().get("started", true)), "host notify_match_ended reopens room (started=false)")
-	_check(_ready_names(a.get_room()) == "MasterFish", "after ended only host stays ready", _ready_names(a.get_room()))
+	_check(bool(a.get_room().get("started", false)) and bool(b.get_room().get("started", false)), "host notify_match_ended keeps started=true")
+	_check(bool(a.get_room().get("ended", false)) and bool(b.get_room().get("ended", false)), "host notify_match_ended marks room ended", str(a.get_room().get("ended", "?")))
+	_check(server._rooms_wire().is_empty(), "ended room is not listed as open")
+
+	# an ended room is closed to joins (it is not reopened for the lobby)
+	var c := _make_client(log_c)
+	root.add_child(c)
+	await _wait(0.2)
+	c.join_room(code, "Third", "kaho")
+	await _wait(0.45)
+	_check(not c.is_in_room() and _has(log_c, "error:Room %s has ended" % code), "join rejected on ended room (has ended)", str(log_c))
+	_check(_player_names(a.get_room()) == ["MasterFish", "Sidekick"], "ended room roster unchanged after rejected join", str(_player_names(a.get_room())))
 
 	# non-host leaves after the match ended: room stays for the host
 	b.leave_room()
@@ -155,15 +165,21 @@ func _run_protocol() -> void:
 	_check(a.is_in_room() and a.get_room().get("players", []).size() == 1, "room stays for host after guest leave", str(a.get_room().get("players", []).size()))
 	_check(_player_names(a.get_room()) == ["MasterFish"], "remaining roster = host only")
 	_check(_count_prefix(log_a, "closed:") == 0, "host not told room closed by guest leave")
-	_check(server._rooms_wire().size() == 1, "server still lists the room after guest leave")
+	_check(bool(a.get_room().get("started", false)), "kept room still started for host")
+	_check(server._rooms_wire().is_empty(), "ended room still not listed after guest leave")
+	a.leave_room()
+	await _wait(0.5)
+	_check(not a.is_in_room(), "host left the ended room")
+	_check(_has(log_a, "left:You left the room"), "host got self left reason")
+	_check(server._rooms.is_empty(), "ended room deleted after its last player left")
 
-	# another guest joins, then the room master leaves -> room_closed
-	var c := _make_client(log_c)
-	root.add_child(c)
-	await _wait(0.2)
-	c.join_room(code, "Third", "kaho")
+	# room master leaves a live lobby room -> remaining players get room_closed
+	a.create_room("MasterFish", "john")
 	await _wait(0.45)
-	_check(_player_names(a.get_room()) == ["MasterFish", "Third"], "third joined the kept room", str(_player_names(a.get_room())))
+	var code2: String = a.room_code()
+	c.join_room(code2, "Third", "kaho")
+	await _wait(0.45)
+	_check(_player_names(a.get_room()) == ["MasterFish", "Third"], "third joined the new room", str(_player_names(a.get_room())))
 	a.leave_room()
 	await _wait(0.5)
 	_check(not a.is_in_room(), "host left")
@@ -214,6 +230,35 @@ func _run_protocol() -> void:
 	h.disconnect_server()
 	g.leave_room()
 	await _wait(0.3)
+
+	# G1: unexpected connection loss while in a room (host dropped mid-match,
+	# network blip) -> room_left("Connection lost") + CONNECTION LOST notice,
+	# instead of freezing in the match with a dead socket. A guest's socket
+	# drop keeps the room for the host.
+	var j_log: Array = []
+	var k_log: Array = []
+	var j := _make_client(j_log)
+	var k := _make_client(k_log)
+	root.add_child(j)
+	root.add_child(k)
+	await _wait(0.2)
+	j.create_room("BlipHost", "cyt")
+	await _wait(0.4)
+	k.join_room(j.room_code(), "BlipGuest", "cyt")
+	await _wait(0.4)
+	_check(j.is_in_room() and k.is_in_room(), "blip test: both in room")
+	k._ws.close()
+	await _wait(0.7)
+	_check(not k.is_in_room(), "connection loss clears the client's room")
+	_check(_has(k_log, "left:Connection lost"), "connection loss emits room_left(Connection lost)", str(k_log))
+	_check(k.consume_notice() == "CONNECTION LOST", "connection loss stores the CONNECTION LOST notice")
+	_check(k.consume_notice() == "", "connection lost notice consumed once")
+	_check(not k.has_notice(), "no notice left pending after consume")
+	_check(j.is_in_room() and _player_names(j.get_room()) == ["BlipHost"], "guest socket drop keeps the room for the host", str(_player_names(j.get_room())))
+	j.disconnect_server()
+	await _wait(0.2)
+	# A self-requested leave / plain disconnect never raises the notice.
+	_check(k.consume_notice() == "", "no notice after a self disconnect")
 
 
 # --------------------------------------------------------------- C

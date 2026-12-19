@@ -5,7 +5,7 @@ extends Node3D
 ## - Large "NovaHa" title near 1/3 down on the left
 ## - Sliding button stages:
 ##     Main: PLAY / SETTINGS / QUIT
-##     Play: CREATE ROOM / JOIN ROOM / COMING SOON / COMING SOON / BACK
+##     Play: CREATE ROOM / JOIN ROOM / TRAINING / BACK
 ## - Blurred LobbyOverlay for Create Room / Join Room / Waiting List
 ##
 
@@ -41,7 +41,6 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _create_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/CreateRoomButton
 @onready var _join_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/JoinRoomButton
 @onready var _training_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/TrainingButton
-@onready var _coming2_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/ComingSoon2
 @onready var _back_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/BackButton
 @onready var _controls_btn: Button = $UI/ThemeRoot/ControlsButton
 @onready var _modal_backdrop: ColorRect = $UI/ThemeRoot/ModalBackdrop
@@ -62,13 +61,25 @@ func _ready() -> void:
 	# Back on the title screen: any solo training session is over.
 	if has_node("/root/NetSession") and NetSession.has_method("end_solo"):
 		NetSession.end_solo()
+	# The custom in-game cursor must exist on the title too (fresh boot).
+	GameCursorScript.ensure(get_tree())
 	GameCursorScript.release()
 	SettingsPanelScript.apply_saved_graphics(get_tree())
+	SettingsPanelScript.apply_saved_audio()
+	# Returning from a match (leave / room master left) lands here: make sure
+	# the menu theme plays again instead of the combat / victory track.
+	Music.play_menu()
 	_start_city_background()
 	if _camera != null:
 		_camera.look_at(Vector3(-0.05, 1.38, 28.9), Vector3.UP)
 	_spawn_random_character()
 	_setup_ui()
+	# An unexpected disconnect while in a room lands here (GameMode routes
+	# through the loading screen): tell the player the room was lost.
+	if has_node("/root/NetSession") and NetSession.has_method("consume_notice") and _lobby_overlay != null:
+		var notice := str(NetSession.consume_notice())
+		if notice != "" and _lobby_overlay.has_method("show_notice"):
+			_lobby_overlay.call("show_notice", notice)
 
 
 ## The city backdrop is by far the heaviest part of the title screen (thousands
@@ -155,7 +166,6 @@ func _setup_ui() -> void:
 	UiStyle.style_button(_create_room_btn, Color(0.22, 0.76, 0.34), 34, 11)
 	UiStyle.style_button(_join_room_btn, Color(0.22, 0.56, 0.92), 34, 11)
 	UiStyle.style_button(_training_btn, Color(0.95, 0.62, 0.14), 34, 11)
-	UiStyle.style_button(_coming2_btn, Color(0.35, 0.37, 0.42), 28, 9)
 	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
 
 	UiStyle.style_button(_controls_btn, Color(0.95, 0.62, 0.14), 28, 10)

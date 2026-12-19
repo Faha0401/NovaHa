@@ -23,6 +23,7 @@ extends Node
 ##
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
 const DEFAULT_TARGET := "res://scenes/ui/title_screen.tscn"
 const BG_COUNT := 3
 const BG_PATH := "res://assets/ui/loading/loading_%d.jpg"
@@ -52,7 +53,7 @@ const TIP_FONT_SIZE := 21
 const TIPS := [
 	"Every building in the city can be smashed - go wild!",
 	"Hold SPRINT to cover the block faster.",
-	"Press Q for your special and R for your ultimate.",
+	"Press {special} for your special and {ultimate} for your ultimate.",
 	"Buildings crumble differently depending on where you hit them.",
 	"Grab HP packs when a fight gets rough.",
 	"Use cover: corners and alleys are your friends.",
@@ -336,8 +337,18 @@ func _update_status_label() -> void:
 	_status_label.text = "%s...  %d%%" % [_status_base, pct]
 
 
+## Tips may contain {special} / {ultimate} placeholders: they expand to the
+## player's current key bindings (defaults Q / R keep the original wording).
+func _tip_text(index: int) -> String:
+	SettingsStore.ensure_loaded()
+	var text: String = str(TIPS[index])
+	text = text.replace("{special}", SettingsStore.get_keycap_text("special"))
+	text = text.replace("{ultimate}", SettingsStore.get_keycap_text("ultimate"))
+	return text
+
+
 func _set_tip_text() -> void:
-	_tip_label.text = "TIP: " + TIPS[_tip_index]
+	_tip_label.text = "TIP: " + _tip_text(_tip_index)
 	_fit_tip_font()
 
 

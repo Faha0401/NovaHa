@@ -31,6 +31,24 @@ var _tab_buttons: Dictionary = {}
 var _tab_panels: Dictionary = {}
 var _key_buttons: Dictionary = {}
 var _capture_action: String = ""
+var _fullscreen_toggle_ms: int = -100000
+var _fullscreen_sync_accum: float = 0.0
+
+
+## True when the game window is ACTUALLY fullscreen right now. The saved
+## [display] fullscreen flag is only a boot-time request: on the Web the
+## browser can leave fullscreen on its own (Esc / F11), so the checkbox must
+## show the live state instead of blindly trusting the cfg value.
+static func is_fullscreen_active() -> bool:
+	if OS.has_feature("web"):
+		var dom = JavaScriptBridge.eval(
+			"!!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement)",
+			true
+		)
+		if dom != null:
+			return bool(dom)
+	var mode := DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 
 
 static func is_low_quality_active() -> bool:
@@ -54,6 +72,27 @@ static func apply_saved_graphics(tree: SceneTree) -> void:
 			# Low quality (the Web default) keeps the sun shadow on: turning it
 			# off made the whole world look flat and pale.
 			(light as DirectionalLight3D).shadow_enabled = true
+
+
+## Applies the saved audio bus volumes from user://settings.cfg. Must run at
+## boot (Music._ready) and on the title / pause menu, because the Settings
+## panel is built lazily and used to be the only place that restored them.
+## A fresh profile (no cfg / no [audio] section) keeps the bus layout defaults.
+static func apply_saved_audio() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	if not cfg.has_section("audio"):
+		return
+	for bus_name in ["Master", "Music", "SFX", "Voice"]:
+		if not cfg.has_section_key("audio", bus_name):
+			continue
+		var idx := AudioServer.get_bus_index(bus_name)
+		if idx < 0:
+			continue
+		var v: float = clampf(float(cfg.get_value("audio", bus_name, 1.0)), 0.0, 1.0)
+		AudioServer.set_bus_mute(idx, v <= 0.001)
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
 
 
 func _ready() -> void:
@@ -156,7 +195,7 @@ func _build_general_tab(parent: VBoxContainer) -> void:
 
 	_fullscreen_check = CheckButton.new()
 	_fullscreen_check.focus_mode = Control.FOCUS_NONE
-	_fullscreen_check.button_pressed = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	_fullscreen_check.button_pressed = is_fullscreen_active()
 	_fullscreen_check.toggled.connect(_on_fullscreen_toggled)
 	fs_row.add_child(_fullscreen_check)
 
@@ -344,8 +383,39 @@ func _is_escape(key: InputEventKey) -> bool:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+	if what != NOTIFICATION_VISIBILITY_CHANGED:
+		return
+	if not is_visible_in_tree():
 		_cancel_capture()
+	elif _fullscreen_check != null:
+		# Re-sync on every open: the browser or the OS may have changed the
+		# real fullscreen state while the panel was hidden.
+		_sync_fullscreen_check(false)
+
+
+## Polls the real fullscreen state while the panel is visible so the checkbox
+## follows browser-driven changes (Web Esc / F11) and the saved cfg never
+## drifts away from reality. A short grace period after our own toggle avoids
+## flapping while the browser's async fullscreen request is still pending.
+func _process(delta: float) -> void:
+	if _fullscreen_check == null or not is_visible_in_tree():
+		return
+	if Time.get_ticks_msec() - _fullscreen_toggle_ms < 1500:
+		return
+	_fullscreen_sync_accum += delta
+	if _fullscreen_sync_accum < 0.25:
+		return
+	_fullscreen_sync_accum = 0.0
+	_sync_fullscreen_check(true)
+
+
+func _sync_fullscreen_check(persist_drift: bool) -> void:
+	var actual := is_fullscreen_active()
+	if _fullscreen_check.button_pressed == actual:
+		return
+	_fullscreen_check.set_pressed_no_signal(actual)
+	if persist_drift:
+		SettingsStore.set_section_values("display", {"fullscreen": actual})
 
 
 func _on_volume_changed(bus_name: String, linear_val: float) -> void:
@@ -357,6 +427,8 @@ func _on_volume_changed(bus_name: String, linear_val: float) -> void:
 
 
 func _on_fullscreen_toggled(enabled: bool) -> void:
+	_fullscreen_toggle_ms = Time.get_ticks_msec()
+	_fullscreen_sync_accum = 0.0
 	DisplayServer.window_set_mode(
 		DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED
 	)
@@ -404,7 +476,13 @@ func _load_settings() -> void:
 		if idx >= 0:
 			AudioServer.set_bus_mute(idx, v <= 0.001)
 			AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.001)))
-	var fs: bool = bool(cfg.get_value("display", "fullscreen", false))
-	_fullscreen_check.set_pressed_no_signal(fs)
+	# The saved [display] fullscreen flag is only a boot-time request; show
+	# what the window is actually doing right now and heal a stale flag so the
+	# cfg never claims fullscreen while the window is windowed (or vice versa).
+	var saved_fs: bool = bool(cfg.get_value("display", "fullscreen", false))
+	var actual_fs := is_fullscreen_active()
+	_fullscreen_check.set_pressed_no_signal(actual_fs)
+	if saved_fs != actual_fs:
+		SettingsStore.set_section_values("display", {"fullscreen": actual_fs})
 	var low: bool = bool(cfg.get_value("graphics", "low_quality", OS.has_feature("web")))
 	_low_quality_check.set_pressed_no_signal(low)

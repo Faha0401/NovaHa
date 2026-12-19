@@ -8,8 +8,11 @@
 //
 // Client -> server: create, join, leave, ready, char, mode, start, ended, list, ping, game
 //   (+ "rtc": signaling relay for WebRTC — {t:"rtc", to, d} -> {t:"rtc", from, d})
-//   "ended" (host only): the match finished — the room reopens for the lobby
-//   (started=false, guests not ready) so leavers on the end screen do not close it.
+//   "ended" (host only): the match finished — the room stays started and is
+//   marked ended (unlisted, closed to joins) until the last player leaves, so
+//   leaving the end screen behaves like a normal room leave: a guest leaving
+//   keeps the room for the host + remaining players, the room master leaving
+//   dissolves it (room_closed).
 // Server -> client: welcome, room, rooms, started, left, room_closed, error, game, pong, rtc
 //   "room_closed": the room master left and the room was dissolved — remaining
 //   players get {t:"room_closed", reason, name} and return to the main menu.
@@ -80,6 +83,7 @@ export class RoomHub extends DurableObject {
             code: rec.room,
             host: Number(a.host) || 0,
             started: !!a.started,
+            ended: !!a.ended,
             mode: cleanMode(a.mode),
             players: [],
           };
@@ -103,6 +107,7 @@ export class RoomHub extends DurableObject {
       room: rec.room,
       host: room ? Number(room.host) : 0,
       started: room ? !!room.started : false,
+      ended: room ? !!room.ended : false,
       mode: room ? cleanMode(room.mode) : "br",
     });
   }
@@ -149,6 +154,7 @@ export class RoomHub extends DurableObject {
       code,
       host: room.host,
       started: !!room.started,
+      ended: !!room.ended,
       mode: cleanMode(room.mode),
       max: MAX_PLAYERS,
       players,
@@ -306,7 +312,7 @@ export class RoomHub extends DurableObject {
       const open = [];
       for (const k of this.rooms.keys()) {
         const r = this.rooms.get(k);
-        if (!r.started && r.players.length < MAX_PLAYERS) open.push(k);
+        if (!r.started && !r.ended && r.players.length < MAX_PLAYERS) open.push(k);
       }
       if (open.length === 1) code = open[0];
       else if (open.length === 0) {
@@ -322,6 +328,10 @@ export class RoomHub extends DurableObject {
       return;
     }
     const room = this.rooms.get(code);
+    if (room.ended) {
+      this._sendError(id, "Room " + code + " has ended");
+      return;
+    }
     if (room.started) {
       this._sendError(id, "Room " + code + " already started");
       return;
@@ -404,24 +414,20 @@ export class RoomHub extends DurableObject {
     this._broadcastRooms();
   }
 
-  // Host only: the match just ended on the end screen. Reopen the room for
-  // the lobby so players leaving after the match behave like a normal lobby
-  // leave (non-host leave keeps the room; room master leave closes it): the
-  // room is listed again, `started=false`, and only the host stays ready.
+  // Host only: the match just ended on the end screen. The room stays joined
+  // and started=true (unlisted, closed to joins); it is only marked ended.
+  // Players on the end screen leave with a normal `leave`: a guest leaving
+  // keeps the room for the host + remaining players, the room master leaving
+  // closes it with room_closed. The room is deleted when the last player goes.
   _endRoom(id) {
     const c = this.clients.get(id);
     const code = c ? c.room : "";
     if (code === "" || !this.rooms.has(code)) return;
     const room = this.rooms.get(code);
-    if (room.host !== id || !room.started) return;
-    room.started = false;
-    for (const pid of room.players) {
-      const p = this.clients.get(pid);
-      if (p) p.ready = pid === id;
-    }
+    if (room.host !== id || !room.started || room.ended) return;
+    room.ended = true;
     this._saveRoom(code);
     this._broadcastRoom(code);
-    this._broadcastRooms();
   }
 
   _relayGame(id, msg) {

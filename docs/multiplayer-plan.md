@@ -155,7 +155,7 @@ Server protocol (JSON text over WebSocket, 1 object per message):
 - server → `{t:"welcome", id, ver}`, `{t:"room", room}` (members only), `{t:"rooms", rooms}` (lobby clients), `{t:"started", room}`, `{t:"left", reason}`, `{t:"error", message}`, `{t:"game", from, d}`
 - `room = {code, host, started, max, players:[{id, name, char, host, ready}]}`; 6 players max, 16-char names, chars limited to cyt/john/kaho/paksum/fulk/yoga.
 
-Not yet (next phases): in-game spawning of remote player copies, position sync, host-authoritative combat (`NetCombat`/`GameMode`), HP/death/respawn/scoreboard, rejoin, public hosted `wss://` server deployment (the web page needs `wss://` — local `ws://127.0.0.1:7777` works only when both the web build and server run on the same machine via http/localhost; for two browsers over the internet put the room server behind a TLS tunnel, e.g. `cloudflared tunnel --url http://127.0.0.1:7777`, and open `...?server=wss://<tunnel-host>`).
+Implemented since 2026-12-16 (supersedes the original "Not yet" list): in-game spawning of remote player copies, position sync, host-authoritative combat (`NetGame`/`GameMode`), HP/death/respawn/scoreboard, public hosted `wss://` room server (Cloudflare Worker). Still open: rejoin, shard state sync for late joiners. Deployment note (unchanged): the web page needs `wss://` — local `ws://127.0.0.1:7777` works only when both the web build and server run on the same machine via http/localhost; for two browsers over the internet put the room server behind a TLS tunnel, e.g. `cloudflared tunnel --url http://127.0.0.1:7777`, and open `...?server=wss://<tunnel-host>`.
 
 Local test recipe (2 bots / 2 tabs):
 - Desktop: run server + 2 game instances (`--path .` twice).
@@ -237,10 +237,12 @@ players as moving, character-swapping avatars. Single-player play is unchanged
   `AnimationPlayer` with the run clip + generated idle). Position/yaw are smoothed
   with an exponential lerp (`1 - exp(-14*dt)` / `1 - exp(-16*dt)`); rigs get the
   remote speed through `set_speed` when they support it (Cyt animation speed_scale).
-- **Not yet in v1**: combat/health/score sync, projectile relay, server-side
-  authority/validation (server still purely relays), interpolation buffer /
-  tick clock, animation playback of remote attacks/ults, name tags. Those are the
-  next steps from §4–§6.
+- **Landed since 2026-12-16**: host-authoritative combat/health/score sync,
+  projectile relay, remote attack/ult animation playback (`NetGame` fx),
+  per-client position smoothing (reconciled drequest flow). Still open:
+  server-side authority/validation (server still purely relays; the host
+  validates client requests — see `docs/v1-launch-audit.md`), tick clock,
+  remote name tags.
 - **Verification**: headless probe with a local `room_server` + two `NetSession`
   instances and two fake `Main` root scenes — checked room start gating, spawn
   offsets, 15 Hz position/yaw/speed following (0.00 error after settle), mid-game
@@ -287,8 +289,10 @@ in the original prototype; a first smoothness + flood-control pass landed in §9
     host agrees the diverge is real (more than `RECONCILE_DISTANCE` 1.5 m) and
     never on plain host echoes.
   - Diagnostics: `desync_stats() -> {reconciles, last_error, dropped, tick, dreq, dmg_sent, dmg_received}`.
-  - Not yet: combat/HP/score, shard state sync for late joiners, ping/clock sync,
-    hit validation (host trusts `dreq` positions).
+  - Since 2026-12-16: combat/HP/score landed; host applies client hit requests
+    (`hreq`) and host-side validation clamps (2026-12-19 v1.0 criticals — see
+    `docs/v1-launch-audit.md`). Still open: shard state sync for late joiners,
+    ping/clock sync.
 - **Relay**: both `scripts/net/room_server.gd` and the Cloudflare Worker
   (`server/worker/src/index.js`) forward `rtc` messages only between two
   connected members of a STARTED room (clients use it for reports/drequests;

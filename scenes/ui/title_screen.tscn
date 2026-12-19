@@ -64,7 +64,7 @@ theme_override_constants/separation = 22
 text = "NovaHa"
 
 [node name="MenuStage" type="Control" parent="UI/ThemeRoot/LeftColumn"]
-custom_minimum_size = Vector2(420, 410)
+custom_minimum_size = Vector2(420, 350)
 
 [node name="MenuButtons" type="VBoxContainer" parent="UI/ThemeRoot/LeftColumn/MenuStage"]
 offset_right = 400.0
@@ -86,7 +86,7 @@ text = "QUIT"
 [node name="PlayButtons" type="VBoxContainer" parent="UI/ThemeRoot/LeftColumn/MenuStage"]
 visible = false
 offset_right = 400.0
-offset_bottom = 390.0
+offset_bottom = 320.0
 theme_override_constants/separation = 14
 
 [node name="CreateRoomButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
@@ -100,11 +100,6 @@ text = "JOIN ROOM"
 [node name="TrainingButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
 custom_minimum_size = Vector2(400, 74)
 text = "TRAINING"
-
-[node name="ComingSoon2" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
-custom_minimum_size = Vector2(400, 64)
-disabled = true
-text = "COMING SOON"
 
 [node name="BackButton" type="Button" parent="UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons"]
 custom_minimum_size = Vector2(220, 56)

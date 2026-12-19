@@ -1,6 +1,25 @@
 extends SceneTree
+##
+## Fractured-building sanity probe (headless):
+##
+##   godot --headless --path . --script tools/buildings_probe.gd
+##
+## Instantiates building_A..H, prints shard totals, model bounds, and checks a
+## hit (standing -> 0, debris spawned, debris cleaned up after ~4.8 s).
+##
+## 2026-12-19 (v1.0 audit D2): run from _initialize() + a deferred coroutine
+## instead of _init(). _init() runs BEFORE autoloads are in the tree, so
+## loading a building scene compiled fractured_building.gd without the `Sfx`
+## autoload ("Identifier not found: Sfx") and the probe reported
+## shards=-1 for every building. Awaiting one process frame first lets the
+## autoloads register, matching how the game loads these scenes.
 
-func _init() -> void:
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await process_frame
 	for n in ["A", "B", "C", "D", "E", "F", "G", "H"]:
 		var ps: PackedScene = load("res://scenes/world/buildings/building_%s.tscn" % n)
 		if ps == null:

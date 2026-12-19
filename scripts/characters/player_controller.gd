@@ -1459,9 +1459,15 @@ func play_ult() -> void:
 		return
 	if _char_id != "cyt":
 		return
+	# A dome is already up: the spawn would be refused, so don't start the
+	# action, the skill timers or the cooldown either. Gate before
+	# _start_action so no pose / net fx fires, and only begin the skill when
+	# _spawn_domain() really created a dome.
+	if not is_inside_tree() or get_tree().get_nodes_in_group("domain_zone").size() > 0:
+		return
 	if _start_action(ULT_CLIP, false):
-		_begin_skill("r", cyt_ult_cooldown, domain_duration)
-		_spawn_domain()
+		if _spawn_domain():
+			_begin_skill("r", cyt_ult_cooldown, domain_duration)
 
 
 ## Roots the body until `seconds` pass (or the character is switched). Used by
@@ -1567,17 +1573,21 @@ func _start_fulk_dash() -> void:
 	_net_fx("act", {"n": "fulk_dash", "t": t})
 
 
-func _spawn_domain() -> void:
+## Spawns the Cyt ult dome. Returns false when it was refused (not in the tree
+## or another dome is still active) so the caller only starts the skill timers
+## when a dome really exists.
+func _spawn_domain() -> bool:
 	if not is_inside_tree():
-		return
+		return false
 	if get_tree().get_nodes_in_group("domain_zone").size() > 0:
-		return
+		return false
 	var dome := DomainExpansionScript.new()
 	dome.radius = domain_radius
 	dome.duration = domain_duration
 	get_parent().add_child(dome)
 	dome.global_position = Vector3(global_position.x, 0.0, global_position.z)
 	_net_fx("domain", {"p": _fx_vec(Vector3(global_position.x, 0.0, global_position.z)), "r": domain_radius, "t": domain_duration})
+	return true
 
 
 func _start_action(clip: String, root: bool = true) -> bool:

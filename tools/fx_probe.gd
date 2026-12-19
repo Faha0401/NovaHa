@@ -27,6 +27,14 @@ var _is_host := false
 var _local_id := 0
 var _peer_fx_seen: Array = []     # fx kinds seen from the other peer (host/client)
 var _peer_actions: Array = []     # action names seen from the other peer
+# 2026-12-19 D1 flake guard: the remote John rig keeps _throw_time only for
+# THROW_TIME (0.62 s), and the host used to sample it ONCE after the "cross"
+# fx (which arrives ~0.32 s after the throw started) -> only 0.30 s margin, a
+# stalled frame read -1 and failed host_remote_throw_playing at random. Latch
+# the value the moment the "act john_throw" fx is applied (signal handler
+# right after NetGame's, plus a per-frame poll while waiting).
+var _throw_seen := false
+var _throw_value := -1.0
 
 
 func _initialize() -> void:
@@ -138,6 +146,29 @@ func _peer_rig_prop(prop: String) -> Variant:
 	if rig != null and is_instance_valid(rig):
 		return (rig as Object).get(prop)
 	return null
+
+
+func _latch_throw() -> void:
+	if _throw_seen:
+		return
+	var v: Variant = _peer_rig_prop("_throw_time")
+	if v != null and float(v) >= 0.0:
+		_throw_seen = true
+		_throw_value = float(v)
+
+
+## Connected to NetSession.game_message (and rtc_message) at the start of
+## _host_main, i.e. AFTER NetGame connected its own handler in _ready, so the
+## fx has already been applied to the remote avatar when this runs. Latches
+## the remote throw at the exact moment it starts instead of sampling later.
+func _on_probe_message(from_id: int, data: Dictionary) -> void:
+	if from_id != _peer_id():
+		return
+	if str(data.get("k", "")) != "fx" or str(data.get("f", "")) != "act":
+		return
+	var a: Variant = data.get("a", {})
+	if a is Dictionary and str((a as Dictionary).get("n", "")) == "john_throw":
+		_latch_throw()
 
 
 func _peer_rig_node() -> Node3D:
@@ -324,14 +355,34 @@ func _finish() -> void:
 
 
 func _host_main() -> void:
+	# D1: hook the message signal AFTER NetGame (already connected in its
+	# _ready) so the latch runs right after _apply_fx -> play_action started
+	# the remote throw.
+	if _session != null:
+		if not _session.is_connected("game_message", _on_probe_message):
+			_session.connect("game_message", _on_probe_message)
+		if not _session.is_connected("rtc_message", _on_probe_message):
+			_session.connect("rtc_message", _on_probe_message)
 	# 1) Client (John) throws a cross: expect "act john_throw" then "cross".
-	var got_act := await _wait_until(func() -> bool: return _fx_count() >= 1, 4000)
+	# Poll + latch every frame; the latch is what host_remote_throw_playing
+	# checks (a one-shot sample after the cross could miss the 0.62 s window).
+	var got_act := await _wait_until(func() -> bool:
+		_latch_throw()
+		return _fx_count() >= 1, 4000)
 	_ok("host_got_act", got_act, "fx=%d" % _fx_count())
-	var got_cross := await _wait_until(func() -> bool: return _fx_count() >= 2, 3000)
+	var got_cross := await _wait_until(func() -> bool:
+		_latch_throw()
+		return _fx_count() >= 2, 3000)
 	_ok("host_got_cross", got_cross, "fx=%d" % _fx_count())
 	_ok("host_remote_avatar", _avatar(_client_id) != null)
-	_ok("host_remote_throw_playing", float(_peer_rig_prop("_throw_time") if _peer_rig_prop("_throw_time") != null else -1.0) >= 0.0,
-		str(_peer_rig_prop("_throw_time")))
+	if not _throw_seen:
+		# Fallback: keep watching the throw window for a while in case the
+		# signal handler ran before the fx was applied.
+		await _wait_until(func() -> bool:
+			_latch_throw()
+			return _throw_seen, 700)
+	_ok("host_remote_throw_playing", _throw_seen,
+		"latched throw_time=%.3f (live now=%s)" % [_throw_value, str(_peer_rig_prop("_throw_time"))])
 	_ok("host_cosmetic_projectile", _has_cosmetic_projectile())
 	# 2) Client (John) ults: expect "act john_ult" -> remote rig in_ult.
 	var got_ult := await _wait_until(func() -> bool: return _fx_count() >= 3, 4000)

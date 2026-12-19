@@ -54,6 +54,7 @@ func _ready() -> void:
 	if cursor != null:
 		cursor.connect("capture_lost", _on_capture_lost)
 	SettingsPanelScript.apply_saved_graphics(get_tree())
+	SettingsPanelScript.apply_saved_audio()
 	_build_ui()
 	_set_open(false)
 

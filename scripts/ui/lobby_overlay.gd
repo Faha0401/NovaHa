@@ -89,6 +89,10 @@ var _closed_title_lbl: Label
 var _closed_text_lbl: Label
 var _closed_ok_btn: Button
 var _closed_shown: bool = false
+## True when the closed panel is showing an informational notice (CONNECTION
+## LOST) instead of the "room master left" flow: OK / Enter / Esc then simply
+## dismisses it instead of routing through the loading screen to the title.
+var _closed_notice_mode: bool = false
 
 # Waiting room view
 var _room_panel: PanelContainer
@@ -132,6 +136,7 @@ func open_create_room(default_char: String = "cyt") -> void:
 	_room_code = ""
 	visible = true
 	_closed_shown = false
+	_closed_notice_mode = false
 	_create_name_input.text = _player_name
 	_create_status_lbl.text = ""
 	_show_create_panel()
@@ -142,6 +147,7 @@ func open_join_room(default_char: String = "cyt") -> void:
 	_selected_char = default_char if CHAR_LABELS.has(default_char) else "cyt"
 	visible = true
 	_closed_shown = false
+	_closed_notice_mode = false
 	_join_status_lbl.text = ""
 	_name_input.text = _player_name
 	_show_join_panel()
@@ -167,6 +173,7 @@ func set_room_state(room_code: String, is_host: bool, players: Array, status_tex
 	# NetSession re-hooks the title overlay while still in a room).
 	visible = true
 	_closed_shown = false
+	_closed_notice_mode = false
 	_show_waiting_room()
 	_room_code_lbl.text = "ROOM: %s" % room_code
 	_room_status_lbl.text = status_text if status_text != "" else ("HOSTING • %d/6 PLAYERS" % players.size())
@@ -232,6 +239,8 @@ func show_room_master_left(reason: String, host_name: String = "") -> void:
 	_room_panel.visible = false
 	_closed_panel.visible = true
 	_closed_shown = true
+	_closed_notice_mode = false
+	_closed_ok_btn.text = "BACK TO MAIN MENU"
 	var txt := "Room master just left.\nThe room has been closed."
 	if host_name != "":
 		txt = "Room master %s just left.\nThe room has been closed." % host_name
@@ -244,8 +253,41 @@ func show_room_master_left(reason: String, host_name: String = "") -> void:
 	_closed_ok_btn.call_deferred("grab_focus")
 
 
+## Informational notice shown over the title screen when the connection to the
+## room server dropped while we were in a room (host's client lost the worker,
+## network blip, worker eviction). GameMode already routed us back to the title
+## through the loading screen; this just tells the player why. OK / Enter / Esc
+## dismisses it without another scene change.
+func show_notice(message: String) -> void:
+	visible = true
+	_is_host = false
+	_is_ready = false
+	_room_code = ""
+	_external_net_handled = false
+	_create_panel.visible = false
+	_join_panel.visible = false
+	_room_panel.visible = false
+	_closed_panel.visible = true
+	_closed_shown = true
+	_closed_notice_mode = true
+	_closed_title_lbl.text = message if message != "" else "CONNECTION LOST"
+	_closed_text_lbl.text = "You were disconnected from the server.\nThe room has been closed."
+	_closed_ok_btn.text = "OK"
+	_closed_ok_btn.call_deferred("grab_focus")
+
+
+func _dismiss_notice() -> void:
+	_closed_shown = false
+	_closed_notice_mode = false
+	_closed_panel.visible = false
+	visible = false
+
+
 func _on_room_master_left_ok() -> void:
 	if not _closed_shown:
+		return
+	if _closed_notice_mode:
+		_dismiss_notice()
 		return
 	_closed_shown = false
 	_closed_panel.visible = false

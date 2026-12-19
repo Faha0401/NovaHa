@@ -69,6 +69,27 @@ func _action_keys(action: String) -> Array:
 	return out
 
 
+func _all_bindings() -> Dictionary:
+	var out := {}
+	for meta in SettingsStore.ACTIONS:
+		var action := str(meta["action"])
+		out[action] = SettingsStore.get_binding_keys(action)
+	return out
+
+
+## True when every keycode is owned by at most one rebindable action
+## (primary AND secondary keys), i.e. no duplicate bindings anywhere.
+func _no_duplicate_keys() -> bool:
+	var seen := {}
+	for meta in SettingsStore.ACTIONS:
+		for k in SettingsStore.get_binding_keys(str(meta["action"])):
+			var kc := int(k)
+			if seen.has(kc):
+				return false
+			seen[kc] = true
+	return true
+
+
 func _cfg() -> ConfigFile:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
@@ -217,6 +238,47 @@ func _run() -> void:
 	_check("reset drops [input] section from settings.cfg", not cfg.has_section("input"), str(cfg.get_sections()))
 	_check("reset keeps audio section", is_equal_approx(float(cfg.get_value("audio", "Master", -1.0)), 0.5), str(cfg.get_value("audio", "Master", -1.0)))
 
+	# ============================================================ 1b. rebind conflicts (C2)
+	# Primary-vs-primary: MOVE FORWARD -> S while MOVE BACK owns S => keys swap.
+	_check("rebind(move_forward, S) while move_back owns S returns true", SettingsStore.rebind("move_forward", KEY_S))
+	_check("conflict swap: move_forward = [S] (its old extras are dropped)", _action_keys("move_forward") == [KEY_S], str(_action_keys("move_forward")))
+	_check("conflict swap: move_back took W and kept its Down extra", _action_keys("move_back") == [KEY_W, KEY_DOWN], str(_action_keys("move_back")))
+	_check("conflict swap saved: input/move_forward = S with empty _extras",
+		int(_cfg().get_value("input", "move_forward", 0)) == KEY_S and (_cfg().get_value("input", "move_forward_extras", [1]) as Array).is_empty(),
+		"fwd=%s extras=%s" % [str(_cfg().get_value("input", "move_forward", 0)), str(_cfg().get_value("input", "move_forward_extras", "missing"))])
+	_check("conflict swap saved: input/move_back = W with _extras [Down]",
+		int(_cfg().get_value("input", "move_back", 0)) == KEY_W and _cfg().get_value("input", "move_back_extras", []) == [KEY_DOWN],
+		"back=%s extras=%s" % [str(_cfg().get_value("input", "move_back", 0)), str(_cfg().get_value("input", "move_back_extras", "missing"))])
+	_check("no duplicate bindings anywhere after swap", _no_duplicate_keys(), str(_all_bindings()))
+	SettingsStore.reload()
+	_check("conflict swap survives reload", _action_keys("move_forward") == [KEY_S] and _action_keys("move_back") == [KEY_W, KEY_DOWN],
+		"%s / %s" % [str(_action_keys("move_forward")), str(_action_keys("move_back"))])
+	_check("rebind to the action's own key is a no-op that returns true", SettingsStore.rebind("move_forward", KEY_S) and _action_keys("move_forward") == [KEY_S], str(_action_keys("move_forward")))
+	SettingsStore.reset_defaults()
+
+	# Requested key is a SECONDARY key of another action: that extra is dropped.
+	_check("rebind(jump, Up) where Up is move_forward's extra returns true", SettingsStore.rebind("jump", KEY_UP))
+	_check("secondary-key conflict: jump = [Up]", _action_keys("jump") == [KEY_UP], str(_action_keys("jump")))
+	_check("secondary-key conflict: move_forward keeps W, loses Up", _action_keys("move_forward") == [KEY_W], str(_action_keys("move_forward")))
+	_check("secondary-key conflict: move_back untouched (S / Down)", _action_keys("move_back") == [KEY_S, KEY_DOWN], str(_action_keys("move_back")))
+	_check("no duplicate bindings anywhere after secondary-key conflict", _no_duplicate_keys(), str(_all_bindings()))
+	SettingsStore.reload()
+	_check("secondary-key conflict survives reload", _action_keys("jump") == [KEY_UP] and _action_keys("move_forward") == [KEY_W],
+		"%s / %s" % [str(_action_keys("jump")), str(_action_keys("move_forward"))])
+	SettingsStore.reset_defaults()
+
+	# A settings.cfg written before conflict handling (two actions share S)
+	# is repaired on load: no two rebindable actions keep the same key.
+	SettingsStore.set_section_values("input", {"move_forward": KEY_S, "move_back": KEY_S})
+	SettingsStore.reload()
+	_check("legacy duplicate cfg repaired on load: no duplicate bindings", _no_duplicate_keys(), str(_all_bindings()))
+	_check("legacy duplicate cfg repaired on load: first owner keeps S", _action_keys("move_forward") == [KEY_S], str(_action_keys("move_forward")))
+	_check("legacy duplicate cfg repaired on load: move_back falls back to W", _action_keys("move_back") == [KEY_W], str(_action_keys("move_back")))
+	SettingsStore.reset_defaults()
+	_check("reset after conflicts restores defaults and clears [input]",
+		_action_keys("move_forward") == [KEY_W, KEY_UP] and _action_keys("move_back") == [KEY_S, KEY_DOWN] and _action_keys("jump") == [KEY_SPACE] and not _cfg().has_section("input"),
+		"%s %s %s sections=%s" % [str(_action_keys("move_forward")), str(_action_keys("move_back")), str(_action_keys("jump")), str(_cfg().get_sections())])
+
 	# ============================================================ 2. player mouse look
 	SettingsStore.set_sensitivity(1.25)
 	SettingsStore.reload()
@@ -364,6 +426,51 @@ func _run() -> void:
 	panel.queue_free()
 	await _wait_frames(2)
 
+	# ============================================================ 3b. fullscreen drift (C3)
+	# A stale saved flag must not fake the fullscreen checkbox: the panel shows
+	# the real window state. Headless cannot enter fullscreen, so the actual
+	# state here is windowed; the Web DOM path is exercised separately.
+	var real_fs: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	_check("is_fullscreen_active() matches the real window mode", SettingsPanelScript.is_fullscreen_active() == real_fs,
+		"active=%s mode=%s" % [str(SettingsPanelScript.is_fullscreen_active()), str(DisplayServer.window_get_mode())])
+	SettingsStore.set_section_values("display", {"fullscreen": not real_fs})
+	var panel3: PanelContainer = SettingsPanelScript.new()
+	panel3.visible = false
+	root.add_child(panel3)
+	await _wait_frames(2)
+	var fs_check: CheckButton = panel3.get("_fullscreen_check")
+	_check("stale saved fullscreen flag does not fake the checkbox", fs_check.button_pressed == real_fs,
+		"checkbox=%s actual=%s saved=%s" % [str(fs_check.button_pressed), str(real_fs), str(not real_fs)])
+	_check("stale saved fullscreen flag healed to the real state on panel load",
+		bool(_cfg().get_value("display", "fullscreen", not real_fs)) == real_fs,
+		"cfg=%s real=%s" % [str(_cfg().get_value("display", "fullscreen", "missing")), str(real_fs)])
+	panel3.call("_load_settings")
+	_check("reloading settings keeps the checkbox on the real window state", fs_check.button_pressed == real_fs, str(fs_check.button_pressed))
+	# Opening the panel re-syncs a checkbox that drifted while hidden.
+	fs_check.set_pressed_no_signal(not real_fs)
+	panel3.visible = true
+	await _wait_frames(2)
+	_check("opening the panel re-syncs a drifted fullscreen checkbox", fs_check.button_pressed == real_fs,
+		"checkbox=%s actual=%s" % [str(fs_check.button_pressed), str(real_fs)])
+	# Drift while already open (e.g. browser Esc / F11): _process heals it and
+	# persists the real state to settings.cfg.
+	SettingsStore.set_section_values("display", {"fullscreen": not real_fs})
+	fs_check.set_pressed_no_signal(not real_fs)
+	# The panel polls the real fullscreen state every 0.25 s of PROCESS time
+	# (_process delta). Headless runs uncapped, so 25 frames can elapse in a few
+	# milliseconds real time and never reach the poll threshold — wait on a
+	# real-time timer instead (works under --fixed-fps too).
+	await create_timer(0.45).timeout
+	await _wait_frames(2)
+	_check("open panel re-syncs a drifted fullscreen checkbox", fs_check.button_pressed == real_fs,
+		"checkbox=%s actual=%s" % [str(fs_check.button_pressed), str(real_fs)])
+	_check("drift sync persists the real fullscreen state to settings.cfg", bool(_cfg().get_value("display", "fullscreen", not real_fs)) == real_fs,
+		str(_cfg().get_value("display", "fullscreen", "missing")))
+	panel3.visible = false
+	await _wait_frames(2)
+	panel3.queue_free()
+	await _wait_frames(2)
+
 	# ============================================================ 4. in-game cursor overlay
 	var c1: CanvasLayer = load("res://scripts/ui/game_cursor.gd").ensure(self)
 	var c2: CanvasLayer = load("res://scripts/ui/game_cursor.gd").ensure(self)
@@ -435,6 +542,101 @@ func _run() -> void:
 	SettingsStore.reload()
 
 	pm.queue_free()
+	await _wait_frames(2)
+
+	# ============================================================ 6. rebindable key hints (C4)
+	# Defaults must stay text-identical; after a rebind every hint refreshes to
+	# the new key; RESET DEFAULTS brings the original wording back.
+	var skill_hud: CanvasLayer = load("res://scripts/ui/skill_hud.gd").new()
+	root.add_child(skill_hud)
+	await _wait_frames(2)
+	var q_slot = skill_hud.get("_q")
+	var r_slot = skill_hud.get("_r")
+	_check("skill HUD keycaps default to Q / R", str(q_slot.get("letter")) == "Q" and str(r_slot.get("letter")) == "R",
+		"%s / %s" % [str(q_slot.get("letter")), str(r_slot.get("letter"))])
+	SettingsStore.rebind("special", KEY_G)
+	SettingsStore.rebind("ultimate", KEY_H)
+	skill_hud.call("update_slots", 0.0, 0.0, 0.0, 0.0, true, 0.0, 0.0, 0.0, 0.0, true)
+	await _wait_frames(1)
+	_check("skill HUD keycaps follow rebinds (G / H)", str(q_slot.get("letter")) == "G" and str(r_slot.get("letter")) == "H",
+		"%s / %s" % [str(q_slot.get("letter")), str(r_slot.get("letter"))])
+	SettingsStore.reset_defaults()
+	skill_hud.call("update_slots", 0.0, 0.0, 0.0, 0.0, true, 0.0, 0.0, 0.0, 0.0, true)
+	await _wait_frames(1)
+	_check("skill HUD keycaps return to Q / R after reset", str(q_slot.get("letter")) == "Q" and str(r_slot.get("letter")) == "R",
+		"%s / %s" % [str(q_slot.get("letter")), str(r_slot.get("letter"))])
+	skill_hud.queue_free()
+	await _wait_frames(2)
+
+	var char_hud: CanvasLayer = load("res://scripts/ui/character_hud.gd").new()
+	root.add_child(char_hud)
+	await _wait_frames(2)
+	var rows: Dictionary = char_hud.get("_rows")
+	_check("character roster defaults keep '1   on9 man' / '2   John Ma'",
+		str((rows["cyt"] as Label).text) == "1   on9 man" and str((rows["john"] as Label).text) == "2   John Ma",
+		"%s / %s" % [str((rows["cyt"] as Label).text), str((rows["john"] as Label).text)])
+	SettingsStore.rebind("character_1", KEY_Z)
+	SettingsStore.rebind("character_2", KEY_X)
+	char_hud.call("set_selector_visible", true)
+	await _wait_frames(2)
+	_check("character roster keys follow rebinds (Z / X)",
+		str((rows["cyt"] as Label).text) == "Z   on9 man" and str((rows["john"] as Label).text) == "X   John Ma",
+		"%s / %s" % [str((rows["cyt"] as Label).text), str((rows["john"] as Label).text)])
+	char_hud.call("set_current", "john")
+	await _wait_frames(1)
+	_check("selected character row keeps the '> ' prefix with the rebound key", str((rows["john"] as Label).text) == "> X   John Ma",
+		str((rows["john"] as Label).text))
+	SettingsStore.reset_defaults()
+	await _wait_frames(2)
+	_check("character roster returns to default keys after reset",
+		str((rows["john"] as Label).text) == "> 2   John Ma" and str((rows["cyt"] as Label).text) == "1   on9 man",
+		"%s / %s" % [str((rows["john"] as Label).text), str((rows["cyt"] as Label).text)])
+	char_hud.queue_free()
+	await _wait_frames(2)
+
+	var loading_script: GDScript = load("res://scripts/ui/loading_screen.gd")
+	var loading_inst: Node = loading_script.new()
+	var tip_index: int = (loading_script.get("TIPS") as Array).find("Press {special} for your special and {ultimate} for your ultimate.")
+	_check("loading tip uses bindable placeholders (index found)", tip_index >= 0, str(tip_index))
+	var tip_default: String = str(loading_inst.call("_tip_text", tip_index)) if tip_index >= 0 else ""
+	_check("loading tip default text is identical ('Press Q ... and R ...')", tip_default == "Press Q for your special and R for your ultimate.", tip_default)
+	SettingsStore.rebind("special", KEY_G)
+	SettingsStore.rebind("ultimate", KEY_H)
+	var tip_rebound: String = str(loading_inst.call("_tip_text", tip_index)) if tip_index >= 0 else ""
+	_check("loading tip follows rebinds (G / H)", tip_rebound == "Press G for your special and H for your ultimate.", tip_rebound)
+	SettingsStore.reset_defaults()
+	var tip_reset: String = str(loading_inst.call("_tip_text", tip_index)) if tip_index >= 0 else ""
+	_check("loading tip returns to default text after reset", tip_reset == tip_default, tip_reset)
+	loading_inst.free()
+
+	var pvp_hud: CanvasLayer = load("res://scripts/ui/pvp_hud.gd").new()
+	root.add_child(pvp_hud)
+	await _wait_frames(3)
+	var score_hint: Label = pvp_hud.get("_score_cols2")
+	var closed_hint: Label = pvp_hud.get("_closed_hint")
+	var end_hint: Label = pvp_hud.get("_end_hint")
+	_check("pvp HUD hints default to TAB / ESC wording",
+		str(score_hint.text) == "TAB - SCOREBOARD     ESC - MENU"
+		and str(closed_hint.text) == "ENTER / ESC - BACK TO MAIN MENU"
+		and str(end_hint.text) == "ENTER / ESC - RETURN TO TITLE",
+		"%s | %s | %s" % [str(score_hint.text), str(closed_hint.text), str(end_hint.text)])
+	SettingsStore.rebind("scoreboard", KEY_B)
+	SettingsStore.rebind("pause", KEY_P)
+	await _wait_frames(3)
+	_check("pvp HUD hints follow rebinds (B / P)",
+		str(score_hint.text) == "B - SCOREBOARD     P - MENU"
+		and str(closed_hint.text) == "ENTER / P - BACK TO MAIN MENU"
+		and str(end_hint.text) == "ENTER / P - RETURN TO TITLE",
+		"%s | %s | %s" % [str(score_hint.text), str(closed_hint.text), str(end_hint.text)])
+	_check("pvp HUD popup confirm accepts the rebound pause key", int(pvp_hud.call("_pause_keycode")) == KEY_P, str(pvp_hud.call("_pause_keycode")))
+	SettingsStore.reset_defaults()
+	await _wait_frames(3)
+	_check("pvp HUD hints return to default wording after reset",
+		str(score_hint.text) == "TAB - SCOREBOARD     ESC - MENU"
+		and str(closed_hint.text) == "ENTER / ESC - BACK TO MAIN MENU"
+		and str(end_hint.text) == "ENTER / ESC - RETURN TO TITLE",
+		"%s | %s | %s" % [str(score_hint.text), str(closed_hint.text), str(end_hint.text)])
+	pvp_hud.queue_free()
 	await _wait_frames(2)
 
 	# ============================================================ cleanup + results

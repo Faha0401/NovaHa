@@ -10,6 +10,8 @@ extends CanvasLayer
 ##  - disabled (e.g. Kaho with no robot, Fulk's slam in the air) : greyed out
 ##
 
+const SettingsStore := preload("res://scripts/ui/settings_store.gd")
+
 const SLOT_SIZE := 112.0
 const SLOT_GAP := 14.0
 const MARGIN := 24.0
@@ -136,16 +138,36 @@ func _ready() -> void:
 	_root.offset_top = -SLOT_SIZE - MARGIN
 	_root.offset_bottom = -MARGIN
 	_q = SkillSlot.new()
-	_q.letter = "Q"
+	_q.letter = _key_text("special")
 	_q.position = Vector2(0.0, 0.0)
 	_q.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_q)
 	_r = SkillSlot.new()
-	_r.letter = "R"
+	_r.letter = _key_text("ultimate")
 	_r.position = Vector2(SLOT_SIZE + SLOT_GAP, 0.0)
 	_r.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_r)
 	set_current(_current)
+
+
+## Keycap digit follows the player's bindings (Settings > CONTROLS), so a
+## rebound special / ultimate key is reflected on the HUD (default Q / R).
+func _key_text(action: String) -> String:
+	SettingsStore.ensure_loaded()
+	return SettingsStore.get_keycap_text(action)
+
+
+func _refresh_key_letters() -> void:
+	if _q == null or _r == null:
+		return
+	var q_key := _key_text("special")
+	if _q.letter != q_key:
+		_q.letter = q_key
+		_q.queue_redraw()
+	var r_key := _key_text("ultimate")
+	if _r.letter != r_key:
+		_r.letter = r_key
+		_r.queue_redraw()
 
 
 func set_current(id: String) -> void:
@@ -154,6 +176,7 @@ func set_current(id: String) -> void:
 		return
 	_q.texture = _load_icon(id + "_q")
 	_r.texture = _load_icon(id + "_r")
+	_refresh_key_letters()
 	_q.queue_redraw()
 	_r.queue_redraw()
 
@@ -169,5 +192,6 @@ func update_slots(
 	q_cd: float, q_cd_total: float, q_dur: float, q_dur_total: float, q_enabled: bool,
 	r_cd: float, r_cd_total: float, r_dur: float, r_dur_total: float, r_enabled: bool
 ) -> void:
+	_refresh_key_letters()
 	_q.set_state(q_cd, q_cd_total, q_dur, q_dur_total, q_enabled)
 	_r.set_state(r_cd, r_cd_total, r_dur, r_dur_total, r_enabled)

@@ -13,6 +13,7 @@ extends Node
 ##
 
 const MUSIC_DIR := "res://assets/audio/music/"
+const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const TRACKS := {
 	"menu": "lobby.ogg",
 	"combat": "combat.mp3",
@@ -52,6 +53,8 @@ func _ready() -> void:
 	_ult_player.volume_db = ULT_VOLUME_DB
 	_ult_player.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_ult_player)
+	# Restore saved audio bus volumes before anything plays.
+	SettingsPanelScript.apply_saved_audio()
 	# The game boots into the title screen, so start the menu theme right away.
 	play_menu()
 

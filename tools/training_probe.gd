@@ -7,7 +7,7 @@ extends SceneTree
 ##
 ## Verifies the P1 training entry end to end:
 ##   1. title PlayButtons: TrainingButton ("TRAINING", enabled) replaced ComingSoon1;
-##      ComingSoon2 is still a disabled "COMING SOON".
+##      no COMING SOON placeholder remains (v1.0 removed ComingSoon2).
 ##   2. PLAY opens the submenu with TRAINING visible; pressing it enters main.tscn
 ##      with NetSession in solo mode: no room, no server, nothing pending.
 ##   3. GameMode / NetGame stay idle offline; the Player spawns unlocked, with HUDs
@@ -146,9 +146,9 @@ func _run() -> void:
 		_check("title.TrainingButton.enabled", not training.disabled)
 		_check("title.TrainingButton.size_400x74", training.custom_minimum_size == Vector2(400, 74), str(training.custom_minimum_size))
 	_check("title.ComingSoon1.gone", play_buttons.get_node_or_null("ComingSoon1") == null)
-	var coming2: Button = play_buttons.get_node_or_null("ComingSoon2") as Button
-	_check("title.ComingSoon2.still_disabled", coming2 != null and coming2.disabled and coming2.text == "COMING SOON",
-		("%s disabled=%s" % [coming2.text, str(coming2.disabled)]) if coming2 != null else "missing")
+	# v1.0: the dead COMING SOON placeholder was removed from the Play menu.
+	_check("title.ComingSoon2.gone", play_buttons.get_node_or_null("ComingSoon2") == null)
+	_check("title.BackButton.exists", play_buttons.get_node_or_null("BackButton") != null)
 
 	# Deferred title dressing (lead request): the UI shell is ready before the
 	# city backdrop, which is loaded on a worker thread after the first frame.

@@ -268,7 +268,12 @@ func _host_main() -> void:
 		await _wait_time(0.3)
 		_gm.call("local_shield_started", 5.0, 5)
 		_ok("shield_armed", float(_gm.get("_shield_left").get(_host_id, 0.0)) == 5.0)
-		await _wait_time(1.4)
+		# G2 (task-17): the client first fires a hit request at the host from
+		# its far respawn point (rejected: beyond 4 m of the sender), then walks
+		# up and attacks in range (consumes one cross).
+		await _wait_time(0.6)
+		_ok("far_hreq_denied_shield_5", float(_gm.get("_shield_left").get(_host_id, 0.0)) == 5.0 and is_equal_approx(float(_gm.call("get_hp", _host_id)), 100.0), "shield=%s hp=%s" % [str(_gm.get("_shield_left").get(_host_id, 0.0)), str(_gm.call("get_hp", _host_id))])
+		await _wait_time(0.8)
 		_ok("shield_blocked_damage", is_equal_approx(float(_gm.call("get_hp", _host_id)), 100.0), str(_gm.call("get_hp", _host_id)))
 		_ok("shield_consumed_one", float(_gm.get("_shield_left").get(_host_id, 0.0)) == 4.0, str(_gm.get("_shield_left").get(_host_id, 0.0)))
 	else:
@@ -311,8 +316,19 @@ func _client_main() -> void:
 		var rt := await _wait_until(func() -> bool: return bool(_gm.call("is_alive", _local_id)), 5000)
 		_ok("client_respawn_seen", rt)
 		await _wait_time(0.75)
-		# attack the shielded host with a normal cross throw
+		# G2 (task-17): a hit request is only accepted within 4.0 m (XZ) of the
+		# sender's reported position. First fire at the shielded host from the
+		# far respawn point -> rejected, shield stays at 5 and HP at 100.
 		var hpos := _peer_pos(_host_id)
+		_gm.call("local_attack_hit", hpos, 2.0, 60.0, "john_cross")
+		await _wait_time(0.35)
+		_ok("client_far_hreq_denied_shield_5", float(_gm.get("_shield_left").get(_host_id, 0.0)) == 5.0, str(_gm.get("_shield_left").get(_host_id, 0.0)))
+		# Now step next to the host (position report every 1/20 s), then attack
+		# with a normal in-range cross throw -> the shield consumes one cross.
+		var me := _get_player()
+		if me != null:
+			me.global_position = hpos + Vector3(1.2, 0.0, 0.0)
+		await _wait_time(0.3)
 		_gm.call("local_attack_hit", hpos, 2.0, 60.0, "john_cross")
 		await _wait_time(0.6)
 		_ok("host_hp_unchanged_by_shield", is_equal_approx(float(_gm.call("get_hp", _host_id)), 100.0), str(_gm.call("get_hp", _host_id)))

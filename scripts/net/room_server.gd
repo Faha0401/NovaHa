@@ -18,8 +18,11 @@ extends Node
 ##   {t:"ready",  ready}               -> set ready flag
 ##   {t:"char",   char}                -> set character id
 ##   {t:"start"}                       -> host only: start when all players ready
-##   {t:"ended"}                       -> host only: match finished — the room reopens for
-##                                        the lobby (started=false, only host ready)
+##   {t:"ended"}                       -> host only: match finished — the room stays started
+##                                        and is marked ended (unlisted, closed to joins)
+##                                        until the last player leaves; leavers on the end
+##                                        screen then leave normally (guest keeps the room,
+##                                        host leave sends room_closed)
 ##   {t:"list"}                        -> ask for rooms list
 ##   {t:"game",   d}                   -> relayed to other players in the same started room
 ##   {t:"ping"}                        -> replies {t:"pong"}
@@ -256,6 +259,7 @@ func _create_room(host_id: int, mode: String = "br") -> void:
 		"code": code,
 		"host": host_id,
 		"started": false,
+		"ended": false,
 		"mode": _clean_mode(mode),
 		"players": [host_id],
 	}
@@ -271,7 +275,7 @@ func _join_room(id: int, raw_code: String) -> void:
 		# "IP:PORT" without a room code: join the only open room if there is one.
 		var open: Array = []
 		for k in _rooms:
-			if not bool(_rooms[k].started) and _rooms[k].players.size() < MAX_PLAYERS:
+			if not bool(_rooms[k].started) and not bool(_rooms[k].get("ended", false)) and _rooms[k].players.size() < MAX_PLAYERS:
 				open.append(k)
 		if open.size() == 1:
 			code = str(open[0])
@@ -285,6 +289,9 @@ func _join_room(id: int, raw_code: String) -> void:
 		_send_error(id, "Room %s not found" % code)
 		return
 	var room: Dictionary = _rooms[code]
+	if bool(room.get("ended", false)):
+		_send_error(id, "Room %s has ended" % code)
+		return
 	if bool(room.started):
 		_send_error(id, "Room %s already started" % code)
 		return
@@ -361,10 +368,11 @@ func _start_room(id: int) -> void:
 	_broadcast_rooms()
 
 
-## Host only: the match just ended on the end screen. Reopen the room for the
-## lobby so leaving after the match behaves like a normal lobby leave (a guest
-## leaving keeps the room; the room master leaving closes it): the room is
-## listed again, `started=false`, and only the host stays ready.
+## Host only: the match just ended on the end screen. The room stays joined
+## and started=true (so it is unlisted and closed to joins); it is only marked
+## ended. Leaving the end screen is then a normal room leave: a guest leaving
+## keeps the room for the host + remaining players, the room master leaving
+## closes it with room_closed. The room is deleted when its last player leaves.
 func _end_match(id: int) -> void:
 	if not _clients.has(id):
 		return
@@ -372,15 +380,11 @@ func _end_match(id: int) -> void:
 	if code == "" or not _rooms.has(code):
 		return
 	var room: Dictionary = _rooms[code]
-	if int(room.host) != id or not bool(room.started):
+	if int(room.host) != id or not bool(room.started) or bool(room.get("ended", false)):
 		return
-	room.started = false
-	for pid in room.players:
-		if _clients.has(pid):
-			_clients[pid].ready = int(pid) == id
-	_log("room %s match ended (%d player(s) back in lobby)" % [code, room.players.size()])
+	room["ended"] = true
+	_log("room %s match ended (%d player(s) on the end screen)" % [code, room.players.size()])
 	_broadcast_room(code)
-	_broadcast_rooms()
 
 
 func _relay_game(id: int, msg: Dictionary) -> void:
@@ -424,6 +428,7 @@ func _room_wire(code: String) -> Dictionary:
 		"code": code,
 		"host": int(room.host),
 		"started": bool(room.started),
+		"ended": bool(room.get("ended", false)),
 		"mode": str(room.get("mode", "br")),
 		"max": MAX_PLAYERS,
 		"players": players,
