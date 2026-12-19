@@ -141,6 +141,11 @@ $pckSize = (Get-Item -LiteralPath $pckPath).Length
 
 # --- 4. publish to gh-pages -------------------------------------------------
 if (-not $SkipPush) {
+	# git writes progress/warnings to stderr; Windows PowerShell 5.1 with
+	# ErrorActionPreference=Stop turns redirected stderr into a terminating
+	# "NativeCommandError" (seen on git fetch). Every step below checks
+	# $LASTEXITCODE explicitly, so keep stderr non-fatal here.
+	$ErrorActionPreference = "Continue"
 	$pagesBranch = "origin/gh-pages"
 	git fetch origin gh-pages 2>$null | Out-Null
 	if ($LASTEXITCODE -ne 0) {
