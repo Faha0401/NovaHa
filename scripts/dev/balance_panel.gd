@@ -31,6 +31,8 @@ var _built: bool = false
 ## [{ "key": String, "value": Variant, "edit": LineEdit, "row": Control }]
 var _rows: Array = []
 var _headers: Array = []
+var _tree_was_paused: bool = false
+var _mouse_was_captured: bool = false
 
 func _ready() -> void:
 	layer = LAYER
@@ -86,7 +88,7 @@ func _build() -> void:
 	top.add_child(_filter)
 
 	var hint := Label.new()
-	hint.text = "Edits apply live. SAVE writes res://config/balance.json — commit it, then run tools/release_web.ps1."
+	hint.text = "Edits apply live (game paused while open). SAVE writes res://config/balance.json — then run tools/release_web.ps1 to commit & publish."
 	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	UiStyle.style_label(hint, 13, DIM_COLOR, 3)
 	col.add_child(hint)
@@ -132,16 +134,28 @@ func _build() -> void:
 	bottom.add_child(close_btn)
 
 func _toggle() -> void:
-	_root.visible = not _root.visible
 	if not _root.visible:
-		return
-	GameCursorScript.release()
-	if not _built:
-		_rebuild()
-		_built = true
-	_filter.text = ""
-	_on_filter_changed("")
-	_set_status("", DIM_COLOR)
+		# Pause the game while the panel is open (so keys/mouse never reach the
+		# player) and free the pointer so the cursor can move over the panel.
+		_tree_was_paused = get_tree().paused
+		_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		_root.visible = true
+		get_tree().paused = true
+		GameCursorScript.release()
+		if not _built:
+			_rebuild()
+			_built = true
+		_filter.text = ""
+		_on_filter_changed("")
+		_set_status("", DIM_COLOR)
+	else:
+		_root.visible = false
+		get_viewport().gui_release_focus()
+		get_tree().paused = _tree_was_paused
+		if _mouse_was_captured:
+			GameCursorScript.capture(get_tree())
+		else:
+			GameCursorScript.release()
 
 func _rebuild() -> void:
 	for child in _list.get_children():

@@ -74,12 +74,22 @@ if ($projSynced -ne $projOrig) {
 	Write-Host "[release] project.godot config/version -> $ver"
 }
 
-# --- 2. clean-worktree guard ----------------------------------------------
+# --- 2. working tree: auto-commit local edits (balance, release notes...) --
+# After editing in the F9 panel and pressing SAVE, just run this script: any
+# local changes (config/balance.json, config/release.json, synced
+# project.godot, ...) are committed and pushed to main automatically.
 $statusLines = @(git status --porcelain)
 if ($statusLines.Count -gt 0 -and -not $AllowDirty) {
-	Write-Host "[release] worktree is not clean:" -ForegroundColor Yellow
+	Write-Host "[release] local changes found — committing them on main:" -ForegroundColor Yellow
 	$statusLines | ForEach-Object { Write-Host "  $_" }
-	Fail "commit these changes on main (including the synced project.godot) and run again; or pass -AllowDirty"
+	$ErrorActionPreference = "Continue"
+	git add -A
+	git commit -q -m "Balance/release update v$ver ($date)"
+	if ($LASTEXITCODE -ne 0) { Fail "git commit failed — commit your changes manually on main and run again" }
+	git push origin main 2>$null | Out-Null
+	if ($LASTEXITCODE -ne 0) {
+		Write-Host "[release] WARNING: git push origin main failed — local commit kept, publish continues" -ForegroundColor Yellow
+	}
 }
 
 $mainHash = (git rev-parse --short HEAD 2>$null)
