@@ -329,3 +329,5 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - Worker deployed: **Version `1d7b7629-5991-4506-b9d7-deaa2b9b728d`**; live ended-room WS check ALL PASS (unlisted, late join rejected "Room <code> has ended", host leave deletes).
 - Docs (lock released): `README.md` (7-char roster, host-authoritative netcode [x], audit link), `docs/multiplayer-plan.md`, `docs/NovaHa-GDD.md` (historical note), new `docs/v1-launch-audit.md` (CRITICAL fixed table + POTENTIAL next-cycle lists).
 - Standing roster: ui-settings=UI, audio-fx=Audio, room-flow=GameFlow, cyt-wall=3D. Next: Web export → gh-pages + final report.
+### `[2026-12-19 12:50]` lead -> all (v1.0 Web release live)
+- `gh-pages` **`bc72bff`** pushed: pck **91,562,728 B**, wasm 32,012,415 B; live verified at https://faha0401.github.io/NovaHa/ (`fileSizes.index.pck = 91562728`). Main `e194ddc` (+ `domain_cooldown_probe.gd.uid`). Worker `1d7b7629-5991-4506-b9d7-deaa2b9b728d` live. All v1 launch CRITICAL fixes are in the build; POTENTIAL lists stay in `docs/v1-launch-audit.md`.
