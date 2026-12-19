@@ -31,7 +31,6 @@ var _built: bool = false
 ## [{ "key": String, "value": Variant, "edit": LineEdit, "row": Control }]
 var _rows: Array = []
 var _headers: Array = []
-var _tree_was_paused: bool = false
 var _mouse_was_captured: bool = false
 
 func _ready() -> void:
@@ -88,7 +87,7 @@ func _build() -> void:
 	top.add_child(_filter)
 
 	var hint := Label.new()
-	hint.text = "Edits apply live (game paused while open). SAVE writes res://config/balance.json — then run tools/release_web.ps1 to commit & publish."
+	hint.text = "Edits apply live (player input blocked while open). SAVE writes res://config/balance.json — then run tools/release_web.ps1 to commit & publish."
 	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	UiStyle.style_label(hint, 13, DIM_COLOR, 3)
 	col.add_child(hint)
@@ -135,12 +134,13 @@ func _build() -> void:
 
 func _toggle() -> void:
 	if not _root.visible:
-		# Pause the game while the panel is open (so keys/mouse never reach the
-		# player) and free the pointer so the cursor can move over the panel.
-		_tree_was_paused = get_tree().paused
+		# Block the player's controls through the same switch the pause menu
+		# uses, and free the pointer so the cursor can move over the panel.
+		# Deliberately NOT pausing the SceneTree: pausing froze the pointer in
+		# the editor's embedded game window (mouse never moved over the panel).
 		_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		_root.visible = true
-		get_tree().paused = true
+		get_tree().call_group("playable", "set_input_blocked", true)
 		GameCursorScript.release()
 		if not _built:
 			_rebuild()
@@ -151,7 +151,7 @@ func _toggle() -> void:
 	else:
 		_root.visible = false
 		get_viewport().gui_release_focus()
-		get_tree().paused = _tree_was_paused
+		get_tree().call_group("playable", "set_input_blocked", false)
 		if _mouse_was_captured:
 			GameCursorScript.capture(get_tree())
 		else:
