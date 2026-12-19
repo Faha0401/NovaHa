@@ -227,6 +227,9 @@ if (-not $SkipPush -and ($Backend -eq "cloudflare" -or $Backend -eq "both")) {
 	if ($cmd) { $nodeCandidates += $cmd.Source }
 	$npx = $nodeCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 	if (-not $npx) { Fail "npx not found — install Node.js (or set it on PATH) to publish to Cloudflare" }
+	# npx.cmd resolves `node` from PATH — make sure Node's folder is on it.
+	$nodeBin = Split-Path -Parent $npx
+	if (($env:PATH -split ';') -notcontains $nodeBin) { $env:PATH = "$nodeBin;$env:PATH" }
 	$webDir = Join-Path $Root "server\web"
 	if (-not (Test-Path -LiteralPath (Join-Path $webDir "wrangler.toml"))) { Fail "server/web/wrangler.toml is missing" }
 	# All non-import files in export/web go to the bucket root under the same names.
