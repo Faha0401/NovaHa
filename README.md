@@ -63,6 +63,18 @@ needs a `wss://` server; redeploy `server/worker` with `npx wrangler deploy` aft
 changing the character whitelist — the 2026-12-18 deploy accepts all 7 characters
 including `boatship`); desktop defaults to `ws://127.0.0.1:7777`.
 
+**Local multiplayer on one machine (editor play / desktop)** — you do NOT need to
+launch the room server by hand: the first time the game connects to the plain
+desktop default (`ws://127.0.0.1:7777`, i.e. no `NOVAHA_SERVER`,
+`network/server_url` or `?server=` override), `NetSession` starts an embedded
+`room_server.tscn` in-process (`_ensure_local_server`). Start a second
+editor/desktop instance and it detects the port is already busy (the embedded
+copy steps aside) and joins the same server — Create Room in one instance, Join
+Room in the other. A standalone `room_server.tscn` on that port is used the same
+way. An explicitly chosen server (env, project setting, page query or IP:PORT
+target) is never auto-started. Training is offline solo
+(`NetSession.start_solo`) and never starts a server.
+
 **In-game sync (desync-prevention prototype, 2026-12-16)** — `scripts/net/net_game.gd`
 (node `NetGame` in `scenes/main.tscn`): the room HOST is authoritative. It publishes
 a 20 Hz state snapshot, accepts 20 Hz client reports through the targeted `rtc`

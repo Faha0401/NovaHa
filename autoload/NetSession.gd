@@ -97,6 +97,11 @@ var _last_list_ms: int = 0
 ## (deathmatch) in the lobby; it travels with `create`/`mode` and comes back
 ## in the room wire as `room.mode`.
 var selected_mode: String = "br"
+## In-process local room server, auto-started the first time a desktop build
+## (editor play too) connects to ws://127.0.0.1:PORT without an external one.
+## Lets single-machine multiplayer tests work without launching a server
+## manually; if the port is already served, the embedded copy steps aside.
+var _local_room_server: Node = null
 
 
 func _ready() -> void:
@@ -367,7 +372,38 @@ func resolve_target(target: String) -> Dictionary:
 
 # --- socket plumbing -------------------------------------------------------
 
+## Desktop/editor convenience: when the game is about to connect to a
+## loopback room server (the default `ws://127.0.0.1:7777`) and none is
+## running yet, start one in-process so Create Room / Join Room just work
+## from a single machine. A second game instance (or a standalone
+## `room_server.tscn`) already listening on that port is used as-is.
+func _ensure_local_server(url: String) -> void:
+	if OS.has_feature("web"):
+		return
+	if _local_room_server != null and is_instance_valid(_local_room_server):
+		return
+	# Only the plain desktop default: when the server was chosen explicitly
+	# (NOVAHA_SERVER, network/server_url, ?server=, IP:PORT target, or the
+	# gate/probes which start their own server on a custom port) never
+	# auto-start a second one — two binds on the same port would race.
+	if url != DEFAULT_SERVER_URL:
+		return
+	if OS.get_environment("NOVAHA_SERVER").strip_edges() != "":
+		return
+	if ProjectSettings.has_setting("network/server_url") and str(ProjectSettings.get_setting("network/server_url")).strip_edges() != "":
+		return
+	var srv: Node = ROOM_SERVER_SCENE.instantiate()
+	srv.name = "LocalRoomServer"
+	srv.set("_embedded", true)
+	srv.set("_port", 7777)
+	srv.set("_bind_addr", "127.0.0.1")
+	srv.set("_verbose", false)
+	_local_room_server = srv
+	add_child(srv)
+
+
 func _send_when_connected(url: String, msg: Dictionary) -> void:
+	_ensure_local_server(url)
 	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_room = {}
 		_leaving = false
