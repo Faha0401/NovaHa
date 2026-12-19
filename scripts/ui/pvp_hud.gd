@@ -671,9 +671,11 @@ func _on_local_damaged(amount: float, _hp: float, _max_hp: float) -> void:
 	if _player != null and is_instance_valid(_player) and _player.has_method("add_camera_shake"):
 		_player.call("add_camera_shake", clampf(0.16 + amount * 0.007, 0.16, 0.6), 0.32)
 	# Throttled so multi-tick damage (zone, lasers, vomit ticks) does not stack
-	# a dozen copies of the hurt cue in the same moment.
+	# a dozen copies of the hurt cue in the same moment. Small damage-over-time
+	# ticks (ring: 2.5 per 0.25 s) use a wider gap so the hurt cue reads as a
+	# steady warning instead of a machine gun.
 	if _time >= _hurt_sfx_next:
-		_hurt_sfx_next = _time + 0.25
+		_hurt_sfx_next = _time + (0.60 if amount <= 5.0 else 0.25)
 		Sfx.play_ui("sfx_hit_flesh", -3.0)
 
 

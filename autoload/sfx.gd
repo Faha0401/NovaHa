@@ -33,7 +33,10 @@ const FILES := {
 	"sfx_defeat": "P2/losing_sound.wav",
 	"sfx_shield_block": "T3/block_hit.wav",
 	"sfx_fulk_punch": "T3/punch.wav",
-	"sfx_hit_flesh": "T3/mc.wav",
+	# T3/mc.wav carries two hit sounds back to back (0.09-0.45 s and
+	# 0.96-1.05 s); sfx_hit_flesh.wav is the first hit trimmed to a single
+	# 0.39 s cue (fade in/out) so one play sounds like one hit.
+	"sfx_hit_flesh": "sfx_hit_flesh.wav",
 	"sfx_ui_error": "T3/error.wav",
 }
 const POOL_SIZE := 8

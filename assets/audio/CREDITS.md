@@ -44,7 +44,7 @@ maps them to ids through its `FILES` table.
 | `sfx_defeat` | `P2/losing_sound.wav` | 48 kHz stereo, 2.11 s |
 | `sfx_shield_block` | `T3/block_hit.wav` | 48 kHz stereo, 0.71 s |
 | `sfx_fulk_punch` | `T3/punch.wav` | 44.1 kHz stereo, 0.86 s |
-| `sfx_hit_flesh` | `T3/mc.wav` | 44.1 kHz stereo, 1.09 s — local player takes damage |
+| `sfx_hit_flesh` | `sfx_hit_flesh.wav` (first hit of `T3/mc.wav`, trimmed + faded) | 44.1 kHz stereo, 0.39 s — local player takes damage. The source `T3/mc.wav` holds two hit sounds back to back (0.09–0.45 s and 0.96–1.05 s), which played as a doubled hurt cue; the trimmed file keeps only the first hit and the original stays in `T3/` untouched. |
 | `sfx_ui_error` | `T3/error.wav` | 48 kHz mono, 0.32 s |
 
 Not hooked (dropped by owner decision): the zone-warning ring cue and the respawn cue.

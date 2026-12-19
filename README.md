@@ -309,7 +309,7 @@ Hooked ids:
 | `sfx_ui_error` | `lobby_overlay.set_error` (invalid code, network error) |
 | `sfx_countdown_tick`, `sfx_countdown_go` | PvP HUD countdown |
 | `sfx_hit_marker` | PvP HUD hit confirmed (pitch up on kill) |
-| `sfx_hit_flesh` | local player takes damage (0.25 s throttle, so zone/laser ticks don't stack) |
+| `sfx_hit_flesh` | local player takes damage (single-hit file; 0.25 s throttle for normal hits, 0.60 s for small damage-over-time ticks such as the ring's 2.5/tick) |
 | `sfx_shield_block` | cross shield blocks a hit (opponent and blocker side) |
 | `sfx_death` | PvP HUD local death |
 | `sfx_victory` / `sfx_defeat` | match-end screen: local winner / loser |
