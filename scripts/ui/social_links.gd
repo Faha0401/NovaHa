@@ -9,9 +9,10 @@ extends RefCounted
 ##     const DISCORD_INVITE_URL := "https://discord.gg/abc1234"
 ## Where to get it: Discord -> Server Settings -> Invite People ->
 ## "Edit invite link" -> Expire after: Never -> Copy. Any invite code works
-## too ("https://discord.gg/<code>"). Leave the constant empty ("") to hide
-## the Discord button. A server invite opens in a new browser tab on Web
-## (desktop and Web both go through OS.shell_open).
+## too ("https://discord.gg/<code>"). While the constant is empty the Discord
+## icon button is still shown, but pressing it only flashes a "COMING SOON"
+## toast (title_screen.gd). A server invite opens in a new browser tab on
+## Web (desktop and Web both go through OS.shell_open).
 ##
 
 const GITHUB_URL := "https://github.com/Faha0401/NovaHa"

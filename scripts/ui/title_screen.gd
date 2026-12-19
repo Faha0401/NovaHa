@@ -20,6 +20,8 @@ const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 
 const SLIDE_OFF_X := -580.0
 const CITY_SCENE := "res://scenes/world/city.tscn"
+const GITHUB_ICON_PATH := "res://assets/ui/icons/github.svg"
+const DISCORD_ICON_PATH := "res://assets/ui/icons/discord.svg"
 
 const CHARACTER_MODELS: Dictionary = {
 	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
@@ -62,6 +64,8 @@ var _current_char_id: String = "cyt"
 var _base_yaw: float = -0.40
 var _time: float = 0.0
 var _slide_tween: Tween = null
+var _toast: Label = null
+var _toast_tween: Tween = null
 
 
 func _ready() -> void:
@@ -176,15 +180,17 @@ func _setup_ui() -> void:
 	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
 
 	UiStyle.style_button(_controls_btn, Color(0.95, 0.62, 0.14), 28, 10)
-	# Row of small utility buttons, right to left: CONTROLS | GITHUB | DISCORD | !
+	# Row of small utility buttons, right to left: CONTROLS | GitHub icon | Discord icon | !
 	UiStyle.style_button(_info_btn, Color(0.22, 0.56, 0.92), 34, 10)
 	UiStyle.style_button(_github_btn, Color(0.30, 0.35, 0.47), 17, 8)
 	UiStyle.style_button(_discord_btn, Color(0.36, 0.40, 0.86), 17, 8)
+	_setup_icon_button(_github_btn, GITHUB_ICON_PATH)
+	_setup_icon_button(_discord_btn, DISCORD_ICON_PATH)
 
-	# Tiny version tag in the bottom-left corner. Patch notes live on "!".
+	# Version tag in the bottom-left corner. Patch notes live on "!".
 	_version_label.text = InfoPanelScript.VERSION_SHORT
 	_version_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	UiStyle.style_label(_version_label, 16, Color(0.93, 0.95, 0.99), 6)
+	UiStyle.style_label(_version_label, 30, Color(0.93, 0.95, 0.99), 10)
 
 	if OS.has_feature("web"):
 		_quit_btn.visible = false
@@ -199,8 +205,7 @@ func _setup_ui() -> void:
 	_controls_btn.pressed.connect(_on_controls_pressed)
 	_info_btn.pressed.connect(_on_info_pressed)
 	_github_btn.pressed.connect(func() -> void: SocialLinksScript.open_github())
-	_discord_btn.visible = SocialLinksScript.DISCORD_INVITE_URL != ""
-	_discord_btn.pressed.connect(func() -> void: SocialLinksScript.open_discord())
+	_discord_btn.pressed.connect(_on_discord_pressed)
 	_create_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_create_room(_current_char_id))
 	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
 	_training_btn.pressed.connect(_on_training_pressed)
@@ -308,3 +313,52 @@ func _close_modals() -> void:
 		_controls_panel.visible = false
 	if _info_panel != null:
 		_info_panel.visible = false
+
+
+## Icon-only square button (Discord / GitHub logos): white SVG mark centred on
+## the coloured rounded box.
+func _setup_icon_button(btn: Button, icon_path: String) -> void:
+	btn.text = ""
+	if ResourceLoader.exists(icon_path):
+		btn.icon = load(icon_path) as Texture2D
+	btn.expand_icon = true
+	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	btn.add_theme_constant_override("icon_max_width", 40)
+
+
+func _on_discord_pressed() -> void:
+	if SocialLinksScript.DISCORD_INVITE_URL != "":
+		SocialLinksScript.open_discord()
+	else:
+		_show_toast("DISCORD LINK COMING SOON")
+
+
+func _ensure_toast() -> void:
+	if _toast != null and is_instance_valid(_toast):
+		return
+	_toast = Label.new()
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.anchor_left = 0.5
+	_toast.anchor_right = 0.5
+	_toast.anchor_top = 1.0
+	_toast.anchor_bottom = 1.0
+	_toast.offset_left = -320.0
+	_toast.offset_top = -156.0
+	_toast.offset_right = 320.0
+	_toast.offset_bottom = -108.0
+	_toast.visible = false
+	UiStyle.style_label(_toast, 20, Color(1.0, 0.86, 0.38), 8)
+	_theme_root.add_child(_toast)
+
+
+func _show_toast(text: String) -> void:
+	_ensure_toast()
+	_toast.text = text
+	_toast.visible = true
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(2.4)
+	_toast_tween.tween_callback(func() -> void: _toast.visible = false)
