@@ -13,6 +13,7 @@ const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const InfoPanelScript := preload("res://scripts/ui/info_panel.gd")
+const SocialLinksScript := preload("res://scripts/ui/social_links.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
@@ -45,9 +46,9 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _back_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/BackButton
 @onready var _controls_btn: Button = $UI/ThemeRoot/ControlsButton
 @onready var _info_btn: Button = $UI/ThemeRoot/InfoButton
-@onready var _info_footer: PanelContainer = $UI/ThemeRoot/InfoFooter
-@onready var _footer_version: Label = $UI/ThemeRoot/InfoFooter/FooterRows/VersionLabel
-@onready var _footer_status: Label = $UI/ThemeRoot/InfoFooter/FooterRows/StatusLabel
+@onready var _github_btn: Button = $UI/ThemeRoot/GithubButton
+@onready var _discord_btn: Button = $UI/ThemeRoot/DiscordButton
+@onready var _version_label: Label = $UI/ThemeRoot/VersionLabel
 @onready var _modal_backdrop: ColorRect = $UI/ThemeRoot/ModalBackdrop
 @onready var _modal_center: CenterContainer = $UI/ThemeRoot/ModalCenter
 
@@ -175,16 +176,15 @@ func _setup_ui() -> void:
 	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
 
 	UiStyle.style_button(_controls_btn, Color(0.95, 0.62, 0.14), 28, 10)
-	UiStyle.style_button(_info_btn, Color(0.22, 0.56, 0.92), 28, 10)
+	# Row of small utility buttons, right to left: CONTROLS | GITHUB | DISCORD | !
+	UiStyle.style_button(_info_btn, Color(0.22, 0.56, 0.92), 34, 10)
+	UiStyle.style_button(_github_btn, Color(0.30, 0.35, 0.47), 17, 8)
+	UiStyle.style_button(_discord_btn, Color(0.36, 0.40, 0.86), 17, 8)
 
-	# Version / Early Access footer, bottom-left. Kept in sync with the INFO modal.
-	_info_footer.add_theme_stylebox_override("panel", UiStyle.make_box(Color(0.06, 0.08, 0.12, 0.72), 14, 3, 4))
-	_footer_version.text = "V%s  ·  EARLY ACCESS" % InfoPanelScript.VERSION
-	_footer_version.autowrap_mode = TextServer.AUTOWRAP_OFF
-	UiStyle.style_label(_footer_version, 18, Color(1.0, 0.86, 0.38), 6)
-	_footer_status.text = "BUILD %s  ·  SOME FEATURES ARE STILL IN PROGRESS" % InfoPanelScript.BUILD_DATE
-	_footer_status.autowrap_mode = TextServer.AUTOWRAP_OFF
-	UiStyle.style_label(_footer_status, 13, Color(0.93, 0.95, 0.99), 5)
+	# Tiny version tag in the bottom-left corner. Patch notes live on "!".
+	_version_label.text = InfoPanelScript.VERSION_SHORT
+	_version_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	UiStyle.style_label(_version_label, 16, Color(0.93, 0.95, 0.99), 6)
 
 	if OS.has_feature("web"):
 		_quit_btn.visible = false
@@ -198,6 +198,9 @@ func _setup_ui() -> void:
 	_quit_btn.pressed.connect(_on_quit_pressed)
 	_controls_btn.pressed.connect(_on_controls_pressed)
 	_info_btn.pressed.connect(_on_info_pressed)
+	_github_btn.pressed.connect(func() -> void: SocialLinksScript.open_github())
+	_discord_btn.visible = SocialLinksScript.DISCORD_INVITE_URL != ""
+	_discord_btn.pressed.connect(func() -> void: SocialLinksScript.open_discord())
 	_create_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_create_room(_current_char_id))
 	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
 	_training_btn.pressed.connect(_on_training_pressed)

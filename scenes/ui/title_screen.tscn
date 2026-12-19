@@ -123,39 +123,51 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -476.0
+offset_left = -618.0
 offset_top = -92.0
-offset_right = -282.0
+offset_right = -552.0
 offset_bottom = -26.0
 grow_horizontal = 0
 grow_vertical = 0
-text = "INFO"
+text = "!"
 
-[node name="InfoFooter" type="PanelContainer" parent="UI/ThemeRoot"]
+[node name="GithubButton" type="Button" parent="UI/ThemeRoot"]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -400.0
+offset_top = -92.0
+offset_right = -278.0
+offset_bottom = -26.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "GITHUB"
+
+[node name="DiscordButton" type="Button" parent="UI/ThemeRoot"]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -542.0
+offset_top = -92.0
+offset_right = -410.0
+offset_bottom = -26.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "DISCORD"
+
+[node name="VersionLabel" type="Label" parent="UI/ThemeRoot"]
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 28.0
-offset_top = -96.0
-offset_right = 500.0
+offset_left = 32.0
+offset_top = -48.0
+offset_right = 260.0
 offset_bottom = -22.0
 grow_vertical = 0
 mouse_filter = 2
-
-[node name="FooterRows" type="VBoxContainer" parent="UI/ThemeRoot/InfoFooter"]
-layout_mode = 2
-mouse_filter = 2
-theme_override_constants/separation = -2
-
-[node name="VersionLabel" type="Label" parent="UI/ThemeRoot/InfoFooter/FooterRows"]
-layout_mode = 2
-mouse_filter = 2
-text = "V1.0.0  ·  EARLY ACCESS"
-
-[node name="StatusLabel" type="Label" parent="UI/ThemeRoot/InfoFooter/FooterRows"]
-layout_mode = 2
-mouse_filter = 2
-text = "BUILD 2026-12-19  ·  SOME FEATURES ARE STILL IN PROGRESS"
+text = "V1.0"
 
 [node name="ModalBackdrop" type="ColorRect" parent="UI/ThemeRoot"]
 visible = false

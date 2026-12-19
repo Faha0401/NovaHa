@@ -1,8 +1,9 @@
 extends PanelContainer
 ##
-## "INFO" modal on the Title Screen: version / build date, Early Access notice,
-## what you can play in this build, what is not in yet (known issues) and the
-## feedback link. Keep VERSION in sync with project.godot `config/version`.
+## "!" modal on the Title Screen: patch notes for the current release.
+## Opened by the "!" button; only shipped features / fixes belong here (no
+## unreleased or future items). Keep VERSION in sync with project.godot
+## `config/version` and add a new section when the next release ships.
 ##
 
 signal closed
@@ -10,23 +11,25 @@ signal closed
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 
 const VERSION := "1.0.0"
+## Compact form shown in the tiny bottom-left corner of the title screen.
+const VERSION_SHORT := "V1.0"
 const BUILD_DATE := "2026-12-19"
-const REPO_URL := "https://github.com/Faha0401/NovaHa"
-const ISSUES_URL := "https://github.com/Faha0401/NovaHa/issues"
 
-const PLAY_NOW := [
-	"7 characters — Q Special + R Ultimate for each",
-	"Breakable city block — buildings, cars, street props",
-	"TRAINING — solo practice, press 1–7 to switch character",
-	"CREATE ROOM / JOIN ROOM — online Battle Royale & Brawl",
+const WHATS_NEW := [
+	"7 playable characters — Q special + R ultimate for each",
+	"Breakable city block — buildings, cars and street props",
+	"TRAINING — solo practice; press 1–7 to switch character",
+	"CREATE ROOM / JOIN ROOM — online Battle Royale and Brawl",
+	"Settings — mouse sensitivity, key rebinding, fullscreen, volume",
+	"Custom cursor, pause menu, controls sheet and scoreboard",
 ]
 
-const NOT_YET := [
-	"Hide & Seek mode and extra maps are coming in a future update",
-	"Touch controls not supported — desktop Web, mouse + keyboard",
-	"First load can take a while on slow connections (~90 MB)",
-	"Some audio, icons and effects are still being polished",
-	"More vehicles and props are planned",
+const FIXES := [
+	"Ability effects are pre-warmed at match load — first cast no longer hitches on Web",
+	"Cyt's domain dome now physically blocks movement",
+	"Room flow — the host can edit their name; leaving after a match no longer closes the room",
+	"Character select is now training-only in multiplayer",
+	"New loading screen between the menu and the match",
 ]
 
 const SECTION_HEADER_COLOR := Color(1.0, 0.86, 0.38)
@@ -43,33 +46,19 @@ func _ready() -> void:
 	add_child(root)
 
 	var title := Label.new()
-	title.text = "INFO"
+	title.text = "PATCH NOTES"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiStyle.style_label(title, 34, Color.WHITE, 12)
 	root.add_child(title)
 
 	var version_lbl := Label.new()
-	version_lbl.text = "VERSION %s  ·  BUILD %s  ·  EARLY ACCESS" % [VERSION, BUILD_DATE]
+	version_lbl.text = "VERSION %s  ·  BUILD %s" % [VERSION, BUILD_DATE]
 	version_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiStyle.style_label(version_lbl, 18, SECTION_HEADER_COLOR, 6)
 	root.add_child(version_lbl)
 
-	var note_lbl := Label.new()
-	note_lbl.text = "EARLY ACCESS — still in progress; features and balance may change."
-	note_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UiStyle.style_label(note_lbl, 15, BODY_COLOR, 5)
-	root.add_child(note_lbl)
-
-	_add_section(root, "PLAY NOW", PLAY_NOW)
-	_add_section(root, "NOT IN THIS BUILD YET / KNOWN ISSUES", NOT_YET)
-
-	var feedback := Label.new()
-	feedback.text = "FEEDBACK & BUGS:  %s" % ISSUES_URL
-	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UiStyle.style_label(feedback, 15, SECTION_HEADER_COLOR, 5)
-	root.add_child(feedback)
+	_add_section(root, "WHAT'S NEW IN V1.0", WHATS_NEW)
+	_add_section(root, "FIXES", FIXES)
 
 	var close_btn := Button.new()
 	close_btn.text = "BACK"

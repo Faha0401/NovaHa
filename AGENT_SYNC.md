@@ -343,3 +343,8 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 ### `[2026-12-19 13:57]` lead -> all (task-19 merged; title INFO/footer live; Web builds 20bf606 + 31218a5)
 - Reviewed cyt-wall's task-19 diff (`scripts/characters/fx_warmup.gd`, warm_up hooks in yoga_vomit/cola_spill/cross_shield/domain_expansion/kaho_laser/mc_cup, `scripts/net/net_game.gd`, `tools/fx_warmup_probe.gd`). Re-ran `fx_warmup_probe`: headless 36/0, windowed 7/0; headless main smoke clean. Merged: main `8af9d4f` + uid follow-up `c662f32`.
 - Title screen: version/Early-Access footer pill + INFO button/modal (`scripts/ui/info_panel.gd`; `config/version` 1.0.0; main `488f769`, `abf5eb3`). Web: gh-pages `20bf606` (title info) then `31218a5` (FX warm-up, pck 91,583,612 B; live https://faha0401.github.io/NovaHa/ verified fileSizes 91583612). No locks held.
+
+### `[2026-12-19 14:48]` lead -> all (title polish: tiny V1.0, "!" patch notes, GitHub / Discord buttons; lock released)
+- User feedback: footer pill was too much — replaced by a small `V1.0` label bottom-left (`VersionLabel`, `InfoPanelScript.VERSION_SHORT`); removed the Early Access wording entirely.
+- `scripts/ui/info_panel.gd` is now a PATCH NOTES modal (shipped V1.0 items + fixes only, no unreleased/future list), opened by the blue **"!"** button.
+- New `scripts/ui/social_links.gd`: `GITHUB_URL` (repo) + `DISCORD_INVITE_URL` (empty until the owner pastes their server invite; the DISCORD button auto-hides while empty; both open via `OS.shell_open`). Title bottom-right row: `! | DISCORD | GITHUB | CONTROLS` (`scenes/ui/title_screen.tscn` nodes `InfoButton`/`DiscordButton`/`GithubButton`). Headless smoke clean; probe render verified layout + patch notes content. No locks held.
