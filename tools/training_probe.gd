@@ -163,18 +163,19 @@ func _run() -> void:
 		and city_node.find_children("*", "", true, false).size() > 100,
 		"at_ready=%s frames=%d ms=%d nodes=%d" % [str(city_at_ready), _frames - f_city, Time.get_ticks_msec() - t_city,
 			city_node.find_children("*", "", true, false).size() if city_node != null else 0])
-	# Settings / Controls panels are only built on first press.
-	var lazy_before: bool = title.get("_settings_panel") == null and title.get("_controls_panel") == null
-	title.call("_on_controls_pressed")
-	var controls_lazy: Variant = title.get("_controls_panel")
-	title.call("_close_modals")
+	# Settings panel is only built on first press. The separate CONTROLS sheet
+	# button was removed from the title (controls live in SETTINGS > CONTROLS and
+	# the pause menu), so no ControlsButton node may remain.
+	var lazy_before: bool = title.get("_settings_panel") == null
+	var stale_controls_btn: bool = title.get_node_or_null("UI/ThemeRoot/ControlsButton") != null
 	title.call("_on_settings_pressed")
 	var settings_lazy: Variant = title.get("_settings_panel")
 	title.call("_close_modals")
 	await process_frame
-	_check("title.panels_lazy_created", lazy_before and controls_lazy != null and settings_lazy != null
-		and title.get("_controls_panel") != null and title.get("_settings_panel") != null,
-		"before=%s controls=%s settings=%s" % [str(lazy_before), str(controls_lazy != null), str(settings_lazy != null)])
+	_check("title.controls_sheet_button_gone", not stale_controls_btn)
+	_check("title.panels_lazy_created", lazy_before and settings_lazy != null
+		and title.get("_settings_panel") != null,
+		"before=%s settings=%s" % [str(lazy_before), str(settings_lazy != null)])
 	_check("title.lobby_overlay_present", title.call("get_lobby_overlay") != null)
 
 	# PLAY slides the submenu in; TRAINING must be visible inside it.

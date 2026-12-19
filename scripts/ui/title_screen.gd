@@ -11,7 +11,6 @@ extends Node3D
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
-const ControlsPanelScript := preload("res://scripts/ui/controls_panel.gd")
 const InfoPanelScript := preload("res://scripts/ui/info_panel.gd")
 const SocialLinksScript := preload("res://scripts/ui/social_links.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
@@ -46,7 +45,6 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _join_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/JoinRoomButton
 @onready var _training_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/TrainingButton
 @onready var _back_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/BackButton
-@onready var _controls_btn: Button = $UI/ThemeRoot/ControlsButton
 @onready var _info_btn: Button = $UI/ThemeRoot/InfoButton
 @onready var _github_btn: Button = $UI/ThemeRoot/GithubButton
 @onready var _discord_btn: Button = $UI/ThemeRoot/DiscordButton
@@ -55,7 +53,6 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _modal_center: CenterContainer = $UI/ThemeRoot/ModalCenter
 
 var _settings_panel: PanelContainer = null
-var _controls_panel: PanelContainer = null
 var _info_panel: PanelContainer = null
 var _lobby_overlay: Control
 var _city: Node3D = null
@@ -179,8 +176,8 @@ func _setup_ui() -> void:
 	UiStyle.style_button(_training_btn, Color(0.95, 0.62, 0.14), 34, 11)
 	UiStyle.style_button(_back_btn, Color(0.88, 0.28, 0.28), 26, 9)
 
-	UiStyle.style_button(_controls_btn, Color(0.95, 0.62, 0.14), 28, 10)
-	# Row of small utility buttons, right to left: CONTROLS | GitHub icon | Discord icon | !
+	# Row of small utility buttons, right to left: GitHub icon | Discord icon | !
+	# (The controls list lives in SETTINGS > CONTROLS and the pause menu.)
 	UiStyle.style_button(_info_btn, Color(0.22, 0.56, 0.92), 34, 10)
 	UiStyle.style_button(_github_btn, Color(0.30, 0.35, 0.47), 17, 8)
 	UiStyle.style_button(_discord_btn, Color(0.36, 0.40, 0.86), 17, 8)
@@ -202,7 +199,6 @@ func _setup_ui() -> void:
 	_back_btn.pressed.connect(func() -> void: _slide_menu(_play_buttons, _main_buttons))
 	_settings_btn.pressed.connect(_on_settings_pressed)
 	_quit_btn.pressed.connect(_on_quit_pressed)
-	_controls_btn.pressed.connect(_on_controls_pressed)
 	_info_btn.pressed.connect(_on_info_pressed)
 	_github_btn.pressed.connect(func() -> void: SocialLinksScript.open_github())
 	_discord_btn.pressed.connect(_on_discord_pressed)
@@ -210,8 +206,8 @@ func _setup_ui() -> void:
 	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
 	_training_btn.pressed.connect(_on_training_pressed)
 
-	# Settings / Controls / Info panels are built on first use (see
-	# _ensure_settings_panel / _ensure_controls_panel / _ensure_info_panel)
+	# Settings / Info panels are built on first use (see
+	# _ensure_settings_panel / _ensure_info_panel)
 	# so the title's first frame stays light.
 	_lobby_overlay = LobbyOverlayScript.new()
 	_lobby_overlay.character_selected.connect(_set_preview_character)
@@ -244,22 +240,9 @@ func _on_settings_pressed() -> void:
 	_ensure_settings_panel()
 	_modal_backdrop.visible = true
 	_modal_center.visible = true
-	if _controls_panel != null:
-		_controls_panel.visible = false
 	if _info_panel != null:
 		_info_panel.visible = false
 	_settings_panel.visible = true
-
-
-func _on_controls_pressed() -> void:
-	_ensure_controls_panel()
-	_modal_backdrop.visible = true
-	_modal_center.visible = true
-	if _settings_panel != null:
-		_settings_panel.visible = false
-	if _info_panel != null:
-		_info_panel.visible = false
-	_controls_panel.visible = true
 
 
 func _on_info_pressed() -> void:
@@ -268,8 +251,6 @@ func _on_info_pressed() -> void:
 	_modal_center.visible = true
 	if _settings_panel != null:
 		_settings_panel.visible = false
-	if _controls_panel != null:
-		_controls_panel.visible = false
 	_info_panel.visible = true
 
 
@@ -280,15 +261,6 @@ func _ensure_settings_panel() -> void:
 	_settings_panel.visible = false
 	_settings_panel.closed.connect(_close_modals)
 	_modal_center.add_child(_settings_panel)
-
-
-func _ensure_controls_panel() -> void:
-	if _controls_panel != null and is_instance_valid(_controls_panel):
-		return
-	_controls_panel = ControlsPanelScript.new()
-	_controls_panel.visible = false
-	_controls_panel.closed.connect(_close_modals)
-	_modal_center.add_child(_controls_panel)
 
 
 func _ensure_info_panel() -> void:
@@ -309,8 +281,6 @@ func _close_modals() -> void:
 	_modal_center.visible = false
 	if _settings_panel != null:
 		_settings_panel.visible = false
-	if _controls_panel != null:
-		_controls_panel.visible = false
 	if _info_panel != null:
 		_info_panel.visible = false
 
