@@ -91,6 +91,56 @@ static func warm_up(r: float = 8.0) -> void:
 		_ring_mat_pool.append(StandardMaterial3D.new())
 
 
+## Material setup shared by the real dome and the warm-up preview so both
+## compile the same StandardMaterial3D variant (face texture + alpha +
+## unshaded + cull disabled).
+static func _configure_dome_material(m: StandardMaterial3D) -> void:
+	m.albedo_texture = FACE_TEXTURE
+	m.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.uv1_scale = Vector3(8.0, 3.0, 1.0)
+
+
+static func _configure_ring_material(m: StandardMaterial3D) -> void:
+	m.albedo_color = Color(1.0, 0.82, 0.35, 0.9)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.72, 0.28)
+	m.emission_energy_multiplier = 1.6
+
+
+## One drawn, inert dome + rim for the central first-draw warm-up (fx_warmup.gd):
+## the cached r=8 meshes with fresh materials of the same StandardMaterial
+## variant as the real dome. No wall body, no group, no sound, no trapping;
+## the pooled per-cast materials stay in the pool for the real cast.
+static func warmup_preview(parent: Node3D) -> Node3D:
+	warm_up()
+	var root := Node3D.new()
+	root.name = "DomainPreview"
+	var dome_mat := StandardMaterial3D.new()
+	_configure_dome_material(dome_mat)
+	var dome := MeshInstance3D.new()
+	dome.name = "Dome"
+	dome.mesh = _get_dome(8.0)
+	dome.material_override = dome_mat
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(dome)
+	var ring_mat := StandardMaterial3D.new()
+	_configure_ring_material(ring_mat)
+	var rim := MeshInstance3D.new()
+	rim.name = "Rim"
+	rim.mesh = _get_ring(8.0)
+	rim.material_override = ring_mat
+	rim.position.y = 0.06
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(rim)
+	parent.add_child(root)
+	return root
+
+
 static func _acquire_mat(pool: Array) -> StandardMaterial3D:
 	if pool.is_empty():
 		return StandardMaterial3D.new()
@@ -166,11 +216,8 @@ func _ready() -> void:
 
 	var mesh: SphereMesh = _get_dome(radius)
 	_material = _acquire_mat(_dome_mat_pool)
-	_material.albedo_texture = FACE_TEXTURE
+	_configure_dome_material(_material)
 	_material.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_material.uv1_scale = Vector3(face_tiles_around, face_tiles_up, 1.0)
 
 	var dome := MeshInstance3D.new()
@@ -184,12 +231,7 @@ func _ready() -> void:
 	# see-through, so without this the limit is hard to judge from inside).
 	var ring: TorusMesh = _get_ring(radius)
 	_ring_material = _acquire_mat(_ring_mat_pool)
-	_ring_material.albedo_color = Color(1.0, 0.82, 0.35, 0.9)
-	_ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ring_material.emission_enabled = true
-	_ring_material.emission = Color(1.0, 0.72, 0.28)
-	_ring_material.emission_energy_multiplier = 1.6
+	_configure_ring_material(_ring_material)
 	var rim := MeshInstance3D.new()
 	rim.name = "Rim"
 	rim.mesh = ring

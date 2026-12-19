@@ -103,6 +103,27 @@ static func warm_up() -> void:
 	_get_box_meshes(CROSS_HEIGHT)
 
 
+## One drawn, inert shield for the central first-draw warm-up (fx_warmup.gd):
+## a cosmetic shield around a dummy holder (so it never expires); cosmetic
+## skips the "john_shield" group and the damage cuts.
+static func warmup_preview(parent: Node3D) -> Node3D:
+	warm_up()
+	var root := Node3D.new()
+	root.name = "CrossShieldPreview"
+	var holder := Node3D.new()
+	holder.name = "Holder"
+	root.add_child(holder)
+	var p: Node3D = new()
+	p.name = "Shield"
+	p.set("cosmetic", true)
+	p.set("duration", 60.0)
+	p.set("radius", 0.55)
+	p.set("holder", holder)
+	root.add_child(p)
+	parent.add_child(root)
+	return root
+
+
 static func _build_wood_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = WOOD

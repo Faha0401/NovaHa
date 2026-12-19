@@ -42,6 +42,7 @@ const DomainExpansionScript := preload("res://scripts/characters/domain_expansio
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
+const FxWarmupScript := preload("res://scripts/characters/fx_warmup.gd")
 const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
@@ -130,19 +131,12 @@ func _ready() -> void:
 
 
 ## Pre-build the shared cosmetic resource caches at load / match start instead
-## of on first use: the puddle shader + material pool, the shield's wood
-## material + box meshes, the domain's dome/rim meshes, and Kaho's laser
-## material/mesh caches (a hidden, never-launched laser scene for a frame fills
-## kaho_laser.gd's own caches without modifying that script).
+## of on first use. `fx_warmup.gd` builds every ability FX cache and then draws
+## one inert preview of each effect in a tiny off-screen SubViewport, so the
+## WebGL shader compile happens here instead of freezing the browser on the
+## first cast (task-19).
 func warm_up_cosmetics() -> void:
-	YogaVomitScript.warm_up()
-	CrossShieldScript.warm_up()
-	DomainExpansionScript.warm_up()
-	var probe := KahoLaserScene.instantiate() as Node3D
-	if probe != null:
-		probe.visible = false
-		add_child(probe)
-		probe.queue_free()
+	FxWarmupScript.run(self)
 
 
 func _hook(sig: String, cb: Callable) -> void:

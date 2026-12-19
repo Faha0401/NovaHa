@@ -205,6 +205,34 @@ static func warm_up() -> void:
 		_mat_pool.append(_new_material())
 
 
+## One drawn, inert preview of a puddle for the central first-draw warm-up
+## (fx_warmup.gd). Uses a FRESH ShaderMaterial (not the pool) so the pool stays
+## full for the first real puddle, and never registers in the live caps, plays
+## no sound and breaks nothing.
+static func warmup_preview(parent: Node3D) -> Node3D:
+	warm_up()
+	var root := Node3D.new()
+	root.name = "YogaVomitPreview"
+	var mat: ShaderMaterial = _new_material()
+	mat.set_shader_parameter("seed_offset", 0.0)
+	mat.set_shader_parameter("alpha", BASE_ALPHA)
+	var sphere: SphereMesh = _get_sphere()
+	var blobs: int = 4 if OS.has_feature("web") else 9
+	for i in blobs:
+		var mi := MeshInstance3D.new()
+		mi.mesh = sphere
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ang: float = TAU * float(i) / float(blobs)
+		var dist: float = 0.0 if i == 0 else 0.36 + 0.08 * float(i % 3)
+		mi.position = Vector3(cos(ang) * dist, 0.015 + 0.003 * float(i % 3), sin(ang) * dist)
+		var r: float = 0.78 if i == 0 else 0.26 + 0.04 * float(i % 4)
+		mi.scale = Vector3(r, r * 0.085 + 0.02, r)
+		root.add_child(mi)
+	parent.add_child(root)
+	return root
+
+
 static func _new_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _get_shader()

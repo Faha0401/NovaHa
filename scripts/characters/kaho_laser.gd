@@ -55,6 +55,34 @@ static func _cached_meshes(length: float, width: float) -> Array:
 	return _mesh_cache[key]
 
 
+## Task-19: build the shared beam materials/meshes (default beam size) at load.
+static func warm_up() -> void:
+	_cached_materials()
+	_cached_meshes(3.2, 0.09)
+
+
+## One drawn, inert beam for the central first-draw warm-up (fx_warmup.gd):
+## the same glow + core MeshInstance3D the real beam builds, never launched.
+static func warmup_preview(parent: Node3D) -> Node3D:
+	warm_up()
+	var root := Node3D.new()
+	root.name = "KahoLaserPreview"
+	var mats := _cached_materials()
+	var meshes := _cached_meshes(3.2, 0.09)
+	var glow := MeshInstance3D.new()
+	glow.mesh = meshes[0]
+	glow.material_override = mats[1]
+	glow.position = Vector3(0.0, 0.0, -1.6)
+	root.add_child(glow)
+	var core := MeshInstance3D.new()
+	core.mesh = meshes[1]
+	core.material_override = mats[0]
+	core.position = Vector3(0.0, 0.0, -1.6)
+	root.add_child(core)
+	parent.add_child(root)
+	return root
+
+
 func _ready() -> void:
 	_build_mesh()
 	set_physics_process(false)

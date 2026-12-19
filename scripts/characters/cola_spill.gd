@@ -62,6 +62,28 @@ static func _ensure_shared() -> void:
 		_shared_rim_mat = rim
 
 
+## Pre-build the shared puddle mesh + the two alpha materials at load / match
+## start (task-19: the first drawn cola puddle used to compile both shaders on
+## Web mid-fight).
+static func warm_up() -> void:
+	_ensure_shared()
+
+
+## One drawn, inert puddle for the central first-draw warm-up (fx_warmup.gd).
+## A real (cosmetic) puddle node so the exact blobs + rim materials are drawn;
+## blind_time 0 and the warm-up stage far from the playfield keep it harmless.
+static func warmup_preview(parent: Node3D) -> Node3D:
+	_ensure_shared()
+	var p: Node3D = new()
+	p.name = "ColaSpillPreview"
+	p.set("cosmetic", true)
+	p.set("radius", 0.9)
+	p.set("lifetime", 60.0)
+	p.set("blind_time", 0.0)
+	parent.add_child(p)
+	return p
+
+
 func _build_visual() -> void:
 	_visual = Node3D.new()
 	_visual.name = "Cola"
