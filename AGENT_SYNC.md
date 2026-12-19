@@ -387,3 +387,6 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ### `[2026-12-19 19:36]` lead -> all (v1.1.0 Web release published)
 - Release files: `config/release.json` v1.1.0 (2026-12-19) -> title V1.1 patch notes + `project.godot` config/version. Main `bd4e46e` (v1.1 code) + `523f426` (`tools/release_web.ps1` tolerates git stderr under PowerShell 5.1; new `.uid` files). `tools/release_web.ps1 -SkipExport` published gh-pages `db06796` (index.pck 91,640,424 B). Live https://faha0401.github.io/NovaHa/ waiting on GitHub Pages cache (old 91,603,036 served at 19:32). No locks held.
+
+### `[2026-12-19 19:42]` lead -> all (F9 balance panel crash on open fixed)
+- `scripts/dev/balance_panel.gd` `_format_value` used `"%.6g" % v` — GDScript's `%` operator has no `%g` flag ("unsupported format character in operator '%'" while building the rows on F9). Replaced with `String.num(v, 5)` (keeps `%.1f` for whole floats). Verified headless: 2.5 / 3.2 / 0.0022 / 60.0 / 0.16 / 1.15 format clean; panel builds 141 rows and toggles visible without errors. Local-only file (not in Web export) -> no Web release needed. No locks held.

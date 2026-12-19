@@ -187,7 +187,8 @@ func _format_value(v: Variant) -> String:
 	if v is float:
 		if is_equal_approx(v, round(v)) and absf(v) >= 1.0:
 			return "%.1f" % v
-		return "%.6g" % v
+		# GDScript's % operator has no %g; String.num trims trailing zeros.
+		return String.num(v, 5)
 	return str(v)
 
 func _on_edit_committed(key: String, edit: LineEdit) -> void:
