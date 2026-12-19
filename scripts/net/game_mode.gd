@@ -1159,12 +1159,14 @@ func _host_update_packs(delta: float) -> void:
 						_pack_active[i] = false
 						_pack_respawn[i] = _pack_respawn_time
 						_broadcast({"k": "pk", "i": i, "a": 0, "n": _pack_respawn_time})
+						pickup_changed.emit(_pack_active.duplicate())
 						break
 		else:
 			_pack_respawn[i] = maxf(0.0, float(_pack_respawn[i]) - delta)
 			if float(_pack_respawn[i]) <= 0.0:
 				_pack_active[i] = true
 				_broadcast({"k": "pk", "i": i, "a": 1, "n": 0.0})
+				pickup_changed.emit(_pack_active.duplicate())
 
 
 # --------------------------------------------------------------- damage
@@ -2042,7 +2044,9 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				_pack_active[idx] = int(data.get("a", 1)) == 1
 				_pack_respawn[idx] = float(data.get("n", 0.0))
 				if idx < _pack_nodes.size():
-					(_pack_nodes[idx] as Node3D).visible = bool(_pack_active[idx])
+					# Only active matches show packs; _spin_packs re-asserts this
+					# every frame (countdown keeps them hidden).
+					(_pack_nodes[idx] as Node3D).visible = bool(_pack_active[idx]) and _state == "active"
 				pickup_changed.emit(_pack_active.duplicate())
 		"end":
 			_apply_match_end(data.get("res", {}))
@@ -2128,7 +2132,7 @@ func _client_apply_state(data: Dictionary) -> void:
 		if act != bool(_pack_active[i]):
 			_pack_active[i] = act
 			if i < _pack_nodes.size():
-				(_pack_nodes[i] as Node3D).visible = act
+				(_pack_nodes[i] as Node3D).visible = act and _state == "active"
 			pickup_changed.emit(_pack_active.duplicate())
 	# state transitions
 	if _state != old_state:
@@ -2230,7 +2234,10 @@ func _process(delta: float) -> void:
 	if _state == "active" or _state == "countdown":
 		if _mode == "br" or _state == "countdown":
 			_update_zone_visual()
-			_spin_packs(delta)
+		# Health packs spin + show their active state in BOTH modes (brawl
+		# active used to skip this call, so the pack nodes never became
+		# visible for anyone - and the countdown pass had left them hidden).
+		_spin_packs(delta)
 	if _state == "ended" or _local_dead:
 		_update_spectate(delta)
 

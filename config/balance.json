@@ -31,7 +31,7 @@
 		"police_car": {
 			"hit_damage": 500.0,
 			"hit_radius": 1.0,
-			"speed": 44.0,
+			"speed": 40.0,
 			"target_length": 3.8,
 			"travel_distance": 45.0
 		},
@@ -51,7 +51,7 @@
 		"punch_damage": 110.0,
 		"punch_radius": 1.5,
 		"slam_damage": 140.0,
-		"slam_radius": 2.4,
+		"slam_radius": 4.0,
 		"ult_cooldown": 10.0,
 		"ult_duration": 5.0,
 		"ult_jump_mult": 3.2,
@@ -169,11 +169,11 @@
 		"drink_cooldown": 5.0,
 		"drink_duration": 5.0,
 		"ult_cooldown": 20.0,
-		"ult_duration": 10.0,
+		"ult_duration": 4.0,
 		"vomit_attack_cooldown": 0.4,
 		"vomit_damage": 200.0,
-		"vomit_lifetime": 15.0,
+		"vomit_lifetime": 6.0,
 		"vomit_radius": 2.4,
-		"vomit_stun": 3.0
+		"vomit_stun": 2.0
 	}
 }

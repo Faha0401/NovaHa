@@ -313,6 +313,9 @@ var _slam_area_indicator = null
 # First-person toggle (V): hides the model, pins the camera at the pivot.
 var _first_person: bool = false
 var _crosshair: Label = null
+## Shadow-only proxies that keep the head in the shadow pass while the
+## first-person cutout hides it from the camera (live under Visual, not Model).
+var _fp_shadow_proxies: Array[MeshInstance3D] = []
 
 
 var _steps := preload("res://scripts/characters/footsteps.gd").new()
@@ -489,7 +492,12 @@ func _update_camera_shake(delta: float) -> void:
 ## Hide the character's head in first person by building a copy of the skinned
 ## mesh with the head-weighted triangles removed. The arms and body stay
 ## visible so attacks can be seen. The original mesh is restored on toggle off.
+## Every cutout mesh gets a SHADOWS_ONLY proxy (full original mesh, under
+## Visual so it is not part of the visible Model) which casts the whole body,
+## head included, into the shadow pass; the visible cutout stops casting.
 func _apply_fp_cutout() -> void:
+	# Idempotent and safe across character switches: restore first, then cut.
+	_restore_fp_cutout()
 	var skel := _model.find_child("Skeleton3D", true, false) as Skeleton3D
 	if skel == null:
 		return
@@ -523,6 +531,7 @@ func _apply_fp_cutout() -> void:
 			continue
 		var out := ArrayMesh.new()
 		out.blend_shape_mode = mesh.blend_shape_mode
+		var removed_any: bool = false
 		for s in mesh.get_surface_count():
 			var arr := mesh.surface_get_arrays(s)
 			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -567,12 +576,21 @@ func _apply_fp_cutout() -> void:
 				new_idx.append(a)
 				new_idx.append(b)
 				new_idx.append(c)
+			if new_idx.size() < indices.size():
+				removed_any = true
 			arr[Mesh.ARRAY_INDEX] = new_idx
 			out.add_surface_from_arrays(mesh.surface_get_primitive_type(s), arr)
 			out.surface_set_material(s, mesh.surface_get_material(s))
+		if not removed_any:
+			continue
 		mi.set_meta("fp_cutout", true)
 		mi.set_meta("fp_orig_mesh", mesh)
+		mi.set_meta("fp_orig_cast_shadow", mi.cast_shadow)
+		# The cutout mesh must not cast: the shadow proxy below does it with
+		# the full mesh so the head silhouette stays on the ground.
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.mesh = out
+		_add_fp_shadow_proxy(mi, mesh, skel)
 
 
 func _restore_fp_cutout() -> void:
@@ -583,8 +601,52 @@ func _restore_fp_cutout() -> void:
 		var orig = mi.get_meta("fp_orig_mesh")
 		if orig != null:
 			mi.mesh = orig
+		if mi.has_meta("fp_orig_cast_shadow"):
+			mi.cast_shadow = int(mi.get_meta("fp_orig_cast_shadow")) as GeometryInstance3D.ShadowCastingSetting
+			mi.remove_meta("fp_orig_cast_shadow")
 		mi.remove_meta("fp_cutout")
 		mi.remove_meta("fp_orig_mesh")
+	_clear_fp_shadow_proxies()
+
+
+## Shadow-only twin of a first-person cutout mesh instance: uses the ORIGINAL
+## full mesh and the same skin / skeleton / materials / layers, parented under
+## Visual (a sibling of Model) so it is invisible to the camera but still
+## casts the full body, head included, into the shadow pass. Rig overlays and
+## Paksum's after-image clone iterate Model's meshes, so they never see it.
+func _add_fp_shadow_proxy(mi: MeshInstance3D, orig_mesh: Mesh, model_skel: Skeleton3D) -> void:
+	var proxy := MeshInstance3D.new()
+	proxy.name = String(mi.name) + "_FpShadow"
+	proxy.mesh = orig_mesh
+	proxy.skin = mi.skin
+	proxy.material_override = mi.material_override
+	proxy.material_overlay = mi.material_overlay
+	proxy.layers = mi.layers
+	proxy.visible = mi.visible
+	proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	proxy.set_meta("fp_shadow_proxy", true)
+	_visual.add_child(proxy)
+	proxy.global_transform = mi.global_transform
+	var skel_node: Node = model_skel
+	if not String(mi.skeleton).is_empty():
+		var bound: Node = mi.get_node_or_null(mi.skeleton)
+		if bound is Skeleton3D:
+			skel_node = bound
+	if skel_node != null and skel_node.is_inside_tree():
+		proxy.skeleton = proxy.get_path_to(skel_node)
+	else:
+		proxy.skeleton = mi.skeleton
+	_fp_shadow_proxies.append(proxy)
+
+
+func _clear_fp_shadow_proxies() -> void:
+	for p in _fp_shadow_proxies:
+		if p != null and is_instance_valid(p):
+			var parent: Node = p.get_parent()
+			if parent != null:
+				parent.remove_child(p)
+			p.queue_free()
+	_fp_shadow_proxies.clear()
 
 
 func _build_crosshair() -> void:

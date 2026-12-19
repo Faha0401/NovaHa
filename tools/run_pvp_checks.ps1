@@ -456,6 +456,9 @@ try {
 		Invoke-PairProbe -Name ("pvp_probe/" + $m) -Script "pvp_probe.gd" -Mode $m
 	}
 	Invoke-PairProbe -Name "pvp2_probe" -Script "pvp2_probe.gd"
+	foreach ($m in @("br", "brawl")) {
+		Invoke-PairProbe -Name ("health_pack_probe/" + $m) -Script "health_pack_probe.gd" -Mode $m
+	}
 	foreach ($m in @("spawn", "sudden", "leave", "spectate")) {
 		Invoke-PairProbe -Name ("lifecycle_probe/" + $m) -Script "lifecycle_probe.gd" -Mode $m
 	}

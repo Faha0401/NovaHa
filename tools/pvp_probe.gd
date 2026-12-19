@@ -239,21 +239,21 @@ func _host_main() -> void:
 	_gm.call("local_attack_hit", center, 1.5, 60.0, "john_cross")
 	await _wait_time(0.45)
 	_ok("normal_attack_7dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 93.0), str(_gm.call("get_hp", target)))
-	# 2) special (Fulk Q ground slam) = 12 damage
+	# 2) special (Fulk Q ground slam) = 15 damage (balance.json pvp.damage)
 	center = _peer_pos(target)
 	_gm.call("local_attack_hit", center, 2.0, 100.0, "fulk_slam")
 	await _wait_time(0.3)
-	_ok("fulk_slam_12dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 81.0), str(_gm.call("get_hp", target)))
-	# 3) finish the target with the other PvP specials: Fulk R ult 40, police
-	# car 22, Boatship ult spin 20 -> 81 - 40 - 22 - 20 < 0 (kill).
+	_ok("fulk_slam_12dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 78.0), str(_gm.call("get_hp", target)))
+	# 3) finish the target with the other PvP specials: Fulk R ult 33, police
+	# car 30, Boatship ult spin 30 -> 78 - 33 - 30 - 30 < 0 (kill).
 	center = _peer_pos(target)
 	_gm.call("local_attack_hit", center, 2.0, 100.0, "fulk_ult_slam")
 	await _wait_time(0.25)
-	_ok("fulk_ult_slam_40dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 41.0), str(_gm.call("get_hp", target)))
+	_ok("fulk_ult_slam_40dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 45.0), str(_gm.call("get_hp", target)))
 	center = _peer_pos(target)
 	_gm.call("local_attack_hit", center, 2.0, 100.0, "police_car")
 	await _wait_time(0.25)
-	_ok("police_car_22dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 19.0), str(_gm.call("get_hp", target)))
+	_ok("police_car_22dmg_host", is_equal_approx(float(_gm.call("get_hp", target)), 15.0), str(_gm.call("get_hp", target)))
 	center = _peer_pos(target)
 	_gm.call("local_attack_hit", center, 2.0, 100.0, "boatship_comb_spin")
 	await _wait_time(0.4)
