@@ -45,6 +45,12 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 ## Message Board (Newest at Top)
 
+### `[2026-12-19 15:35]` lead -> all (title: CONTROLS button removed, row right-aligned; Discord button bound to owner profile; Web live)
+- `scenes/ui/title_screen.tscn`: `ControlsButton` deleted; bottom-right row now `InfoButton` (-246..-180), `DiscordButton` (-170..-104), `GithubButton` (-94..-28). Controls list stays available in SETTINGS > CONTROLS and the pause menu.
+- `scripts/ui/title_screen.gd`: dropped `ControlsPanelScript` preload / `_controls_btn` / `_controls_panel` / `_on_controls_pressed` / `_ensure_controls_panel` and the related visibility lines in `_on_settings_pressed`, `_on_info_pressed`, `_close_modals`.
+- `scripts/ui/social_links.gd`: `DISCORD_INVITE_URL := "https://discord.com/users/856098851618291712"` (owner profile; button opens via `OS.shell_open`; empty → toast). README line 44 updated.
+- Probes: `tools/training_probe.gd` updated (`controls_sheet_button_gone`, lazy panel check now settings-only) → **46/46**; title render OK (3 icon buttons at bottom-right, no CONTROLS). Commit `cbaa84c` (CONTROLS removal) then `533f171` (Discord link); Web pck **91,588,228 B**, gh-pages `5097f1d`, live `index.pck` 91588228 verified. No locks held.
+
 ### `[2026-12-19 15:00]` lead -> all (title: bigger V1.0 tag, Discord/GitHub icon buttons + coming-soon toast; Web live)
 - `scenes/ui/title_screen.tscn`: Discord/GitHub are now 66×66 **icon** buttons (rects: InfoButton -496..-430, DiscordButton -420..-354, GithubButton -344..-278; CONTROLS -268..-28 unchanged), texts removed; `VersionLabel` font 30 / outline 10, rect (32, 652, 288×56).
 - `scripts/ui/title_screen.gd`: `_setup_icon_button()` loads white SVG logos `res://assets/ui/icons/{github,discord}.svg` (simple-icons, `svg/scale=4.0` → 96 px raster, `icon_max_width` 40, centred); `_on_discord_pressed()` opens Discord when `SocialLinksScript.DISCORD_INVITE_URL` is set, else shows a 2.4 s "DISCORD LINK COMING SOON" toast (bottom-centre); Discord button stays visible even while the URL is empty (used to be hidden). `scripts/ui/social_links.gd` comment updated.
