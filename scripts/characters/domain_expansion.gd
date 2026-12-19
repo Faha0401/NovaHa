@@ -42,6 +42,8 @@ const FALLBACK_RADIUS := 0.35
 ## not walking, flying or dashing: the body re-picks its side by geometry.
 const TELEPORT_STEP := 2.0
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var radius: float = 8.0
 @export var duration: float = 8.0
 @export var fill_alpha: float = 0.5
@@ -212,6 +214,11 @@ static func _get_wall(r: float) -> ConcavePolygonShape3D:
 
 
 func _ready() -> void:
+	# Balance overrides (config/balance.json) apply to the authored defaults
+	# only: a caller that set `radius` / `duration` explicitly before add_child
+	# (probes, scripted domes) keeps its value.
+	BalanceScript.apply_if_default(self, "radius", "cyt.domain_radius")
+	BalanceScript.apply_if_default(self, "duration", "cyt.domain_duration")
 	add_to_group("domain_zone")
 
 	var mesh: SphereMesh = _get_dome(radius)

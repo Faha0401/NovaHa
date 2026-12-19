@@ -8,6 +8,8 @@ extends Node3D
 ## blinds whichever local player steps into it.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var radius: float = 1.5
 @export var lifetime: float = 3.0
 @export var blind_time: float = 2.5
@@ -31,6 +33,10 @@ var _base_scale: float = 1.0
 
 
 func _ready() -> void:
+	# radius is rolled per puddle by the caster, so only the fixed timings are
+	# taken from the balance file here.
+	BalanceScript.apply_if_default(self, "lifetime", "boatship.cola_duration")
+	BalanceScript.apply_if_default(self, "blind_time", "boatship.cola_blind")
 	_ensure_shared()
 	_build_visual()
 	set_physics_process(true)

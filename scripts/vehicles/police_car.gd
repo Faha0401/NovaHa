@@ -19,6 +19,7 @@ extends Node3D
 const SIREN_SFX_ID := "sfx_police_siren"
 const LAUNCH_SFX_ID := "sfx_police_car_launch"
 const SIREN_STREAM_PATH := "res://assets/audio/sfx/sfx_police_siren.wav"
+const BalanceScript := preload("res://autoload/balance.gd")
 
 ## Metres per second. The one number to turn if it needs to be more or less
 ## dodgable; everything else is presentation.
@@ -76,6 +77,10 @@ var _finish_left: float = 0.0
 
 
 func _ready() -> void:
+	# Balance overrides (config/balance.json): car size / speed / hit radius /
+	# world damage (hit_damage). PvP damage lives in pvp.damage.police_car and
+	# is read by game_mode.pvp_damage().
+	BalanceScript.apply_exports(self, "cyt.police_car")
 	_model.rotation.y = PI if model_faces_positive_z else 0.0
 	_fit_model()
 	_setup_siren()

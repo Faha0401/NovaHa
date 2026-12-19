@@ -18,6 +18,8 @@ extends Node3D
 ##
 
 const PB := preload("res://scripts/characters/pose_builder.gd")
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
 
 ## Pakzi.glb's skeleton-local space is rotated 90 deg about Y relative to the
 ## character (T-pose arms run along +-Z, the face looks along +X). Every
@@ -33,6 +35,15 @@ const DASH_TIME := 0.28
 const ULT_TIME := 10.0
 const GHOST_INTERVAL := 0.08
 const GHOST_LIFE := 1.0
+
+# Dev balance overrides (config/balance.json paksum.envelope_*).
+var _envelope_damage: float = ATTACK_DAMAGE
+var _envelope_radius: float = ATTACK_RADIUS
+
+
+func _init() -> void:
+	_envelope_damage = BalanceScript.num("paksum.envelope_damage", ATTACK_DAMAGE)
+	_envelope_radius = BalanceScript.num("paksum.envelope_radius", ATTACK_RADIUS)
 
 const CREAM := Color(0.93, 0.88, 0.74)
 const CREAM_DARK := Color(0.80, 0.74, 0.58)
@@ -60,6 +71,9 @@ var cosmetic: bool = false
 var _skel: Skeleton3D
 var _model: Node3D
 var _visual: Node3D
+## Red ground disc showing the current envelope attack area (pure visual, see
+## attack_area_indicator.gd); created on wind-up and removed when the hit lands.
+var _area_indicator = null
 var _space: Dictionary = {}
 var _idx: Dictionary = {}
 var _bone_count: int = 0
@@ -154,6 +168,7 @@ func start_attack() -> bool:
 		return false
 	_attack_time = 0.0
 	_attack_hit_done = false
+	_show_attack_area()
 	_envelope.visible = true
 	Sfx.play_at("sfx_paksum_slap", global_position + Vector3(0.0, 1.0, 0.0),
 		-4.0, randf_range(0.96, 1.04), 6.0, 30.0)
@@ -196,6 +211,7 @@ func _advance(delta: float) -> void:
 			_attack_time = -1.0
 			_attack_hit_done = false
 			_envelope.visible = false
+			_clear_area_indicator()
 
 	if dashing:
 		_dash_left -= delta
@@ -223,17 +239,40 @@ func _advance(delta: float) -> void:
 		_phase = 0.0
 
 
+# --- damage-area indicator ----------------------------------------------------
+
+## Pure-visual red ground disc for the envelope swing (see
+## attack_area_indicator.gd): a 1.45 m sphere 1 m in front of the feet, drawn
+## flat on the ground under it. Auto-frees if the hit never lands.
+func _show_attack_area() -> void:
+	_clear_area_indicator()
+	if not is_inside_tree() or _visual == null:
+		return
+	_area_indicator = AttackAreaIndicatorScript.spawn_following(self, self, _envelope_radius, 1.0, _visual, ATTACK_HIT_TIME + 0.3)
+
+
+func _clear_area_indicator() -> void:
+	if _area_indicator != null and is_instance_valid(_area_indicator):
+		_area_indicator.finish()
+	_area_indicator = null
+
+
+func _exit_tree() -> void:
+	_clear_area_indicator()
+
+
 func _attack_hit() -> void:
+	_clear_area_indicator()
 	if cosmetic:
 		return
 	var origin: Vector3 = global_position
 	var facing: Vector3 = -_visual.global_basis.z
 	var center: Vector3 = origin + facing * 1.0 + Vector3(0.0, 0.9, 0.0)
-	WorldDamage.hit(self, center, ATTACK_RADIUS, ATTACK_DAMAGE, "paksum_envelope")
+	WorldDamage.hit(self, center, _envelope_radius, _envelope_damage, "paksum_envelope")
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body is Node3D and body.has_method("kick"):
 			var off: Vector3 = (body as Node3D).global_position - center
-			if Vector2(off.x, off.z).length() <= ATTACK_RADIUS and absf(off.y) <= 1.4:
+			if Vector2(off.x, off.z).length() <= _envelope_radius and absf(off.y) <= 1.4:
 				body.kick(facing, 1.3)
 
 

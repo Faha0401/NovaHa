@@ -11,6 +11,8 @@ extends Node3D
 ## stunned for `stun_time` seconds (once per puddle). The caster is immune.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var radius: float = 1.0
 @export var lifetime: float = 15.0
 @export var stun_time: float = 5.0
@@ -289,6 +291,9 @@ var _pvp_reported: bool = false
 
 
 func _ready() -> void:
+	BalanceScript.apply_if_default(self, "lifetime", "yoga.vomit_lifetime")
+	BalanceScript.apply_if_default(self, "stun_time", "yoga.vomit_stun")
+	BalanceScript.apply_if_default(self, "break_damage", "yoga.vomit_damage")
 	add_to_group("yoga_vomit")
 	_track_live(self)
 	# Splash landing cue (local and mirrored puddles alike).

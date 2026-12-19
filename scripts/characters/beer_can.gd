@@ -8,6 +8,8 @@ extends Node3D
 ## is scaled and the hit radius grows with it. Damage stays constant.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var speed: float = 14.0
 @export var damage: float = 60.0
 @export var hit_radius: float = 0.55
@@ -27,6 +29,7 @@ var _action_id: int = 0
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "yoga.beer")
 	scale = Vector3.ONE * base_scale
 	set_physics_process(false)
 

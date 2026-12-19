@@ -16,6 +16,8 @@ extends Node3D
 ##
 
 const PB := preload("res://scripts/characters/pose_builder.gd")
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
 
 ## Fulk's skeleton-local space is rotated 90 deg about Y relative to the
 ## character (rest T-pose arms run along +-Z, face along +X). Character-space
@@ -43,6 +45,25 @@ const ULT_SLAM_SHAKE_TIME := 0.55
 
 
 const GREEN := Color(0.08, 0.82, 0.16, 0.74)
+
+# Dev balance overrides (config/balance.json `fulk.*`); default to the consts.
+var _punch_damage: float = ATTACK_DAMAGE
+var _punch_radius: float = ATTACK_RADIUS
+var _slam_damage: float = SLAM_DAMAGE
+var _slam_radius: float = SLAM_RADIUS
+var _ult_slam_damage: float = ULT_SLAM_DAMAGE
+var _ult_slam_radius: float = ULT_SLAM_RADIUS
+var _ult_duration: float = ULT_TIME
+
+
+func _init() -> void:
+	_ult_duration = BalanceScript.num("fulk.ult_duration", ULT_TIME)
+	_punch_damage = BalanceScript.num("fulk.punch_damage", ATTACK_DAMAGE)
+	_punch_radius = BalanceScript.num("fulk.punch_radius", ATTACK_RADIUS)
+	_slam_damage = BalanceScript.num("fulk.slam_damage", SLAM_DAMAGE)
+	_slam_radius = BalanceScript.num("fulk.slam_radius", SLAM_RADIUS)
+	_ult_slam_damage = BalanceScript.num("fulk.ult_slam_damage", ULT_SLAM_DAMAGE)
+	_ult_slam_radius = BalanceScript.num("fulk.ult_slam_radius", ULT_SLAM_RADIUS)
 
 const BONE_SUFFIXES: Array = [
 	"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
@@ -93,6 +114,9 @@ var cosmetic: bool = false
 var _skel: Skeleton3D
 var _model: Node3D
 var _visual: Node3D
+## Red ground disc showing the current attack hit area (pure visual, see
+## attack_area_indicator.gd); created on wind-up and removed when the hit lands.
+var _area_indicator = null
 var _space: Dictionary = {}
 var _idx: Dictionary = {}
 var _bone_count: int = 0
@@ -175,6 +199,7 @@ func start_attack() -> bool:
 		return false
 	_attack_time = 0.0
 	_attack_hit_done = false
+	_show_attack_area(_punch_radius, 0.7, ATTACK_HIT_TIME)
 	Sfx.play_at("sfx_fulk_punch", global_position + Vector3(0.0, 0.9, 0.0),
 		-3.0, randf_range(0.96, 1.04), 6.0, 30.0)
 	return true
@@ -186,6 +211,8 @@ func start_slam(big: bool = false) -> bool:
 	_slam_time = 0.0
 	_slam_hit_done = false
 	_slam_big = big
+	var radius: float = _ult_slam_radius if big else _slam_radius
+	_show_attack_area(radius, 0.5 + radius * 0.25, SLAM_HIT_TIME)
 	return true
 
 
@@ -193,7 +220,7 @@ func start_ult() -> bool:
 	if in_ult:
 		return false
 	in_ult = true
-	_ult_left = ULT_TIME
+	_ult_left = _ult_duration
 	Sfx.play_at("sfx_fulk_transform", global_position + Vector3(0.0, 0.9, 0.0),
 		0.0, 1.0, 9.0, 40.0)
 	return true
@@ -207,11 +234,38 @@ func stop_ult() -> void:
 func start_dash(seconds: float) -> void:
 	dashing = true
 	_dash_left = seconds
+	# Hulk-ult dash: the landing spot is the dash end point, so the big slam
+	# disc follows the flying body and is removed by ultimate_slam_effect().
+	if in_ult:
+		_show_attack_area(_ult_slam_radius, 0.5 + _ult_slam_radius * 0.25, seconds + 0.6)
 
 
 func stop_dash() -> void:
 	dashing = false
 	_dash_left = 0.0
+
+
+# --- damage-area indicator ----------------------------------------------------
+
+## Pure-visual red ground disc for the current wind-up (see
+## attack_area_indicator.gd). Follows this rig and offsets along the facing
+## direction by the same amount as the real hit sphere. `safety_time` auto-frees
+## the disc if the hit never lands (stun/cancel/disconnect).
+func _show_attack_area(radius: float, facing_offset: float, safety_time: float) -> void:
+	_clear_area_indicator()
+	if not is_inside_tree() or _visual == null:
+		return
+	_area_indicator = AttackAreaIndicatorScript.spawn_following(self, self, radius, facing_offset, _visual, safety_time + 0.35)
+
+
+func _clear_area_indicator() -> void:
+	if _area_indicator != null and is_instance_valid(_area_indicator):
+		_area_indicator.finish()
+	_area_indicator = null
+
+
+func _exit_tree() -> void:
+	_clear_area_indicator()
 
 
 func face_dir(dir: Vector3) -> void:
@@ -236,6 +290,7 @@ func _advance(delta: float) -> void:
 		if _attack_time >= ATTACK_TIME:
 			_attack_time = -1.0
 			_attack_hit_done = false
+			_clear_area_indicator()
 
 	if _slam_time >= 0.0:
 		_slam_time += delta
@@ -245,6 +300,7 @@ func _advance(delta: float) -> void:
 		if _slam_time >= SLAM_TIME:
 			_slam_time = -1.0
 			_slam_hit_done = false
+			_clear_area_indicator()
 
 	if dashing:
 		_dash_left -= delta
@@ -260,19 +316,21 @@ func _advance(delta: float) -> void:
 
 
 func _attack_hit() -> void:
+	_clear_area_indicator()
 	if cosmetic:
 		return
 	var facing: Vector3 = _facing_flat()
 	var center: Vector3 = global_position + facing * 0.7 + Vector3(0.0, 0.35, 0.0)
-	WorldDamage.hit(self, center, ATTACK_RADIUS, ATTACK_DAMAGE, "fulk_punch")
-	_kick_near(center, facing, ATTACK_RADIUS)
+	WorldDamage.hit(self, center, _punch_radius, _punch_damage, "fulk_punch")
+	_kick_near(center, facing, _punch_radius)
 
 
 func _slam_hit() -> void:
+	_clear_area_indicator()
 	var facing: Vector3 = _facing_flat()
 	var big: bool = _slam_big
-	var radius: float = ULT_SLAM_RADIUS if big else SLAM_RADIUS
-	var damage: float = ULT_SLAM_DAMAGE if big else SLAM_DAMAGE
+	var radius: float = _ult_slam_radius if big else _slam_radius
+	var damage: float = _ult_slam_damage if big else _slam_damage
 	# Sphere range: a point in front of the feet; damage_at compares against
 	# each shard's AABB in 3D, so the hit volume is a real sphere.
 	var center: Vector3 = global_position + facing * (0.5 + radius * 0.25) + Vector3(0.0, 0.35, 0.0)
@@ -291,11 +349,12 @@ func _slam_hit() -> void:
 ## motion (the dash itself is the motion). Called by the controller when the
 ## dash reaches its aim point or gets blocked by a wall/building.
 func ultimate_slam_effect() -> void:
+	_clear_area_indicator()
 	var facing: Vector3 = _facing_flat()
-	var center: Vector3 = global_position + facing * (0.5 + ULT_SLAM_RADIUS * 0.25) + Vector3(0.0, 0.35, 0.0)
+	var center: Vector3 = global_position + facing * (0.5 + _ult_slam_radius * 0.25) + Vector3(0.0, 0.35, 0.0)
 	if not cosmetic:
-		WorldDamage.hit(self, center, ULT_SLAM_RADIUS, ULT_SLAM_DAMAGE, "fulk_ult_slam")
-		_kick_near(center, facing, ULT_SLAM_RADIUS)
+		WorldDamage.hit(self, center, _ult_slam_radius, _ult_slam_damage, "fulk_ult_slam")
+		_kick_near(center, facing, _ult_slam_radius)
 	get_tree().call_group("playable", "add_camera_shake", ULT_SLAM_SHAKE, ULT_SLAM_SHAKE_TIME)
 	Sfx.play_at("sfx_fulk_ult_slam", center, 2.0, 1.0, 9.0, 40.0)
 

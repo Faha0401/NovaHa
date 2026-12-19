@@ -5,6 +5,8 @@ extends Node3D
 ## props (the basketball) out of the way, then frees itself.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var speed: float = 13.0
 @export var damage: float = 60.0
 @export var hit_radius: float = 0.6
@@ -22,6 +24,7 @@ var _action_id: int = 0
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "john.cross")
 	set_physics_process(false)
 
 

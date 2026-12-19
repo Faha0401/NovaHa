@@ -17,6 +17,9 @@ extends Node3D
 
 signal finished(bot: Node3D)
 
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var follow_speed: float = 7.5
 @export var follow_gain: float = 5.0
 @export var hop_height: float = 0.16
@@ -47,9 +50,13 @@ var _dash_travel: float = 0.0
 ## (attacker, action, target), so a boom hits each target once. (The dash is
 ## movement only and deals no damage, so it needs no action id.)
 var _boom_action_id: int = 0
+## Red ground disc at the predicted landing point of the explode dash (pure
+## visual, see attack_area_indicator.gd); removed when the explosion lands.
+var _area_indicator = null
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "kaho.robot")
 	add_to_group("kaho_robot")
 	_model = get_node_or_null("Model")
 	_hop_clock = fmod(float(get_instance_id()) * 0.37, TAU)
@@ -83,7 +90,22 @@ func start_explode_dash(dir: Vector3) -> bool:
 	_dash_left = maxf(dash_range / maxf(dash_speed, 0.1), 0.05)
 	_dash_travel = 0.0
 	_velocity = Vector3.ZERO
+	_clear_area_indicator()
+	# Show where the boom will land: the dash travels `dash_range` in a straight
+	# line and _explode() hits a sphere of `explode_radius` at its end point.
+	var landing: Vector3 = global_position + _dash_dir * dash_range
+	_area_indicator = AttackAreaIndicatorScript.spawn_at(self, landing, explode_radius, _dash_left)
 	return true
+
+
+func _clear_area_indicator() -> void:
+	if _area_indicator != null and is_instance_valid(_area_indicator):
+		_area_indicator.finish()
+	_area_indicator = null
+
+
+func _exit_tree() -> void:
+	_clear_area_indicator()
 
 
 func _physics_process(delta: float) -> void:
@@ -161,6 +183,7 @@ func _explode() -> void:
 		return
 	alive = false
 	dashing = false
+	_clear_area_indicator()
 	var center: Vector3 = global_position + Vector3(0.0, 0.4, 0.0)
 	if controller != null and controller.has_method("_damage_and_kick"):
 		controller._damage_and_kick(center, explode_radius, explode_damage, _dash_dir)

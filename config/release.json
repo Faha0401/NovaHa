@@ -1,0 +1,22 @@
+{
+	"version": "1.1.0",
+	"date": "2026-12-19",
+	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.1",
+			"items": [
+				"All gameplay numbers now live in one balance file — PvP damage, movement speed, cooldowns and the police car's speed and size can be tuned without touching code",
+				"Cyt's ultimate now calls two police cars — one aimed at the cursor, one random — and Cyt moves faster while the domain is up",
+				"Fulk's ultimate ground slam now has a short cooldown, so it can no longer be spammed",
+				"Red ground markers now show the hit area of area attacks such as Fulk's ground slams"
+			]
+		},
+		{
+			"title": "FIXES",
+			"items": [
+				"Ring damage now plays the hurt sound once per hit instead of a double hit",
+				"The title screen version and patch notes are read from the release file, so every new version carries its own changelog"
+			]
+		}
+	]
+}

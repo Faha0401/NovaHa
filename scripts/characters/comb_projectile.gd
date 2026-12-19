@@ -6,6 +6,8 @@ extends Node3D
 ## cannot tunnel through players.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var speed: float = 16.0
 @export var damage: float = 40.0
 ## Scaled up ~3x together with the visual comb (Model scale 4.35 in the
@@ -23,6 +25,8 @@ var _action_id: int = 0
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "boatship.comb")
+	damage = BalanceScript.num("boatship.comb_damage", damage)
 	set_physics_process(false)
 
 

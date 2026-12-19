@@ -85,6 +85,16 @@ extends CharacterBody3D
 @export var domain_radius: float = 8.0
 ## How long Cyt's domain traps every playable character, in seconds.
 @export var domain_duration: float = 8.0
+## Cyt walks/sprints this many times faster while his own ult domain is active.
+@export var cyt_ult_speed_mult: float = 1.3
+## Cyt's ult: when the special (Q) is cast while the dome is up, a second
+## police car is called too. It starts on the dome boundary at this fraction
+## of the dome radius (1.0 = the boundary, the maximum) and drives straight
+## through the dome centre at a random heading.
+@export var cyt_ult_twin_car_start_scale: float = 1.0
+## Cyt's ult: minimum angle (degrees) between the aimed police car and the
+## random second car, so the two can never drive in the same direction.
+@export var cyt_ult_twin_car_min_angle_deg: float = 35.0
 
 @export_group("Combat")
 ## Radius of the wheel slam's shockwave, metres from the slam point.
@@ -116,6 +126,9 @@ extends CharacterBody3D
 @export var fulk_dash_speed: float = 36.0
 @export var fulk_dash_min_time: float = 0.04
 @export var fulk_dash_max_time: float = 1.2
+## Minimum seconds between two Fulk Hulk-ult slams (the big dash slam). The
+## normal Q ground slam is not affected by this cooldown.
+@export var fulk_ult_slam_cooldown: float = 1.0
 
 @export_group("Skills")
 ## Cooldowns (seconds) shown on the bottom-right skill HUD. The "duration"
@@ -215,6 +228,7 @@ const PaksumRig := preload("res://scripts/characters/paksum_rig.gd")
 const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
 const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
 const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
 const ThrowCrossScene := preload("res://scenes/characters/throw_cross.tscn")
 const CharacterHudScript := preload("res://scripts/ui/character_hud.gd")
 const KahoRig := preload("res://scripts/characters/kaho_rig.gd")
@@ -228,6 +242,7 @@ const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const ColaOverlayScript := preload("res://scripts/ui/cola_overlay.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
 const SkillHudScript := preload("res://scripts/ui/skill_hud.gd")
 const PvpHudScript := preload("res://scripts/ui/pvp_hud.gd")
 # Shared user settings (mouse sensitivity + remappable keys in user://settings.cfg).
@@ -288,7 +303,13 @@ var _dash_strafe: bool = false
 var _paksum_ult: bool = false
 var _fulk_dash: bool = false
 var _fulk_dash_target: Vector3 = Vector3.ZERO
+## Seconds left before Fulk may trigger another Hulk-ult slam.
+var _fulk_ult_slam_cd: float = 0.0
 var _ult_time: float = 0.0
+## Cyt's own active ult dome (null until the ult spawns it; invalid once freed).
+var _domain: Node3D = null
+## Red ground disc for Cyt's wheel-slam wind-up (pure visual, see attack_area_indicator.gd).
+var _slam_area_indicator = null
 # First-person toggle (V): hides the model, pins the camera at the pivot.
 var _first_person: bool = false
 var _crosshair: Label = null
@@ -297,7 +318,92 @@ var _crosshair: Label = null
 var _steps := preload("res://scripts/characters/footsteps.gd").new()
 
 
+## Dev balance: authored export defaults overridden by config/balance.json.
+## Keys missing from the JSON are skipped so the game runs without it.
+const BALANCE_MAP := {
+	"walk_speed": "general.walk_speed",
+	"sprint_speed": "general.sprint_speed",
+	"ground_acceleration": "general.ground_acceleration",
+	"ground_deceleration": "general.ground_deceleration",
+	"air_acceleration": "general.air_acceleration",
+	"jump_velocity": "general.jump_velocity",
+	"turn_speed": "general.turn_speed",
+	"step_height": "general.step_height",
+	"mouse_sensitivity": "camera.mouse_sensitivity",
+	"camera_distance": "camera.camera_distance",
+	"camera_height": "camera.camera_height",
+	"first_person_eye_height": "camera.first_person_eye_height",
+	"car_spawn_distance": "cyt.car_spawn_distance",
+	"car_spawn_delay": "cyt.car_spawn_delay",
+	"domain_radius": "cyt.domain_radius",
+	"domain_duration": "cyt.domain_duration",
+	"cyt_ult_speed_mult": "cyt.ult_speed_mult",
+	"cyt_ult_twin_car_start_scale": "cyt.ult_twin_car_start_scale",
+	"cyt_ult_twin_car_min_angle_deg": "cyt.ult_twin_car_min_angle_deg",
+	"slam_radius": "cyt.slam_radius",
+	"slam_damage": "cyt.slam_damage",
+	"slam_hit_time": "cyt.slam_hit_time",
+	"ult_fly_speed": "john.ult_fly_speed",
+	"john_shield_duration": "john.shield_duration",
+	"john_shield_radius": "john.shield_radius",
+	"paksum_dash_speed": "paksum.dash_speed",
+	"paksum_dash_time": "paksum.dash_time",
+	"paksum_ult_speed": "paksum.ult_speed",
+	"paksum_ult_side": "paksum.ult_side",
+	"paksum_ult_period": "paksum.ult_period",
+	"paksum_strafe_time": "paksum.strafe_time",
+	"paksum_ult_hit_radius": "paksum.ult_hit_radius",
+	"paksum_ult_damage": "paksum.ult_damage",
+	"fulk_ult_jump_mult": "fulk.ult_jump_mult",
+	"fulk_dash_speed": "fulk.dash_speed",
+	"fulk_dash_min_time": "fulk.dash_min_time",
+	"fulk_dash_max_time": "fulk.dash_max_time",
+	"fulk_ult_slam_cooldown": "fulk.ult_slam_cooldown",
+	"cyt_special_cooldown": "cyt.special_cooldown",
+	"cyt_ult_cooldown": "cyt.ult_cooldown",
+	"john_shield_cooldown": "john.shield_cooldown",
+	"john_ult_cooldown": "john.ult_cooldown",
+	"paksum_dash_cooldown": "paksum.dash_cooldown",
+	"paksum_ult_cooldown": "paksum.ult_cooldown",
+	"fulk_ult_cooldown": "fulk.ult_cooldown",
+	"kaho_robot_cooldown": "kaho.robot_cooldown",
+	"kaho_laser_damage": "kaho.laser_damage",
+	"kaho_attack_cooldown": "kaho.attack_cooldown",
+	"yoga_drink_duration": "yoga.drink_duration",
+	"yoga_drink_cooldown": "yoga.drink_cooldown",
+	"yoga_ult_duration": "yoga.ult_duration",
+	"yoga_ult_cooldown": "yoga.ult_cooldown",
+	"yoga_vomit_radius": "yoga.vomit_radius",
+	"yoga_vomit_stun": "yoga.vomit_stun",
+	"yoga_vomit_damage": "yoga.vomit_damage",
+	"yoga_vomit_attack_cooldown": "yoga.vomit_attack_cooldown",
+	"boatship_cola_duration": "boatship.cola_duration",
+	"boatship_cola_cooldown": "boatship.cola_cooldown",
+	"boatship_cola_blind": "boatship.cola_blind",
+	"boatship_ult_duration": "boatship.ult_duration",
+	"boatship_ult_cooldown": "boatship.ult_cooldown",
+	"boatship_spin_radius": "boatship.spin_radius",
+	"boatship_spin_damage": "boatship.spin_damage",
+	"boatship_spin_cooldown": "boatship.spin_cooldown",
+	"boatship_comb_damage": "boatship.comb_damage",
+}
+
+var _cola_radius_scale: float = 1.0
+
+
+func _apply_balance() -> void:
+	for prop in BALANCE_MAP:
+		var key: String = BALANCE_MAP[prop]
+		if BalanceScript.has_value(key):
+			BalanceScript.apply_if_default(self, prop, key)
+	if BalanceScript.has_value("kaho.robot_max"):
+		if kaho_robot_max == 3:
+			kaho_robot_max = BalanceScript.integer("kaho.robot_max", kaho_robot_max)
+	_cola_radius_scale = BalanceScript.num("boatship.cola_radius_scale", 1.0)
+
+
 func _ready() -> void:
+	_apply_balance()
 	add_to_group("playable")
 	# Loads user://settings.cfg (key bindings, mouse sensitivity) and installs
 	# the in-game cursor overlay. Must run before the HUDs are built so every
@@ -554,6 +660,8 @@ func _load_character(id: String) -> void:
 	_dash_left = 0.0
 	_paksum_ult = false
 	_fulk_dash = false
+	_fulk_ult_slam_cd = 0.0
+	_domain = null
 	_ult_time = 0.0
 	_kaho_attack_cd = 0.0
 	_drunk_left = 0.0
@@ -788,7 +896,7 @@ func _on_boatship_cola(origin: Vector3, facing: Vector3) -> void:
 		var yaw_off: float = deg_to_rad(randf_range(-14.0, 14.0))
 		var reach: float = randf_range(2.0, 2.4) if i == 0 else randf_range(2.9, 3.5)
 		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
-		var radius: float = randf_range(1.15, 1.35) if i == 0 else randf_range(1.0, 1.2)
+		var radius: float = (randf_range(1.15, 1.35) if i == 0 else randf_range(1.0, 1.2)) * _cola_radius_scale
 		var pos: Vector3 = origin + dir * reach
 		pos.y = 0.02
 		_spawn_cola(pos, radius)
@@ -818,10 +926,10 @@ func _spawn_cola(pos: Vector3, radius: float) -> void:
 func _boatship_spin_attack() -> void:
 	if _boatship == null or _boat_spin_cd > 0.0:
 		return
-	if not bool(_boatship.start_spin()):
+	if not bool(_boatship.start_spin(boatship_spin_radius)):
 		return
 	_boat_spin_cd = boatship_spin_cooldown
-	_net_fx("act", {"n": "boatship_spin"})
+	_net_fx("act", {"n": "boatship_spin", "r": boatship_spin_radius})
 	_boatship_spin_hit()
 
 
@@ -923,6 +1031,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_skills(delta)
+	if _fulk_ult_slam_cd > 0.0:
+		_fulk_ult_slam_cd = maxf(0.0, _fulk_ult_slam_cd - delta)
 	_update_kaho_trail()
 	if _stun_left > 0.0:
 		_stun_left = maxf(0.0, _stun_left - delta)
@@ -1001,6 +1111,9 @@ func _physics_process(delta: float) -> void:
 	# Fulk moves faster while Hulk mode is on (PvP spec: x1.25).
 	if _char_id == "fulk" and _fulk != null and bool(_fulk.in_ult):
 		speed *= 1.25
+	# Cyt walks/sprints faster while his own domain ult is active.
+	if _char_id == "cyt" and _domain_active():
+		speed *= cyt_ult_speed_mult
 	var has_input := wish.length_squared() > 0.01
 	# Yoga's special leaves him drunk for a while: when he walks, the direction
 	# wanders inside a 90-degree cone in front of where he is facing.
@@ -1127,6 +1240,7 @@ func _physics_fulk_dash(delta: float) -> void:
 		if _fulk != null:
 			_fulk.stop_dash()
 			_fulk.ultimate_slam_effect()
+			_fulk_ult_slam_cd = fulk_ult_slam_cooldown
 			_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_drive_animation(fulk_dash_speed)
@@ -1324,13 +1438,30 @@ func play_attack() -> void:
 	# does not jog in place while the arms wheel). Pick at the moment of the
 	# swing and never mid-clip, otherwise the blend would pop.
 	if _start_action(ATTACK_CLIP if _wants_run_legs() else ATTACK_STAND_CLIP, false):
+		_show_cyt_slam_area()
 		_land_slam()
+
+
+## Red ground disc showing the wheel slam's hit area during its wind-up: a
+## `slam_radius` disc centred `slam_center` (1 m in front of Cyt). Pure visual;
+## removed when the shockwave lands (lifetime is the wind-up time, plus a
+## finish in `_land_slam`).
+func _show_cyt_slam_area() -> void:
+	_finish_cyt_slam_area()
+	_slam_area_indicator = AttackAreaIndicatorScript.spawn_following(self, self, slam_radius, 1.0, _visual, slam_hit_time)
+
+
+func _finish_cyt_slam_area() -> void:
+	if _slam_area_indicator != null and is_instance_valid(_slam_area_indicator):
+		_slam_area_indicator.finish()
+	_slam_area_indicator = null
 
 
 ## The wheel slam's shockwave: after `slam_hit_time` seconds, hit every
 ## destructible within `slam_radius` of the point in front of Cyt.
 func _land_slam() -> void:
 	await get_tree().create_timer(slam_hit_time).timeout
+	_finish_cyt_slam_area()
 	if not is_inside_tree():
 		return
 	var slam_center: Vector3 = global_position + _facing()
@@ -1402,7 +1533,9 @@ func play_special() -> void:
 	_turn_visual_to(aim)
 	if _start_action(SPECIAL_CLIP):
 		_begin_skill("q", cyt_special_cooldown, 0.0)
-		_call_police_car(aim)
+		# While his own ult domain is up, the special calls a second, random
+		# police car on top of the cursor-aimed one.
+		_call_police_car(aim, _domain_active())
 
 
 ## Cyt: right hand raised in front of the face, then an 8 s domain expansion.
@@ -1518,7 +1651,10 @@ func _start_paksum_dash() -> bool:
 	_dash_strafe = enhanced
 	_dash_left = paksum_strafe_time if enhanced else paksum_dash_time
 	_paksum.start_dash(_dash_left)
-	_net_fx("act", {"n": "paksum_dash", "t": _dash_left})
+	if enhanced:
+		# ZONE strafe: the contact damage follows Paksum, so the disc does too.
+		AttackAreaIndicatorScript.spawn_following(self, self, paksum_ult_hit_radius, 0.0, _visual, _dash_left)
+	_net_fx("act", {"n": "paksum_dash", "t": _dash_left, "s": enhanced, "r": paksum_ult_hit_radius})
 	return true
 
 
@@ -1540,6 +1676,10 @@ func _start_paksum_ult() -> bool:
 func _start_fulk_dash() -> void:
 	if _fulk == null or _fulk_dash:
 		return
+	# Between two Hulk-ult slams: a short cooldown stops slam spam (the normal
+	# Q ground slam is separate and not gated by this).
+	if _fulk_ult_slam_cd > 0.0:
+		return
 	# The Hulk dash is airborne-only: jumping first is the constraint that stops
 	# him from spamming slams on the ground.
 	if is_on_floor():
@@ -1559,6 +1699,7 @@ func _start_fulk_dash() -> void:
 		# Aiming at his own feet: slam right here; the ult stays active.
 		_dash_dir = _facing()
 		_fulk.ultimate_slam_effect()
+		_fulk_ult_slam_cd = fulk_ult_slam_cooldown
 		_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_dash_dir = to / dist
@@ -1586,8 +1727,25 @@ func _spawn_domain() -> bool:
 	dome.duration = domain_duration
 	get_parent().add_child(dome)
 	dome.global_position = Vector3(global_position.x, 0.0, global_position.z)
+	_domain = dome
 	_net_fx("domain", {"p": _fx_vec(Vector3(global_position.x, 0.0, global_position.z)), "r": domain_radius, "t": domain_duration})
 	return true
+
+
+## True while Cyt's own ult domain is still on the field. The dome frees itself
+## after `domain_duration`, which invalidates the stored reference.
+func _domain_active() -> bool:
+	return _domain != null and is_instance_valid(_domain) and _domain.is_inside_tree() and _domain.is_in_group("domain_zone")
+
+
+## Public helper for the skill HUD / probes: Cyt's own ult domain is up.
+func cyt_ult_active() -> bool:
+	return _domain_active()
+
+
+## Seconds left before Fulk's next Hulk-ult slam is allowed.
+func fulk_ult_slam_cd_left() -> float:
+	return _fulk_ult_slam_cd
 
 
 func _start_action(clip: String, root: bool = true) -> bool:
@@ -1598,7 +1756,12 @@ func _start_action(clip: String, root: bool = true) -> bool:
 	_action_clip = clip
 	_anim.speed_scale = 1.0
 	_anim.play(clip)
-	_net_fx("act", {"n": "cyt_clip", "c": clip})
+	var clip_fx: Dictionary = {"n": "cyt_clip", "c": clip}
+	if clip == ATTACK_CLIP or clip == ATTACK_STAND_CLIP:
+		# Let remote clients show the same red wheel-slam area disc during the wind-up.
+		clip_fx["r"] = slam_radius
+		clip_fx["t"] = slam_hit_time
+	_net_fx("act", clip_fx)
 	return true
 
 
@@ -1615,24 +1778,50 @@ func _on_animation_finished(anim_name: StringName) -> void:
 		_action_clip = ""
 
 
-func _call_police_car(direction: Vector3 = Vector3.ZERO) -> void:
+func _call_police_car(direction: Vector3 = Vector3.ZERO, twin: bool = false) -> void:
 	# Horizontal aim toward the cursor, captured when the special is cast.
 	var facing: Vector3 = direction
 	if facing.length() < 0.01:
 		facing = _facing()
 	facing.y = 0.0
 	facing = facing.normalized()
+	# Cyt's ult: a second car is called with the special. Its heading is random
+	# (never the aimed car's heading) and it starts on the dome boundary -
+	# `cyt_ult_twin_car_start_scale` of the dome radius, 1.0 = the boundary - so
+	# it drives straight through the dome centre. Both decisions are taken now
+	# (cast time) and replicated below via the per-car fx event.
+	var second_dir: Vector3 = Vector3.ZERO
+	var second_start: Vector3 = Vector3.ZERO
+	if twin and _domain_active():
+		var dome_pos: Vector3 = _domain.global_position
+		var dome_r: float = maxf(float(_domain.get("radius")), 0.5)
+		var min_turn: float = clampf(deg_to_rad(cyt_ult_twin_car_min_angle_deg), 0.0, PI)
+		var turn: float = randf_range(min_turn, TAU - min_turn)
+		second_dir = facing.rotated(Vector3.UP, turn).normalized()
+		var start_dist: float = dome_r * clampf(cyt_ult_twin_car_start_scale, 0.0, 1.0)
+		var start: Vector3 = dome_pos - second_dir * start_dist
+		second_start = Vector3(start.x, global_position.y, start.z)
 	await get_tree().create_timer(car_spawn_delay).timeout
 	if not is_inside_tree():
 		return
+	_spawn_police_car(global_position - facing * car_spawn_distance, facing)
+	if second_dir != Vector3.ZERO:
+		_spawn_police_car(second_start, second_dir)
+
+
+## Spawns one police car at `world_pos`, launches it along `heading` (each car
+## takes its own sweep action id in launch(), so two cars hit separately and
+## both use the shared "police_car" PvP row) and sends the cosmetic copy to the
+## other peers.
+func _spawn_police_car(world_pos: Vector3, heading: Vector3) -> void:
 	var car := PoliceCarScene.instantiate() as Node3D
 	if car == null:
 		return
-	car.position = global_position - facing * car_spawn_distance
 	get_parent().add_child(car)
+	car.global_position = world_pos
 	if car.has_method("launch"):
-		car.launch(facing)
-	_net_fx("car", {"p": _fx_vec(car.global_position), "d": _fx_vec(facing)})
+		car.launch(heading)
+	_net_fx("car", {"p": _fx_vec(car.global_position), "d": _fx_vec(heading)})
 
 
 ## The direction the character model is pointing, in world space.

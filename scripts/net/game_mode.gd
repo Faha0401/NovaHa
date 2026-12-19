@@ -31,6 +31,7 @@ signal local_damaged(amount: float, hp: float, max_hp: float)
 signal shield_blocked()
 
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 const TICK_INTERVAL := 0.1
 const HIT_REQUEST_MS := 45
@@ -172,10 +173,52 @@ const PVP_DAMAGE := {
 }
 
 ## PvP damage for a weapon; 0 means "this weapon never hurts players".
+## `PVP_DAMAGE` stays the compiled default table; the balance file
+## (pvp.damage.<weapon>) overrides values when present.
 static func pvp_damage(weapon: String, fallback: float = 0.0) -> float:
 	if weapon == "":
 		return fallback
-	return float(PVP_DAMAGE.get(weapon, 0.0))
+	var base: float = float(PVP_DAMAGE.get(weapon, 0.0))
+	return BalanceScript.num("pvp.damage." + weapon, base)
+
+# --- Balance (config/balance.json) -------------------------------------------
+# The consts above stay as defaults (tools read PVP_DAMAGE / ZONE_STEPS through
+# the script constant map); these runtime copies are what the match logic uses.
+var _max_hp: float = MAX_HP
+var _countdown_time: float = COUNTDOWN_TIME
+var _sudden_death_time: float = SUDDEN_DEATH_TIME
+var _zone_tick: float = ZONE_TICK
+var _zone_dps: float = ZONE_DPS
+var _zone_start_radius: float = ZONE_START_RADIUS
+var _zone_min_radius: float = ZONE_MIN_RADIUS
+var _brawl_kill_limit: int = BRAWL_KILL_LIMIT
+var _brawl_time_limit: float = BRAWL_TIME_LIMIT
+var _brawl_respawn: float = BRAWL_RESPAWN
+var _protect_time: float = PROTECT_TIME
+var _pack_heal: float = PACK_HEAL
+var _pack_respawn_time: float = PACK_RESPAWN
+var _hit_cooldown: float = HIT_COOLDOWN
+
+## Reads the tunable match rules from res://config/balance.json (falling back
+## to the constants above). Called once in _ready().
+func _apply_balance() -> void:
+	_max_hp = maxf(1.0, BalanceScript.num("pvp.max_hp", MAX_HP))
+	_countdown_time = clampf(BalanceScript.num("pvp.countdown_time", COUNTDOWN_TIME), 0.0, 30.0)
+	_sudden_death_time = maxf(1.0, BalanceScript.num("pvp.sudden_death_time", SUDDEN_DEATH_TIME))
+	_zone_tick = clampf(BalanceScript.num("pvp.zone_tick", ZONE_TICK), 0.05, 5.0)
+	_zone_dps = maxf(0.0, BalanceScript.num("pvp.zone_dps", ZONE_DPS))
+	_zone_start_radius = clampf(BalanceScript.num("pvp.zone_start_radius", ZONE_START_RADIUS), ZONE_MIN_RADIUS, 40.0)
+	_zone_min_radius = clampf(BalanceScript.num("pvp.zone_min_radius", ZONE_MIN_RADIUS), 0.5, _zone_start_radius)
+	_brawl_kill_limit = maxi(1, BalanceScript.integer("pvp.brawl_kill_limit", BRAWL_KILL_LIMIT))
+	_brawl_time_limit = maxf(10.0, BalanceScript.num("pvp.brawl_time_limit", BRAWL_TIME_LIMIT))
+	_brawl_respawn = clampf(BalanceScript.num("pvp.brawl_respawn", BRAWL_RESPAWN), 0.1, 30.0)
+	_protect_time = clampf(BalanceScript.num("pvp.protect_time", PROTECT_TIME), 0.0, 20.0)
+	_pack_heal = maxf(0.0, BalanceScript.num("pvp.pack_heal", PACK_HEAL))
+	_pack_respawn_time = maxf(0.0, BalanceScript.num("pvp.pack_respawn", PACK_RESPAWN))
+	_hit_cooldown = clampf(BalanceScript.num("pvp.hit_cooldown", HIT_COOLDOWN), 0.0, 5.0)
+	_zone_radius = _zone_start_radius
+	_zone_from_radius = _zone_start_radius
+	_zone_to_radius = _zone_start_radius
 
 var _active := false
 var _mode := "br"
@@ -280,6 +323,7 @@ var _sd_from_radius := 0.0
 
 func _ready() -> void:
 	add_to_group("game_mode")
+	_apply_balance()
 	_audit_city_tables()
 	_rng.randomize()
 	_player = get_parent().get_node_or_null("Player") as Node3D
@@ -338,11 +382,11 @@ func get_roster() -> Array:
 
 
 func get_hp(peer_id: int) -> float:
-	return float(_hp.get(peer_id, MAX_HP))
+	return float(_hp.get(peer_id, _max_hp))
 
 
 func get_max_hp() -> float:
-	return MAX_HP
+	return _max_hp
 
 
 func is_alive(peer_id: int) -> bool:
@@ -778,7 +822,7 @@ func _host_begin_match() -> void:
 	_state_left = 0.0
 	_countdown_last = -1.0
 	for p in _roster:
-		_hp[p.id] = MAX_HP
+		_hp[p.id] = _max_hp
 		_alive[p.id] = true
 		_kills[p.id] = 0
 		_deaths[p.id] = 0
@@ -787,7 +831,7 @@ func _host_begin_match() -> void:
 		_respawn_left[p.id] = 0.0
 	_zone_step = 0
 	_zone_step_t = 0.0
-	_set_zone(ZONE_START_CENTER, ZONE_START_RADIUS)
+	_set_zone(ZONE_START_CENTER, _zone_start_radius)
 	_zone_from_center = _zone_center
 	_zone_from_radius = _zone_radius
 	_zone_to_center = _zone_center
@@ -838,7 +882,7 @@ func _build_state_packet() -> Dictionary:
 		var id: int = int(p.id)
 		rows.append([
 			id,
-			float(_hp.get(id, MAX_HP)),
+			float(_hp.get(id, _max_hp)),
 			1 if bool(_alive.get(id, true)) else 0,
 			int(_kills.get(id, 0)),
 			int(_deaths.get(id, 0)),
@@ -895,9 +939,9 @@ func _host_update(delta: float) -> void:
 					break
 			if all_ready or _barrier_time >= LOAD_BARRIER_TIMEOUT:
 				_waiting_for_loaders = false
-				_state_left = COUNTDOWN_TIME
+				_state_left = _countdown_time
 				_countdown_last = -1.0
-				_countdown_push(COUNTDOWN_TIME)
+				_countdown_push(_countdown_time)
 				_host_broadcast_tick()
 			else:
 				_countdown_push(0.0)
@@ -992,7 +1036,7 @@ func _host_update_zone(delta: float) -> void:
 		# outside the zone so the round always ends. Bounds are re-applied every
 		# tick so the ring can never leave the city while it closes.
 		_sd_left = maxf(0.0, _sd_left - delta)
-		var sd_radius: float = _sd_from_radius * (_sd_left / SUDDEN_DEATH_TIME)
+		var sd_radius: float = _sd_from_radius * (_sd_left / _sudden_death_time)
 		if _sd_left <= 0.0:
 			sd_radius = 0.0
 		_set_zone(_zone_center, sd_radius)
@@ -1015,7 +1059,7 @@ func _host_update_zone(delta: float) -> void:
 		elif not _sudden_death:
 			# End of the final hold: enter sudden death.
 			_sudden_death = true
-			_sd_left = SUDDEN_DEATH_TIME
+			_sd_left = _sudden_death_time
 			_sd_from_radius = _zone_radius
 			_zone_from_radius = _zone_radius
 			_emit_zone_warning()
@@ -1028,7 +1072,7 @@ func _zone_damage(delta: float) -> void:
 	if _match_time <= BR_GRACE:
 		return
 	_zone_tick_accum += delta
-	if _zone_tick_accum < ZONE_TICK:
+	if _zone_tick_accum < _zone_tick:
 		return
 	_zone_tick_accum = 0.0
 	var zero_zone: bool = _sudden_death and _zone_radius <= 0.05
@@ -1042,7 +1086,7 @@ func _zone_damage(delta: float) -> void:
 		var dx: float = p.x - _zone_center.x
 		var dz: float = p.z - _zone_center.z
 		if zero_zone or dx * dx + dz * dz > _zone_radius * _zone_radius:
-			_host_player_damage(id, ZONE_DPS * ZONE_TICK, 0, "zone")
+			_host_player_damage(id, _zone_dps * _zone_tick, 0, "zone")
 
 
 func _enter_zone_step() -> void:
@@ -1054,8 +1098,8 @@ func _enter_zone_step() -> void:
 	if str(step.get("kind", "hold")) == "shrink":
 		var new_radius: float = _zone_from_radius * float(step.get("to", 1.0))
 		if step.has("abs"):
-			new_radius = float(step["abs"])
-		new_radius = clampf(new_radius, ZONE_MIN_RADIUS, _zone_from_radius)
+			new_radius = _zone_min_radius
+		new_radius = clampf(new_radius, _zone_min_radius, _zone_from_radius)
 		_zone_to_radius = new_radius
 		# Next center must lie inside both circles (old and new) so the zone
 		# never jumps; pick a random point within the overlap, then clamp it
@@ -1073,7 +1117,7 @@ func _enter_zone_step() -> void:
 		var max_target_r: float = _zone_max_radius(target2.x, target2.y)
 		if new_radius > max_target_r:
 			new_radius = max_target_r
-		if new_radius < ZONE_MIN_RADIUS:
+		if new_radius < _zone_min_radius:
 			# Too close to an edge for the minimum ring: stay at the old centre.
 			_zone_to_center = Vector3(_zone_from_center.x, 0.0, _zone_from_center.z)
 			new_radius = minf(new_radius, _zone_max_radius(_zone_from_center.x, _zone_from_center.z))
@@ -1108,13 +1152,13 @@ func _host_update_packs(delta: float) -> void:
 				var dz: float = p.z - pp.z
 				var dy: float = p.y - pp.y
 				if dx * dx + dz * dz <= PACK_PICK_RADIUS * PACK_PICK_RADIUS and absf(dy) <= 2.2:
-					if float(_hp.get(id, MAX_HP)) < MAX_HP - 0.01:
-						_set_hp(id, minf(MAX_HP, float(_hp.get(id, MAX_HP)) + PACK_HEAL))
+					if float(_hp.get(id, _max_hp)) < _max_hp - 0.01:
+						_set_hp(id, minf(_max_hp, float(_hp.get(id, _max_hp)) + _pack_heal))
 						if id == _local_id:
 							Sfx.play_ui("sfx_pickup_heal", -2.0)
 						_pack_active[i] = false
-						_pack_respawn[i] = PACK_RESPAWN
-						_broadcast({"k": "pk", "i": i, "a": 0, "n": PACK_RESPAWN})
+						_pack_respawn[i] = _pack_respawn_time
+						_broadcast({"k": "pk", "i": i, "a": 0, "n": _pack_respawn_time})
 						break
 		else:
 			_pack_respawn[i] = maxf(0.0, float(_pack_respawn[i]) - delta)
@@ -1126,10 +1170,10 @@ func _host_update_packs(delta: float) -> void:
 # --------------------------------------------------------------- damage
 
 func _set_hp(id: int, hp: float) -> void:
-	var old: float = float(_hp.get(id, MAX_HP))
+	var old: float = float(_hp.get(id, _max_hp))
 	_hp[id] = hp
 	if _is_host and hp != old:
-		hp_changed.emit(id, hp, MAX_HP)
+		hp_changed.emit(id, hp, _max_hp)
 
 
 func _set_stun(id: int, seconds: float) -> void:
@@ -1161,7 +1205,7 @@ func _host_apply_hit(attacker_id: int, center: Vector3, radius: float, damage: f
 func _hit_cd_ready(attacker_id: int, target_id: int, weapon: String) -> bool:
 	var key := "%d:%d:%s" % [attacker_id, target_id, weapon]
 	var last: float = float(_hit_cd.get(key, -999.0))
-	if _match_time - last < HIT_COOLDOWN:
+	if _match_time - last < _hit_cooldown:
 		return false
 	_hit_cd[key] = _match_time
 	return true
@@ -1492,11 +1536,11 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 				# on_local_shield_blocked() already emits shield_blocked once.
 				on_local_shield_blocked()
 			return
-	var hp: float = maxf(0.0, float(_hp.get(victim, MAX_HP)) - damage)
+	var hp: float = maxf(0.0, float(_hp.get(victim, _max_hp)) - damage)
 	_set_hp(victim, hp)
 	var killed: bool = hp <= 0.0
 	if victim == _local_id:
-		local_damaged.emit(damage, hp, MAX_HP)
+		local_damaged.emit(damage, hp, _max_hp)
 	if attacker_id == _local_id:
 		local_hit_confirmed.emit(victim, damage, weapon, killed)
 		if killed:
@@ -1524,7 +1568,7 @@ func _host_kill(victim: int, attacker_id: int, weapon: String) -> void:
 	kill_feed_event.emit(killer_info, victim_info, weapon)
 	_broadcast({"k": "kf", "kl": killer_id, "v": victim, "w": weapon})
 	if _mode == "brawl":
-		_respawn_left[victim] = BRAWL_RESPAWN
+		_respawn_left[victim] = _brawl_respawn
 	else:
 		_respawn_left[victim] = 0.0
 	if victim == _local_id:
@@ -1537,12 +1581,12 @@ func _host_kill(victim: int, attacker_id: int, weapon: String) -> void:
 
 func _host_respawn(id: int) -> void:
 	_alive[id] = true
-	_hp[id] = MAX_HP
-	_prot_left[id] = PROTECT_TIME
+	_hp[id] = _max_hp
+	_prot_left[id] = _protect_time
 	_respawn_left[id] = 0.0
 	_stun_left[id] = 0.0
 	var pos: Vector3 = _validate_spawn_point(_pick_spawn(id))
-	_broadcast({"k": "sp", "i": id, "p": [pos.x, pos.y, pos.z], "n": PROTECT_TIME})
+	_broadcast({"k": "sp", "i": id, "p": [pos.x, pos.y, pos.z], "n": _protect_time})
 	if id == _local_id:
 		_apply_local_respawn(pos)
 		local_respawned.emit()
@@ -1670,7 +1714,7 @@ func _host_check_end() -> void:
 		var top: int = 0
 		for id in _all_ids():
 			top = maxi(top, int(_kills.get(id, 0)))
-		if top >= BRAWL_KILL_LIMIT or _match_time >= BRAWL_TIME_LIMIT:
+		if top >= _brawl_kill_limit or _match_time >= _brawl_time_limit:
 			_host_finish()
 
 
@@ -1698,7 +1742,7 @@ func _build_leaderboard() -> Array:
 			"char": str(p.char),
 			"kills": int(_kills.get(p.id, 0)),
 			"deaths": int(_deaths.get(p.id, 0)),
-			"hp": float(_hp.get(p.id, MAX_HP)),
+			"hp": float(_hp.get(p.id, _max_hp)),
 			"alive": is_alive(p.id),
 		})
 	if _mode == "brawl":
@@ -1785,7 +1829,7 @@ func _apply_local_respawn(pos: Vector3) -> void:
 	if _player != null and _player.has_method("pvp_set_dead"):
 		_player.call("pvp_set_dead", false)
 	_lock_local(false if _state == "active" else true)
-	local_protection_changed.emit(PROTECT_TIME)
+	local_protection_changed.emit(_protect_time)
 	_spectate_id = 0
 	local_dead_changed.emit(false)
 
@@ -2048,11 +2092,11 @@ func _client_apply_state(data: Dictionary) -> void:
 		var prot: float = float(row[6])
 		var resp: float = float(row[7])
 		if hp != float(_hp.get(id, -1.0)):
-			var old_hp: float = float(_hp.get(id, MAX_HP))
+			var old_hp: float = float(_hp.get(id, _max_hp))
 			_hp[id] = hp
-			hp_changed.emit(id, hp, MAX_HP)
+			hp_changed.emit(id, hp, _max_hp)
 			if id == _local_id and hp < old_hp:
-				local_damaged.emit(old_hp - hp, hp, MAX_HP)
+				local_damaged.emit(old_hp - hp, hp, _max_hp)
 			elif id == _local_id and hp > old_hp and old_hp > 0.0:
 				# Healed by a health pack (a 0 -> full jump is a respawn).
 				Sfx.play_ui("sfx_pickup_heal", -2.0)
@@ -2354,8 +2398,8 @@ func _audit_city_tables() -> void:
 	for i in range(PACK_POINTS.size()):
 		if _validate_pack_point(PACK_POINTS[i]) != PACK_POINTS[i]:
 			push_warning("[GameMode] PACK_POINTS[%d] %s is outside the walkable bounds; clamped at use time." % [i, str(PACK_POINTS[i])])
-	var z0: Dictionary = _validate_zone(ZONE_START_CENTER, ZONE_START_RADIUS)
-	if z0["center"] != ZONE_START_CENTER or not is_equal_approx(float(z0["radius"]), ZONE_START_RADIUS):
+	var z0: Dictionary = _validate_zone(ZONE_START_CENTER, _zone_start_radius)
+	if z0["center"] != ZONE_START_CENTER or not is_equal_approx(float(z0["radius"]), _zone_start_radius):
 		push_warning("[GameMode] Zone start constants exceed the city bounds; clamped at use time.")
 
 

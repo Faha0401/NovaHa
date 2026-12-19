@@ -185,7 +185,7 @@ func _setup_ui() -> void:
 	_setup_icon_button(_discord_btn, DISCORD_ICON_PATH)
 
 	# Version tag in the bottom-left corner. Patch notes live on "!".
-	_version_label.text = InfoPanelScript.VERSION_SHORT
+	_version_label.text = InfoPanelScript.version_short()
 	_version_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	UiStyle.style_label(_version_label, 30, Color(0.93, 0.95, 0.99), 10)
 

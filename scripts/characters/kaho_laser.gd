@@ -5,6 +5,8 @@ extends Node3D
 ## shards and punting kickable props along its length, then freeing itself.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var speed: float = 21.0
 @export var lifetime: float = 1.15
 @export var damage: float = 60.0
@@ -84,6 +86,8 @@ static func warmup_preview(parent: Node3D) -> Node3D:
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "kaho.laser")
+	BalanceScript.apply_if_default(self, "damage", "kaho.laser_damage")
 	_build_mesh()
 	set_physics_process(false)
 

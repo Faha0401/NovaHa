@@ -28,6 +28,7 @@ signal spilled_cola(origin: Vector3, facing: Vector3)
 const PB := preload("res://scripts/characters/pose_builder.gd")
 const COMB_SCENE := preload("res://assets/models/characters/Boatship/comb.glb")
 const CupScript := preload("res://scripts/characters/mc_cup.gd")
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
 
 const ATTACK_TIME := 0.55
 const THROW_WINDUP_END := 0.16
@@ -110,6 +111,8 @@ var _throw_released: bool = false
 var _throw_dir: Vector3 = Vector3.ZERO
 var _spin_time: float = -1.0
 var _spin_angle: float = 0.0
+## Red ground disc for the spinning-comb slash (pure visual, see attack_area_indicator.gd).
+var _area_indicator = null
 var _spill_time: float = -1.0
 var _spill_released: bool = false
 var _ult_time: float = 0.0
@@ -222,14 +225,28 @@ func is_throwing() -> bool:
 	return _throw_time >= 0.0
 
 
-func start_spin() -> bool:
+func start_spin(radius: float = 2.6) -> bool:
 	if not in_ult or _spin_time >= 0.0:
 		return false
 	_spin_time = 0.0
 	_spin_angle = 0.0
+	_clear_area_indicator()
+	# The slash damage lands at SPIN_HIT seconds; the disc lives exactly that
+	# long, so it vanishes on the hit (early cancels clear it in stop_ult/_exit_tree).
+	_area_indicator = AttackAreaIndicatorScript.spawn_following(self, self, radius, 0.0, _visual, SPIN_HIT)
 	Sfx.play_at("sfx_boatship_spin", global_position + Vector3(0.0, 1.0, 0.0),
 		-1.0, randf_range(0.96, 1.04), 8.0, 36.0)
 	return true
+
+
+func _clear_area_indicator() -> void:
+	if _area_indicator != null and is_instance_valid(_area_indicator):
+		_area_indicator.finish()
+	_area_indicator = null
+
+
+func _exit_tree() -> void:
+	_clear_area_indicator()
 
 
 func is_spinning() -> bool:
@@ -272,6 +289,7 @@ func stop_ult() -> void:
 	_ult_time = 0.0
 	_spin_time = -1.0
 	_spin_angle = 0.0
+	_clear_area_indicator()
 
 
 # --- timers -----------------------------------------------------------------
@@ -286,6 +304,7 @@ func _advance(delta: float) -> void:
 			_ult_time = 0.0
 			_spin_time = -1.0
 			_spin_angle = 0.0
+			_clear_area_indicator()
 
 	if _throw_time >= 0.0:
 		_throw_time += delta
@@ -301,6 +320,7 @@ func _advance(delta: float) -> void:
 		if _spin_time >= SPIN_TIME:
 			_spin_time = -1.0
 			_spin_angle = 0.0
+			_clear_area_indicator()
 
 	if _spill_time >= 0.0:
 		_spill_time += delta

@@ -6,6 +6,8 @@ extends Node3D
 ## the holder. The controller spawns one and only lets one be active at a time.
 ##
 
+const BalanceScript := preload("res://autoload/balance.gd")
+
 @export var duration: float = 5.0
 @export var radius: float = 1.15
 @export var cross_count: int = 5
@@ -36,6 +38,9 @@ func consume_one() -> void:
 
 
 func _ready() -> void:
+	BalanceScript.apply_exports(self, "john.shield")
+	BalanceScript.apply_if_default(self, "duration", "john.shield_duration")
+	BalanceScript.apply_if_default(self, "radius", "john.shield_radius")
 	if not cosmetic:
 		add_to_group("john_shield")
 	for i in cross_count:

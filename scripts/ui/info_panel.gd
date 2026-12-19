@@ -1,39 +1,80 @@
 extends PanelContainer
 ##
 ## "!" modal on the Title Screen: patch notes for the current release.
-## Opened by the "!" button; only shipped features / fixes belong here (no
-## unreleased or future items). Keep VERSION in sync with project.godot
-## `config/version` and add a new section when the next release ships.
+## Opened by the "!" button; only shipped features / fixes belong here.
+##
+## The content lives in res://config/release.json (version, date, sections) so
+## a release only has to edit that one file (tools/release_web.ps1 syncs
+## project.godot config/version and pushes the new Web build). The constants
+## below are only a fallback for a missing/broken release.json.
 ##
 
 signal closed
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
 
-const VERSION := "1.0.0"
-## Compact form shown in the tiny bottom-left corner of the title screen.
-const VERSION_SHORT := "V1.0"
-const BUILD_DATE := "2026-12-19"
-
-const WHATS_NEW := [
-	"7 playable characters — Q special + R ultimate for each",
-	"Breakable city block — buildings, cars and street props",
-	"TRAINING — solo practice; press 1–7 to switch character",
-	"CREATE ROOM / JOIN ROOM — online Battle Royale and Brawl",
-	"Settings — mouse sensitivity, key rebinding, fullscreen, volume",
-	"Custom cursor, pause menu, controls sheet and scoreboard",
-]
-
-const FIXES := [
-	"Ability effects are pre-warmed at match load — first cast no longer hitches on Web",
-	"Cyt's domain dome now physically blocks movement",
-	"Room flow — the host can edit their name; leaving after a match no longer closes the room",
-	"Character select is now training-only in multiplayer",
-	"New loading screen between the menu and the match",
+const RELEASE_PATH := "res://config/release.json"
+const FALLBACK_VERSION := "1.0.0"
+const FALLBACK_DATE := "2026-12-19"
+const FALLBACK_SECTIONS := [
+	{"title": "WHAT'S NEW IN V1.0", "items": [
+		"7 playable characters — Q special + R ultimate for each",
+		"Breakable city block — buildings, cars and street props",
+		"TRAINING — solo practice; press 1–7 to switch character",
+		"CREATE ROOM / JOIN ROOM — online Battle Royale and Brawl",
+		"Settings — mouse sensitivity, key rebinding, fullscreen, volume",
+		"Custom cursor, pause menu, controls sheet and scoreboard",
+	]},
+	{"title": "FIXES", "items": [
+		"Ability effects are pre-warmed at match load — first cast no longer hitches on Web",
+		"Cyt's domain dome now physically blocks movement",
+		"Room flow — the host can edit their name; leaving after a match no longer closes the room",
+		"Character select is now training-only in multiplayer",
+		"New loading screen between the menu and the match",
+	]},
 ]
 
 const SECTION_HEADER_COLOR := Color(1.0, 0.86, 0.38)
 const BODY_COLOR := Color(0.93, 0.95, 0.99)
+
+static var _release: Dictionary = {}
+static var _release_loaded: bool = false
+
+
+## Current release dictionary {version, date, sections}; reads
+## res://config/release.json once, falling back to the constants above.
+static func release() -> Dictionary:
+	if _release_loaded:
+		return _release
+	_release_loaded = true
+	_release = {"version": FALLBACK_VERSION, "date": FALLBACK_DATE, "sections": FALLBACK_SECTIONS}
+	if FileAccess.file_exists(RELEASE_PATH):
+		var f := FileAccess.open(RELEASE_PATH, FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			f.close()
+			if parsed is Dictionary and (parsed as Dictionary).has("version"):
+				var d: Dictionary = parsed as Dictionary
+				var sections: Variant = d.get("sections", [])
+				if sections is Array and (sections as Array).size() > 0:
+					_release = d
+				else:
+					push_warning("InfoPanel: release.json has no sections — using fallback notes")
+	return _release
+
+static func version() -> String:
+	return str(release().get("version", FALLBACK_VERSION))
+
+## Compact form shown in the tiny bottom-left corner of the title screen
+## ("1.1.0" -> "V1.1").
+static func version_short() -> String:
+	var parts: PackedStringArray = version().split(".")
+	if parts.size() >= 2:
+		return "V%s.%s" % [parts[0], parts[1]]
+	return "V" + version()
+
+static func build_date() -> String:
+	return str(release().get("date", FALLBACK_DATE))
 
 
 func _ready() -> void:
@@ -52,13 +93,18 @@ func _ready() -> void:
 	root.add_child(title)
 
 	var version_lbl := Label.new()
-	version_lbl.text = "VERSION %s  ·  BUILD %s" % [VERSION, BUILD_DATE]
+	version_lbl.text = "VERSION %s  ·  BUILD %s" % [version(), build_date()]
 	version_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiStyle.style_label(version_lbl, 18, SECTION_HEADER_COLOR, 6)
 	root.add_child(version_lbl)
 
-	_add_section(root, "WHAT'S NEW IN V1.0", WHATS_NEW)
-	_add_section(root, "FIXES", FIXES)
+	for sec in release().get("sections", []):
+		if not (sec is Dictionary):
+			continue
+		var items: Array = (sec as Dictionary).get("items", [])
+		if items.is_empty():
+			continue
+		_add_section(root, str((sec as Dictionary).get("title", "")), items)
 
 	var close_btn := Button.new()
 	close_btn.text = "BACK"

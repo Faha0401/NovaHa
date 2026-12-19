@@ -1,0 +1,179 @@
+{
+	"general": {
+		"walk_speed": 3.2,
+		"sprint_speed": 6.0,
+		"ground_acceleration": 40.0,
+		"ground_deceleration": 50.0,
+		"air_acceleration": 12.0,
+		"jump_velocity": 5.0,
+		"turn_speed": 12.0,
+		"step_height": 0.3
+	},
+	"camera": {
+		"mouse_sensitivity": 0.0022,
+		"camera_distance": 2.6,
+		"camera_height": 1.35,
+		"first_person_eye_height": 1.15
+	},
+	"pvp": {
+		"max_hp": 100.0,
+		"hit_cooldown": 0.45,
+		"countdown_time": 3.0,
+		"sudden_death_time": 20.0,
+		"zone_tick": 0.25,
+		"zone_dps": 10.0,
+		"zone_start_radius": 20.0,
+		"zone_min_radius": 6.0,
+		"brawl_kill_limit": 15,
+		"brawl_time_limit": 300.0,
+		"brawl_respawn": 3.0,
+		"protect_time": 2.0,
+		"pack_heal": 30.0,
+		"pack_respawn": 20.0,
+		"damage": {
+			"john_cross": 7.0,
+			"yoga_beer": 7.0,
+			"boatship_comb": 7.0,
+			"boatship_comb_spin": 20.0,
+			"fulk_punch": 7.0,
+			"fulk_slam": 12.0,
+			"fulk_ult_slam": 40.0,
+			"kaho_laser": 7.0,
+			"kaho_robot_boom": 25.0,
+			"paksum_envelope": 17.0,
+			"cyt_slam": 7.0,
+			"police_car": 22.0
+		}
+	},
+	"cyt": {
+		"slam_radius": 1.8,
+		"slam_damage": 60.0,
+		"slam_hit_time": 0.65,
+		"special_cooldown": 2.0,
+		"ult_cooldown": 20.0,
+		"car_spawn_distance": 10.0,
+		"car_spawn_delay": 0.25,
+		"domain_radius": 8.0,
+		"domain_duration": 8.0,
+		"ult_speed_mult": 1.3,
+		"ult_twin_car_start_scale": 1.0,
+		"ult_twin_car_min_angle_deg": 35.0,
+		"police_car": {
+			"speed": 34.0,
+			"travel_distance": 45.0,
+			"target_length": 3.8,
+			"hit_radius": 1.0,
+			"hit_damage": 500.0
+		}
+	},
+	"john": {
+		"ult_fly_speed": 3.2,
+		"shield_duration": 5.0,
+		"shield_radius": 1.15,
+		"shield_cooldown": 10.0,
+		"ult_cooldown": 20.0,
+		"cross": {
+			"speed": 13.0,
+			"damage": 60.0,
+			"hit_radius": 0.6,
+			"lifetime": 1.4,
+			"tumble_speed": 10.0
+		},
+		"shield": {
+			"cross_count": 5,
+			"hit_radius": 0.55,
+			"damage": 40.0,
+			"spin_speed": 1.15
+		}
+	},
+	"kaho": {
+		"robot_cooldown": 10.0,
+		"robot_max": 3,
+		"laser_damage": 45.0,
+		"attack_cooldown": 0.25,
+		"laser": {
+			"speed": 21.0,
+			"lifetime": 1.15,
+			"hit_radius": 0.9,
+			"beam_length": 3.2,
+			"beam_width": 0.09
+		},
+		"robot": {
+			"follow_speed": 7.5,
+			"follow_gain": 5.0,
+			"hop_height": 0.16,
+			"hop_rate": 1.5,
+			"min_separation": 1.15,
+			"dash_speed": 15.0,
+			"dash_range": 7.0,
+			"explode_radius": 2.6,
+			"explode_damage": 150.0
+		}
+	},
+	"paksum": {
+		"dash_speed": 18.0,
+		"dash_time": 0.28,
+		"dash_cooldown": 2.5,
+		"ult_speed": 11.0,
+		"ult_side": 2.4,
+		"ult_period": 0.8,
+		"strafe_time": 0.8,
+		"ult_hit_radius": 1.3,
+		"ult_damage": 160.0,
+		"ult_cooldown": 20.0,
+		"envelope_damage": 90.0,
+		"envelope_radius": 1.45
+	},
+	"fulk": {
+		"ult_jump_mult": 3.2,
+		"dash_speed": 36.0,
+		"dash_min_time": 0.04,
+		"dash_max_time": 1.2,
+		"ult_cooldown": 10.0,
+		"ult_slam_cooldown": 1.0,
+		"ult_duration": 5.0,
+		"punch_damage": 110.0,
+		"punch_radius": 1.5,
+		"slam_damage": 140.0,
+		"slam_radius": 2.4,
+		"ult_slam_damage": 230.0,
+		"ult_slam_radius": 4.5
+	},
+	"yoga": {
+		"drink_duration": 5.0,
+		"drink_cooldown": 5.0,
+		"ult_duration": 10.0,
+		"ult_cooldown": 20.0,
+		"vomit_lifetime": 15.0,
+		"vomit_radius": 2.4,
+		"vomit_stun": 3.0,
+		"vomit_damage": 200.0,
+		"vomit_attack_cooldown": 0.4,
+		"beer": {
+			"speed": 14.0,
+			"damage": 60.0,
+			"hit_radius": 0.55,
+			"lifetime": 1.6,
+			"tumble_speed": 11.0,
+			"base_scale": 0.075
+		}
+	},
+	"boatship": {
+		"cola_duration": 3.0,
+		"cola_cooldown": 5.0,
+		"cola_blind": 2.5,
+		"cola_radius_scale": 1.0,
+		"ult_duration": 10.0,
+		"ult_cooldown": 15.0,
+		"spin_radius": 2.6,
+		"spin_damage": 70.0,
+		"spin_cooldown": 0.55,
+		"comb_damage": 40.0,
+		"comb": {
+			"speed": 16.0,
+			"hit_radius": 0.7,
+			"lifetime": 1.4,
+			"tumble_speed": 14.0
+		}
+	}
+}

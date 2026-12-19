@@ -27,6 +27,7 @@ const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
 const KahoRig := preload("res://scripts/characters/kaho_rig.gd")
 const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
+const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
 
 const MODEL_SCALE := 1.75
 const IDLE_CLIP := "generated/Idle"
@@ -274,6 +275,10 @@ func play_action(a: Dictionary) -> void:
 				_action_left = float(_anim.get_animation(clip).length)
 				_anim.play(clip)
 				_anim.speed_scale = 1.0
+			if clip == ATTACK_CLIP or clip == ATTACK_STAND_CLIP:
+				# Wheel-slam wind-up: the caster's red area disc, minus the hit
+				# (the disc lives exactly the wind-up time; r/t travel in the fx).
+				AttackAreaIndicatorScript.spawn_following(self, self, float(a.get("r", 1.8)), 1.0, _visual, float(a.get("t", 0.65)))
 		return
 	if _rig == null:
 		return
@@ -285,7 +290,11 @@ func play_action(a: Dictionary) -> void:
 		"paksum_attack":
 			_rig.call("start_attack")
 		"paksum_dash":
-			_rig.call("start_dash", float(a.get("t", 0.28)))
+			var dash_t: float = float(a.get("t", 0.28))
+			_rig.call("start_dash", dash_t)
+			if bool(a.get("s", false)):
+				# ZONE snake strafe: contact damage follows Paksum -> red disc follows too.
+				AttackAreaIndicatorScript.spawn_following(self, self, float(a.get("r", 1.3)), 0.0, _visual, dash_t)
 		"paksum_ult":
 			_rig.call("start_ult")
 		"paksum_ult_end":
@@ -317,7 +326,7 @@ func play_action(a: Dictionary) -> void:
 		"boatship_spill":
 			_rig.call("start_spill")
 		"boatship_spin":
-			_rig.call("start_spin")
+			_rig.call("start_spin", float(a.get("r", 2.6)))
 		"boatship_ult":
 			_rig.call("start_ult")
 		"boatship_ult_end":
