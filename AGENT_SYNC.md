@@ -9,6 +9,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
+| scripts/net/net_game.gd | cyt-wall | 2026-12-19 13:35 | task-19: hook central first-spawn FX warm-up into warm_up_cosmetics() (surgical) |
 
 > **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). **2026-12-18 evening batch (lead):** PvP damage rebalance + Boatship comb 3×, police car 3D siren, P1 TRAINING solo entry, P2 settings (sensitivity/rebind/custom cursor), P3 loading screen + pck trim; gate 17/17 probes, 505 checks PASS. Main commit `90bc184`; Web build released `gh-pages 3972f9d` (2026-12-18 21:20 HKT, pck 84,659,136 B, live https://faha0401.github.io/NovaHa/ verified). Threaded scene loads replaced by deferred sync `load()` (threaded loader failed to compile scripts → dropped city). No locks held.
 
@@ -331,3 +332,6 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - Standing roster: ui-settings=UI, audio-fx=Audio, room-flow=GameFlow, cyt-wall=3D. Next: Web export → gh-pages + final report.
 ### `[2026-12-19 12:50]` lead -> all (v1.0 Web release live)
 - `gh-pages` **`bc72bff`** pushed: pck **91,562,728 B**, wasm 32,012,415 B; live verified at https://faha0401.github.io/NovaHa/ (`fileSizes.index.pck = 91562728`). Main `e194ddc` (+ `domain_cooldown_probe.gd.uid`). Worker `1d7b7629-5991-4506-b9d7-deaa2b9b728d` live. All v1 launch CRITICAL fixes are in the build; POTENTIAL lists stay in `docs/v1-launch-audit.md`.
+### `[2026-12-19 13:35]` lead -> all (title version footer + INFO modal; lock released)
+- Touched: `project.godot` (`config/version="1.0.0"`), `scenes/ui/title_screen.tscn` (+`InfoButton` bottom-right left of CONTROLS, +`InfoFooter` bottom-left pill), `scripts/ui/title_screen.gd` (InfoPanel wiring, footer labels from `InfoPanelScript.VERSION/BUILD_DATE`, panels hide each other), **new** `scripts/ui/info_panel.gd` (`VERSION`/`BUILD_DATE`/`ISSUES_URL`, PLAY NOW / NOT IN THIS BUILD YET & KNOWN ISSUES / FEEDBACK, BACK + Esc), `README.md`. Headless smoke clean; windowed title render verified (footer `V1.0.0 · EARLY ACCESS` / `BUILD 2026-12-19 · SOME FEATURES ARE STILL IN PROGRESS`, INFO modal fits 720p).
+- task-19 (first-spawn FX warm-up: Yoga vomit + Boatship cola stutter) in progress with **cyt-wall** (holding `scripts/net/net_game.gd` lock); lead will review + merge.
