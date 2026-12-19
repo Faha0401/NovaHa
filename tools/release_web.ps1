@@ -232,6 +232,20 @@ if (-not $SkipPush -and ($Backend -eq "cloudflare" -or $Backend -eq "both")) {
 	if (($env:PATH -split ';') -notcontains $nodeBin) { $env:PATH = "$nodeBin;$env:PATH" }
 	$webDir = Join-Path $Root "server\web"
 	if (-not (Test-Path -LiteralPath (Join-Path $webDir "wrangler.toml"))) { Fail "server/web/wrangler.toml is missing" }
+	# One-time: make sure the R2 bucket exists (creates it on the first run).
+	$listOut = & $npx --yes $wranglerPkg r2 bucket list 2>&1 | ForEach-Object { "$_" }
+	$listText = $listOut -join "`n"
+	if ($listText -notmatch "novaha-web") {
+		if ($listText -match "10042|enable R2") {
+			Fail "R2 is not enabled on this Cloudflare account — enable R2 in the dashboard (R2 Object Storage -> Enable), then re-run."
+		}
+		$mkOut = & $npx --yes $wranglerPkg r2 bucket create novaha-web 2>&1 | ForEach-Object { "$_" }
+		if (($mkOut -join "`n") -notmatch "Created bucket|already exists") {
+			Write-Host ($mkOut -join "`n")
+			Fail "could not create R2 bucket novaha-web — is R2 enabled on the Cloudflare account?"
+		}
+		Write-Host "[release] created R2 bucket novaha-web"
+	}
 	# All non-import files in export/web go to the bucket root under the same names.
 	$files = Get-ChildItem -LiteralPath $outDir -File | Where-Object { $_.Extension -ne ".import" }
 	foreach ($f in $files) {
