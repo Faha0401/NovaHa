@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Publish a new NovaHa Web release to GitHub Pages.
+  Publish a new NovaHa Web release to GitHub Pages and/or Cloudflare Workers.
 
 .DESCRIPTION
   One command for "edit locally -> ship a new version":
@@ -9,9 +9,15 @@
        the same release.json at runtime).
     2. Exports the Web build (temporarily disabling the editor-only Godot MCP
        bridge, restoring project.godot afterwards).
-    3. Copies export/web into the gh-pages branch (temporary worktree), commits
-       it as "Web build: vX.Y.Z ..." and pushes it.
-    4. Prints the live URL and the shipped file sizes.
+    3. Publishes the build:
+       - github:     copies export/web into the gh-pages branch (temporary
+                     worktree), commits it as "Web build: vX.Y.Z ..." and pushes.
+       - cloudflare: uploads export/web to the R2 bucket `novaha-web` and
+                     deploys the `server/web` Worker (which streams the build
+                     from R2; no 25 MiB per-file limit, unlike Workers static
+                     assets / Pages). Needs `wrangler login` and R2 enabled.
+       - both:       does both.
+    4. Prints the live URL(s) and the shipped file sizes.
 
   Before running: edit config/release.json (version, date, sections) + any
   code/content, commit and push `main`, then run this script from a clean
@@ -22,11 +28,14 @@
   Path to the Godot 4.x console/editor executable. Defaults to
   $env:NOVAHA_GODOT, then the Steam install path, then `godot` on PATH.
 
+.PARAMETER Backend
+  github (default) | cloudflare | both — where to publish the Web build.
+
 .PARAMETER SkipExport
   Re-push the existing export/web folder without re-exporting.
 
 .PARAMETER SkipPush
-  Export only; do not touch the gh-pages branch.
+  Export only; do not publish anywhere.
 
 .PARAMETER AllowDirty
   Allow running with uncommitted changes (not recommended: the Web build is
@@ -34,9 +43,13 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File tools\release_web.ps1
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools\release_web.ps1 -Backend both
 #>
 param(
 	[string]$Godot = "",
+	[ValidateSet("github", "cloudflare", "both")]
+	[string]$Backend = "github",
 	[switch]$SkipExport,
 	[switch]$SkipPush,
 	[switch]$AllowDirty
@@ -149,8 +162,8 @@ foreach ($need in @("index.html", "index.js", "index.wasm", "index.pck")) {
 }
 $pckSize = (Get-Item -LiteralPath $pckPath).Length
 
-# --- 4. publish to gh-pages -------------------------------------------------
-if (-not $SkipPush) {
+# --- 4. publish: GitHub Pages ------------------------------------------------
+if (-not $SkipPush -and $Backend -ne "cloudflare") {
 	# git writes progress/warnings to stderr; Windows PowerShell 5.1 with
 	# ErrorActionPreference=Stop turns redirected stderr into a terminating
 	# "NativeCommandError" (seen on git fetch). Every step below checks
@@ -199,7 +212,47 @@ if (-not $SkipPush) {
 	if ($pushed) { Write-Host "[release] published -> https://faha0401.github.io/NovaHa/" }
 }
 
+# --- 5. publish: Cloudflare Worker + R2 -------------------------------------
+# The build (index.pck ~90 MB, index.wasm ~32 MB) is larger than the 25 MiB
+# per-file hard limit of Workers static assets / Pages, so the Worker
+# `novaha-web` streams every file straight from the R2 bucket `novaha-web`
+# (see server/web). Uploading + deploying is one command per file + one deploy.
+if (-not $SkipPush -and ($Backend -eq "cloudflare" -or $Backend -eq "both")) {
+	$ErrorActionPreference = "Continue"
+	$wranglerPkg = "wrangler@4.173.1"
+	$npx = $null
+	$nodeCandidates = @()
+	if ($env:APPDATA) { $nodeCandidates += (Join-Path $env:APPDATA "fnm\node-versions\v26.15.0\installation\npx.cmd") }
+	$cmd = Get-Command npx -ErrorAction SilentlyContinue
+	if ($cmd) { $nodeCandidates += $cmd.Source }
+	$npx = $nodeCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+	if (-not $npx) { Fail "npx not found — install Node.js (or set it on PATH) to publish to Cloudflare" }
+	$webDir = Join-Path $Root "server\web"
+	if (-not (Test-Path -LiteralPath (Join-Path $webDir "wrangler.toml"))) { Fail "server/web/wrangler.toml is missing" }
+	# All non-import files in export/web go to the bucket root under the same names.
+	$files = Get-ChildItem -LiteralPath $outDir -File | Where-Object { $_.Extension -ne ".import" }
+	foreach ($f in $files) {
+		$out = & $npx --yes $wranglerPkg r2 object put ("novaha-web/{0}" -f $f.Name) --file $f.FullName --remote 2>&1 | ForEach-Object { "$_" }
+		$ok = ($out -join "`n")
+		if ($ok -notmatch "Upload complete") {
+			Write-Host $ok
+			Fail "R2 upload failed for $($f.Name) — is R2 enabled in the Cloudflare dashboard and are you logged in (wrangler login)?"
+		}
+		Write-Host "[release] R2 <- $($f.Name) ($($f.Length) bytes)"
+	}
+	Push-Location $webDir
+	try {
+		$depOut = & $npx --yes $wranglerPkg deploy 2>&1 | ForEach-Object { "$_" }
+	} finally {
+		Pop-Location
+	}
+	Write-Host ($depOut -join "`n")
+	if (($depOut -join "`n") -notmatch "Deployed") { Fail "wrangler deploy failed" }
+	Write-Host "[release] published -> https://novaha-web.novaha.workers.dev/"
+}
+
 Write-Host ""
-Write-Host "[release] DONE  v$ver ($date)  main $mainHash  index.pck=$pckSize bytes" -ForegroundColor Green
-Write-Host "[release] GitHub Pages needs ~30-60 s to serve the new index.pck."
+Write-Host "[release] DONE  v$ver ($date)  main $mainHash  index.pck=$pckSize bytes  backend=$Backend" -ForegroundColor Green
+if (-not $SkipPush -and $Backend -ne "cloudflare") { Write-Host "[release] GitHub Pages needs ~30-60 s to serve the new index.pck." }
+if (-not $SkipPush -and $Backend -ne "github") { Write-Host "[release] Cloudflare Worker / R2 is updated immediately (cache is no-cache + ETag)." }
 Write-Host "[release] Reminder: record the release in AGENT_SYNC.md and push main."

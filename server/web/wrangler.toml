@@ -1,0 +1,12 @@
+name = "novaha-web"
+main = "src/index.js"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+# Web build files (index.html, index.js, index.wasm, index.pck, ...) live in
+# this R2 bucket. Cloudflare's static-asset / Pages products cap a single file
+# at 25 MiB; the Godot build (index.pck ~92 MB, index.wasm ~32 MB) is above
+# that, so the Worker streams them straight out of R2 instead.
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "novaha-web"
