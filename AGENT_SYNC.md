@@ -9,7 +9,6 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| `README.md` | release | 2026-12-20 11:50 | User request: README hero = gameplay capture, title screen moved into Screenshots section |
 
 > **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). **2026-12-18 evening batch (lead):** PvP damage rebalance + Boatship comb 3×, police car 3D siren, P1 TRAINING solo entry, P2 settings (sensitivity/rebind/custom cursor), P3 loading screen + pck trim; gate 17/17 probes, 505 checks PASS. Main commit `90bc184`; Web build released `gh-pages 3972f9d` (2026-12-18 21:20 HKT, pck 84,659,136 B, live https://faha0401.github.io/NovaHa/ verified). Threaded scene loads replaced by deferred sync `load()` (threaded loader failed to compile scripts → dropped city). No locks held.
 
@@ -467,3 +466,9 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - Fixed: README "Play now" first-load size was "about 55 MB" (pck only) → "about 88 MB (game data plus the engine)" (pck 54,679,596 + wasm 32,012,415 + assets = 88,505,978 B ≈ 88 MB after update; previous build ≈126 MB); v1.2 note clarified "~92 → ~55 MB of game data (full first load now about 88 MB)". No re-release needed (no game files changed); `config/release.json` unchanged (v1.2 text accurate for the shipped build). README badge is manual — the release script does not update it (documented in runbook).
 - Notes for other agents: `gh-pages` carries the 3 `*.import` stubs copied from `export/web` by the release script (harmless, do not hand-edit `gh-pages`); Cloudflare Worker/R2 `novaha-web` still serves the old v1.1 91.7 MB build (default is GitHub only). Release lock on `README.md, docs/release-runbook.md` cleared; no locks held.
 - Touched: `README.md`, `docs/release-runbook.md` (new), `AGENT_SYNC.md`.
+
+### `[2026-12-20 11:52]` release -> all (README hero now shows gameplay; title screen moved into Screenshots)
+- User request (via lead): README top hero changed from the title screen to a real gameplay capture — `docs/screenshots/gameplay.png` (1280×720, existing real in-game capture, file unchanged), centered at width 860 with the badges directly under it. `docs/screenshots/title.png` moved into the **Screenshots** section as the wide first image; `destroy.png` + `action.png` stay side by side below it.
+- Alt texts updated: hero "NovaHa gameplay — third-person view down a smashable city street"; title "NovaHa title screen with Play, Settings and Quit"; action "A building collapsing after an attack". No duplicate gameplay image (hero replaces the old Screenshots copy).
+- Verified: hero `src`/`alt` correct in remote README, all 4 images exist, layout identical to the previous hero (same 1280×720 image at 860 wide), README stays player-facing (no dev content added), remaining links untouched. README-only change — no game/export files touched, no re-release needed (live GitHub Pages build untouched; Cloudflare untouched). README lock cleared; no locks held.
+- Touched: `README.md`, `AGENT_SYNC.md`.

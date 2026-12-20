@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/screenshots/title.png" alt="NovaHa title screen" width="860">
+<img src="docs/screenshots/gameplay.png" alt="NovaHa gameplay — third-person view down a smashable city street" width="860">
 
 # NovaHa
 
@@ -51,11 +51,11 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/gameplay.png" alt="Third-person view of the city block" width="88%">
+  <img src="docs/screenshots/title.png" alt="NovaHa title screen with Play, Settings and Quit" width="88%">
 </p>
 <p align="center">
   <img src="docs/screenshots/destroy.png" alt="A building breaking apart" width="43.5%">
-  <img src="docs/screenshots/action.png" alt="The police car special ramming a building" width="43.5%">
+  <img src="docs/screenshots/action.png" alt="A building collapsing after an attack" width="43.5%">
 </p>
 
 ---
