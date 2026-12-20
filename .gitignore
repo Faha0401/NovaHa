@@ -45,3 +45,7 @@ server/web/.wrangler/
 /docs/web-optimization.md
 /docs/v1-launch-audit.md
 /docs/pvp-design-fill-in.md
+/release.cmd
+/release.sh
+/release_cf.cmd
+/release_both.cmd
