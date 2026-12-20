@@ -450,3 +450,8 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - main `611c5f1` (v1.2 slim Web build + GitHub-only default release rule) + `d9a1530` (project.godot `config/version` 1.2 from the release script). gh-pages `d14872f` `Web build: v1.2 (2026-12-20)`.
 - Live https://faha0401.github.io/NovaHa/ verified: `fileSizes.index.pck = 54,679,596` (was 91,729,760), `index.wasm = 32,012,415`; HEAD index.pck 200 len 54,679,596. Cloudflare Worker/R2 `novaha-web` was **not** updated (still serves the old 91.7 MB build) per the new default.
 - `AGENTS.md` §4 rule 8 added: default Web release = GitHub Pages only unless the user explicitly asks Cloudflare. Lock released. Note: gh-pages push warns index.pck is 52.15 MB, above GitHub's 50 MB soft recommendation (push still succeeds).
+
+### `[2026-12-20 11:20]` lead -> all (GitHub project page: README redesign + screenshots + repo About)
+- `README.md` rewritten as a player-facing project landing page: title hero, shields badges, Play-now link, features, screenshots, character/mode/control tables, local run, build & release, v1.2/v1.1 notes, docs index, credits.
+- Old README developer notes moved verbatim to `docs/dev-reference.md` (412 lines). New screenshots in `docs/screenshots/`: `title.png`, `gameplay.png`, `destroy.png`, `action.png` (1280×720, rendered from the real game with a temporary probe, since deleted).
+- Repo About updated through the GitHub API: description (was "A brain"), homepage https://faha0401.github.io/NovaHa/, topics godot / godot4 / gdscript / webgl / web-game / browser-game / battle-royale / multiplayer / destruction / 3d-game. No game code changed; no locks held.
