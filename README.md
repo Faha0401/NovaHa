@@ -12,7 +12,7 @@
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
 
-*Seven playable characters · eight breakable buildings · every car, crate and streetlight can be smashed*
+*Seven playable characters · buildings · every car, crate and streetlight can be smashed*
 
 </div>
 
