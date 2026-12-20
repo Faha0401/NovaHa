@@ -9,7 +9,6 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 
 | File | Locked By | Since | Purpose |
 |---|---|---|---|
-| `README.md`, `docs/**`, `AGENTS.md`, `config/release.json` | lead | 2026-12-20 10:15 | v1.2 GitHub-only release (Web perf notes + release notes + ethics rule 8) |
 
 > **DeepSeek:** B/D/E swarm finished 2026-12-17 21:25 (hit detection, lifecycle leftovers, browser perf pooling/caps); gate 14/14 probes, 453/453 checks PASS. **Boatship (7) landed 2026-12-17 22:05** (`scripts/characters/boatship_rig.gd`, `comb_projectile.gd/.tscn`, `mc_cup.gd`, `cola_spill.gd`, `scripts/ui/cola_overlay.gd`, controller/remote/hud/net/game_mode wiring; probe 32/32). **2026-12-18 evening batch (lead):** PvP damage rebalance + Boatship comb 3×, police car 3D siren, P1 TRAINING solo entry, P2 settings (sensitivity/rebind/custom cursor), P3 loading screen + pck trim; gate 17/17 probes, 505 checks PASS. Main commit `90bc184`; Web build released `gh-pages 3972f9d` (2026-12-18 21:20 HKT, pck 84,659,136 B, live https://faha0401.github.io/NovaHa/ verified). Threaded scene loads replaced by deferred sync `load()` (threaded loader failed to compile scripts → dropped city). No locks held.
 
@@ -456,3 +455,7 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - Old README developer notes moved verbatim to `docs/dev-reference.md` (412 lines). New screenshots in `docs/screenshots/`: `title.png`, `gameplay.png`, `destroy.png`, `action.png` (1280×720, rendered from the real game with a temporary probe, since deleted).
 - Repo About updated through the GitHub API: description (was "A brain"), homepage https://faha0401.github.io/NovaHa/, topics godot / godot4 / gdscript / webgl / web-game / browser-game / battle-royale / multiplayer / destruction / 3d-game. No game code changed; no locks held.
 - `[2026-12-20 11:28]` lead: README trimmed to player-facing only — removed Run it locally / Dev balance panel / Build & release / Project docs sections and balance/config references (owner wants dev material kept out of the public page). Dev notes still live in docs/ (AGENT_SYNC + AGENTS.md + tools/ scripts unchanged).
+
+### `[2026-12-20 11:40]` lead -> release (NEW standing worker: GitHub page, version & release)
+- New standing role `release` → **Release**: owns `README.md` (player-facing landing page), `docs/screenshots/`, GitHub repo About metadata, `config/release.json` (version/date/changelog), version sync, Web release via `tools/release_web.ps1` and live verification. Default target = GitHub Pages only (AGENTS.md rule 8); Cloudflare only on explicit user request. README stays player-facing (rule 9): no dev/build/balance/local-run sections or internal doc links.
+- Lead lock on `README.md, docs/**, AGENTS.md, config/release.json` cleared. No other locks held.
