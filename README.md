@@ -40,12 +40,11 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 
 ## Features
 
-- 💥 **A city block you can actually level.** Buildings A–H are pre-fractured in Blender into cell-fractured shards with solid concrete cut faces and interior floor slabs. Hit a wall and the pieces break loose as debris and the slabs above come tumbling down. Cars, crates, benches, fences, trees, lamps and traffic lights break too — everything with real trimesh colliders, so you walk *through* the holes you make.
+- 💥 **A city block you can actually level.** Buildings A–H are pre-fractured into chunky shards with solid concrete cut faces and interior floor slabs. Hit a wall and the pieces break loose as debris while the slabs above come tumbling down. Cars, crates, benches, fences, trees, lamps and traffic lights break too — and you can walk *through* the holes you make.
 - 🎭 **Seven playable characters, each with a special and an ultimate.** From a face-covered domain expansion and a cross shield to spider-bots, a giant comb spin, cola puddles and a Hulk that jumps 13 m into the air.
-- 🌐 **Online multiplayer.** Create a room, pick your character, ready up, and the host starts the match. A lightweight WebSocket room relay handles lobbies and host-authoritative netcode; on desktop a local room server starts by itself for LAN play.
+- 🌐 **Online multiplayer.** Create a room, pick your character, ready up, and the host starts the match. The same city block also runs natively on desktop with local-room play for two players on one network.
 - 🕹️ **Built to feel good.** Custom in-game cursor, rebindable keys, mouse sensitivity, volume sliders, fullscreen, third- and first-person cameras, scoreboard, kill feed, hit markers, red damage vignette, automatic pause if the browser steals the pointer, 3 illustrated loading backgrounds with tips, and patch notes built into the title screen.
-- 🛠️ **Numbers without touching code.** Every tunable lives in [`config/balance.json`](config/balance.json) (damage, cooldowns, movement, radii, speed, …). Desktop debug builds get an **F9** balance panel that applies edits live and saves straight back to `res://config/balance.json`.
-- 🌍 **Runs where you are.** Godot 4.8 with the GL Compatibility (WebGL2) renderer; the same project runs as a native desktop game and a Web export.
+- 🌍 **Runs where you are.** Playable in the browser and as a native desktop game (Windows, macOS, Linux).
 
 ---
 
@@ -86,80 +85,26 @@ Each character also has a normal attack tied to left click — the classics: whe
 | **Brawl** | Online deathmatch — first to 15 eliminations or highest score at 5:00. Quick respawns with brief protection. |
 
 - **Rooms:** the title screen **PLAY → CREATE ROOM / JOIN ROOM** flow handles the lobby (room code, owner can edit their name, character pick, ready, host-only mode picker). Matches end on a VICTORY / DEFEAT screen with the final standings. If the room owner leaves, everyone returns to the title. Leaving after a match no longer closes the room.
-- **Online relay:** the browser connects to the deployed Cloudflare Worker room server at `wss://novaha-room-server.novaha.workers.dev`. Run your own copy from [`server/worker`](server/worker) with `npx wrangler deploy`.
-- **Play with friends on one Wi-Fi:** run `powershell -ExecutionPolicy Bypass -File tools\host_multiplayer.ps1` — it starts the room server, serves the Web build and prints a LAN link. Over the internet, `tools\host_multiplayer_public.ps1` adds a Cloudflare Tunnel and prints one shareable link.
-- **Desktop / local dev:** on desktop the room server starts embedded in-process the first time you connect to the default `ws://127.0.0.1:7777`, so two editor windows can play together with zero setup. Standalone: `godot --headless --path . res://scenes/net/room_server.tscn -- --port=7777`.
+- **Online & LAN:** Create Room / Join Room works over the internet out of the box. On desktop the same city block runs natively with local-room play for two players on one network.
 
 ---
 
-## Run it locally
-
-1. Install **Godot 4.8** (standard build, *not* .NET).
-2. Open `project.godot` and press **F5**.
-
-The project uses the **GL Compatibility** renderer (WebGL2) and **Jolt Physics** on purpose — the game has to run in a browser, so don't switch renderers. The city is a normal editable scene: [`scenes/world/city.tscn`](scenes/world/city.tscn), instanced under `Main/Level/City` in [`scenes/main.tscn`](scenes/main.tscn).
-
-```powershell
-# Full test suite (net, sfx, perf, desync, PvP, lifecycle, world probes) — ~2-4 min
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\run_pvp_checks.ps1
-```
-
-A complete developer reference — every rig, ability, asset pipeline, SFX hook, physics layer and debug recipe — lives in [`docs/dev-reference.md`](docs/dev-reference.md).
-
-### Dev balance panel (desktop only)
-
-Press **F9** in a desktop debug build (or run with `--dev-balance`). Values apply live; **SAVE TO res://** writes `config/balance.json`. The panel is stripped from Web builds and never shipped. The same numbers can be edited directly in [`config/balance.json`](config/balance.json).
-
----
-
-## Build & release
-
-```powershell
-# Windows: edit config/release.json (version, date, changelog) + your changes, then:
-.\release.cmd            # GitHub Pages only (default)
-.\release_cf.cmd         # Cloudflare Worker + R2 only
-.\release_both.cmd       # both
-```
-
-`tools\release_web.ps1` (bash twin: `bash release.sh`) auto-commits and pushes pending changes to `main`, syncs `project.godot`'s `config/version`, runs the Web export, publishes and prints the live URL. **The default target is GitHub Pages only** — Cloudflare is used only when explicitly requested.
-
-The changelog shown under the title screen's **!** button is read at runtime from [`config/release.json`](config/release.json), so every version carries its own patch notes.
-
-### Release notes
+## Release notes
 
 **v1.2 — 2026-12-20**
-- Web build slimmed from ~92 MB to ~55 MB: the 26 fractured city models share one texture, character textures downscaled to 1024 px.
-- Building collision shapes are cached and shared; the title backdrop skips collider construction.
-- Faster first load on slow connections — gameplay unchanged.
+- Web build slimmed from ~92 MB to ~55 MB — faster first load on slow connections; gameplay unchanged.
 
 **v1.1 — 2026-12-19**
-- All gameplay numbers in one balance file, with a local F9 balance editor.
 - Cyt's ultimate calls **two** police cars and Cyt moves faster inside the domain; Fulk's ultimate slam got a short cooldown.
 - Soft red ground markers show the hit area of area attacks.
-- Ring damage plays its hurt sound once per hit; title version and patch notes come from the release file.
-
----
-
-## Project docs
-
-| Document | What's in it |
-|---|---|
-| [Game design doc](docs/NovaHa-GDD.md) | The original design: world, characters, abilities, modes |
-| [PvP specification](docs/pvp-spec.md) | Match rules, damage tables, zones, respawns, HUD |
-| [Multiplayer plan](docs/multiplayer-plan.md) | Room layer, host-authoritative sync, protocol, test recipes |
-| [Asset pipeline](docs/asset-pipeline.md) | Blender fracture pipelines, character rigs, 3D skill icons, capture studio |
-| [Web optimization](docs/web-optimization.md) | Performance measurements, load-time findings, web export gotchas |
-| [v1 launch audit](docs/v1-launch-audit.md) | The v1.0 launch audit — critical issues and follow-ups |
-| [Developer reference](docs/dev-reference.md) | The deep-dive developer notes (rigs, SFX hooks, layers, folder map) |
-| [Agent onboarding](docs/agent-onboarding.md) | How contributors/agents work here: board, locks, verification |
+- Ring damage plays its hurt sound once per hit.
 
 ---
 
 ## Credits
 
-- **Game, code, characters, sound and music:** Faha0401 — the audio assets were provided by the project owner; source file mapping is in [`assets/audio/CREDITS.md`](assets/audio/CREDITS.md).
-- **UI font:** Kaph (see [`assets/fonts/Kaph_License.txt`](assets/fonts/Kaph_License.txt)).
-- **Engine:** [Godot Engine 4.8](https://godotengine.org) (MIT). 3D tools: Blender.
-- **Built with** GDScript, Blender cell fracture, Jolt Physics and Cloudflare Workers.
+- **Game, code, characters, sound and music:** Faha0401.
+- **UI font:** Kaph (see `assets/fonts/Kaph_License.txt`).
+- **Engine:** Godot Engine 4.8 (MIT). 3D tools: Blender.
 
 No open-source license has been chosen yet — © 2026 Faha0401. Everything in this repository is the author's work unless noted otherwise.
