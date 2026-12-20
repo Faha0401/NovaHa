@@ -1,5 +1,8 @@
 # NovaHa — Multiplayer Plan (casual 1v1 → 2–4 players, web-friendly, no paid server)
 
+> Note: the test harnesses mentioned below (`tools/...`) live in the private development workspace and are not included in this repository.
+
+
 Status: **room/lobby layer implemented** (section 7, 2026-12-16). Combat sync / GameMode / match flow still plan only. Written 2026-12-15.
 
 ## 0. Goals & constraints

@@ -6,7 +6,8 @@
 
 **A 3D multiplayer battle royale in one small, smashable city block — right in your browser.**
 
-[![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-faha0401.github.io%2FNovaHa-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
+[![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
+[![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
 [![Version](https://img.shields.io/badge/version-1.2-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
@@ -20,7 +21,13 @@
 
 ## Play now
 
-**[▶ faha0401.github.io/NovaHa](https://faha0401.github.io/NovaHa/)** — free, runs in the browser, nothing to install.
+Two mirrors, same current release:
+
+**[▶ GitHub Pages — faha0401.github.io/NovaHa](https://faha0401.github.io/NovaHa/)**
+
+**[▶ Cloudflare — novaha-web.novaha.workers.dev](https://novaha-web.novaha.workers.dev/)**
+
+Free, runs in the browser, nothing to install.
 
 Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load the game downloads about **88 MB** (game data plus the engine) and builds the city — give it a moment. Press **F11** for fullscreen so the browser's `Esc` does not release the mouse pointer.
 
@@ -107,4 +114,4 @@ Each character also has a normal attack tied to left click — the classics: whe
 - **UI font:** Kaph (see `assets/fonts/Kaph_License.txt`).
 - **Engine:** Godot Engine 4.8 (MIT). 3D tools: Blender.
 
-No open-source license has been chosen yet — © 2026 Faha0401. Everything in this repository is the author's work unless noted otherwise.
+Released under the [MIT License](LICENSE) — © 2026 Faha0401.

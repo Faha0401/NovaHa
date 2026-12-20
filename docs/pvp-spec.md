@@ -1,5 +1,8 @@
 # NovaHa PvP — Final spec (from `pvp-design-fill-in.md` answers)
 
+> Note: the test harnesses mentioned below (`tools/...`) live in the private development workspace and are not included in this repository.
+
+
 This is the working contract for Phase 2/3. Filled answers are from the user's
 form reply (2026-12-16). Items marked **[assumed]** are my defaults where the
 form left a number open — tell me if you want them changed.

@@ -33,19 +33,11 @@ server/web/.wrangler/
 # Wrangler local state at the repo root
 .wrangler/
 
-# Local-only release / deployment / hosting ops (kept on the dev machine, not in the public repo)
-/release.cmd
-/release.sh
-/release_cf.cmd
-/release_both.cmd
-/tools/release_web.ps1
-/tools/release_web.sh
-/tools/host_multiplayer.ps1
-/tools/host_multiplayer_public.ps1
-/tools/worker_roomflow_test.mjs
-/docs/release-runbook.md
-/docs/web-optimization.md
-/docs/v1-launch-audit.md
-/docs/pvp-design-fill-in.md
-/server/web/wrangler.toml
-/server/worker/wrangler.toml
+# Internal dev tooling / agent coordination / backend source: kept on the dev machine only
+/tools/
+/AGENTS.md
+/AGENT_SYNC.md
+/server/
+/docs/agent-onboarding.md
+/docs/dev-reference.md
+/docs/asset-pipeline.md
