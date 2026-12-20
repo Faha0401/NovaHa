@@ -41,3 +41,7 @@ server/web/.wrangler/
 /docs/agent-onboarding.md
 /docs/dev-reference.md
 /docs/asset-pipeline.md
+/docs/release-runbook.md
+/docs/web-optimization.md
+/docs/v1-launch-audit.md
+/docs/pvp-design-fill-in.md
