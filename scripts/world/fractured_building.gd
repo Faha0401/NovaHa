@@ -68,6 +68,17 @@ var _world_bounds: AABB = AABB()
 ## the 18-24 shard meshes of an intact building/object cost one draw instead of
 ## dozens (web perf: intact city was 2.4k shard meshes / 15k draw calls).
 static var _merged_cache: Dictionary = {}
+## Screens that only show the city as a backdrop (the title screen) set this
+## to false around adding `city.tscn`: shard colliders are the slowest part of
+## building the city and a backdrop never needs physics. Restore it to true
+## right after the add so the match still gets its colliders.
+static var build_colliders: bool = true
+## Mesh resource id -> triangle count and collider shape. City instances share
+## their Mesh resources (3058 MeshInstance3D -> 684 unique meshes, 2489 shard
+## colliders), so the face scan and shape build run once per unique shard mesh
+## instead of once per placed shard.
+static var _face_count_cache: Dictionary = {}
+static var _shape_cache: Dictionary = {}
 var _intact_view: MeshInstance3D = null
 ## Shared across every building so one explosion that breaks several walls
 ## plays a single crash instead of stacking one per building.
@@ -149,7 +160,11 @@ func _collect_shards() -> void:
 		if view.name == "IntactMesh":
 			continue
 		views.append(view)
-		total_faces += view.mesh.get_faces().size() / 3
+		var fc: int = _face_count_cache.get(view.mesh.get_instance_id(), -1)
+		if fc < 0:
+			fc = view.mesh.get_faces().size() / 3
+			_face_count_cache[view.mesh.get_instance_id()] = fc
+		total_faces += fc
 	var use_convex: bool = views.size() > 0 and total_faces / views.size() > convex_hull_avg_tris
 	var xfs: Array[Transform3D] = []
 	for view in views:
@@ -161,30 +176,37 @@ func _collect_shards() -> void:
 		shard.bounds = xf * view.mesh.get_aabb()
 		shard.center = shard.bounds.get_center()
 
-		# Collider as a child of the mesh so it inherits the mesh's transform
-		# (the shard mesh is in its own local space). Dense meshes use a convex
-		# hull (GodotPhysics capsule-vs-trimesh tests every triangle: the truck
-		# is ~436 ms/frame intact); low-poly pieces keep an exact trimesh so
-		# concave parts (lamp arms, traffic lights, building back walls) do not
-		# become invisible blocks.
-		var body := StaticBody3D.new()
-		body.name = "ShardCollider"
-		if grass:
-			body.add_to_group("grass_surface")
-		body.collision_layer = 16  # Destructible
-		body.collision_mask = 0
-		var col := CollisionShape3D.new()
-		var shape: Shape3D
-		if use_convex:
-			shape = view.mesh.create_convex_shape()
+		if build_colliders:
+			# Collider as a child of the mesh so it inherits the mesh's
+			# transform (the shard mesh is in its own local space). Dense
+			# meshes use a convex hull (GodotPhysics capsule-vs-trimesh tests
+			# every triangle: the truck is ~436 ms/frame intact); low-poly
+			# pieces keep an exact trimesh so concave parts (lamp arms,
+			# traffic lights, building back walls) do not become invisible
+			# blocks. The shape is shared per mesh resource (see _shape_cache)
+			# so every instance of a scene reuses the one built above.
+			var body := StaticBody3D.new()
+			body.name = "ShardCollider"
+			if grass:
+				body.add_to_group("grass_surface")
+			body.collision_layer = 16  # Destructible
+			body.collision_mask = 0
+			var col := CollisionShape3D.new()
+			var shape_key := "%d:%s" % [view.mesh.get_instance_id(), "c" if use_convex else "t"]
+			var shape: Shape3D = _shape_cache.get(shape_key, null)
 			if shape == null:
-				shape = view.mesh.create_trimesh_shape()
-		else:
-			shape = view.mesh.create_trimesh_shape()
-		col.shape = shape
-		body.add_child(col)
-		view.add_child(body)
-		shard.collider = body
+				if use_convex:
+					shape = view.mesh.create_convex_shape()
+					if shape == null:
+						shape = view.mesh.create_trimesh_shape()
+				else:
+					shape = view.mesh.create_trimesh_shape()
+				if shape != null:
+					_shape_cache[shape_key] = shape
+			col.shape = shape
+			body.add_child(col)
+			view.add_child(body)
+			shard.collider = body
 		_shards.append(shard)
 	_build_intact_visual(views, xfs, total_faces)
 	if not _shards.is_empty():

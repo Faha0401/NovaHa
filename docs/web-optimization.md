@@ -195,3 +195,32 @@ any new Shader variant compiles once on Web (cannot be avoided, only amortized).
 - Web `Fast Web GFX` still renders 3D at `scaling_3d_scale = 0.78` (bilinear) +
   MSAA off; keep in mind raising it to 0.85–1.0 on capable GPUs would also
   sharpen textures (cost: more fill).
+
+
+## 9. Round 2 — Web load-time investigation (2026-12-20)
+
+User report: the Web build takes "a whole minute" on Windows vs ~15 s on a Mac.
+Measured in headless Chrome on the dev PC (GPU / ANGLE D3D11, RTX 3060; local HTTP server, no CDN):
+
+| build | title ready | main.tscn (TRAINING) ready | index.pck |
+|---|---|---|---|
+| before | 43.0 s | 64.3 s | 91.7 MB |
+| after slimming | ~38–41 s | ~58–64 s | 54.7 MB |
+
+Engine start itself is 1–6 s (wasm fetch/compile + pck download: 0.65 s for the slimmed pck).
+
+Per-frame timing in the title screen after the slimming (temporary console probes, since removed):
+- first title frame (UI + character + camera) **8.3 s**; the frame that first draws the city backdrop **22.1 s**; steady frames afterwards **12 ms**.
+- `main.tscn` adds 0.8 s load + 0.02 s instantiate + 1.9 s add_child, then ~15 s for the first two rendered frames + 0.25 s fade.
+- `city.tscn`: **7,009 surfaces, 684 meshes, 317 distinct material resources, 57 textures**. Native headless instantiate is ~3–5 s, so the Web-only cost is the GL Compatibility (WebGL2 → ANGLE) first-draw setup: one-time shader/pipeline + buffer/VAO creation for the many materials and meshes. That is also why Windows (ANGLE/D3D11) is much slower than Mac.
+
+Changes shipped in v1.2:
+- The 26 fractured GLBs (`assets/models/environment/fractured/*_fractured.glb`) no longer embed their own copy of the city atlas: each glb's `images[0]` is now `{"uri": "citybits_texture.png"}` and one shared `fractured/citybits_texture.png` (19,885 B) replaces 26 extracted `*_fractured_citybits_texture.png` (26 × 0.67 MB = 17 MB).
+- 9 character basecolor textures: import `process/size_limit=1024` (24 MB → ~6 MB VRAM-compressed).
+- `fractured_building.gd`: collider shapes are cached per mesh (`_shape_cache`, `_face_count_cache`) and shared across instances; `static var build_colliders` lets the title backdrop skip collider construction (`title_screen.gd` sets it false while instantiating the backdrop, then restores it).
+- `index.pck` 91.7 MB → **54.7 MB** (`index.wasm` 32.0 MB unchanged); native render check confirms buildings/title look the same.
+
+Still slow (next round):
+- The ~22 s + ~15 s first-draw costs come from the ~317 material instances / 7,009 surfaces of the city, not from download size. Next step: merge static city geometry per material (or replace the per-glb materials with a handful of shared materials) and give the title backdrop a light city variant, then re-measure.
+- Cloudflare Worker could serve pre-compressed pck/wasm (gzip/brotli) with longer caching; GitHub Pages serves the raw pck.
+- Seen once in headless Chrome at click time: `Uncaught (in promise) WrongDocumentError: The root document of this element is not valid for pointer lock.` — not verified in a real browser.

@@ -16,6 +16,7 @@ const SocialLinksScript := preload("res://scripts/ui/social_links.gd")
 const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
+const FracturedBuildingScript := preload("res://scripts/world/fractured_building.gd")
 
 const SLIDE_OFF_X := -580.0
 const CITY_SCENE := "res://scenes/world/city.tscn"
@@ -119,11 +120,18 @@ func _load_city_deferred() -> void:
 func _add_city_background(packed: PackedScene) -> void:
 	if _city != null or packed == null:
 		return
+	# The title backdrop never needs physics: skip every shard collider build
+	# (the slowest part of building the city — ~2.5k colliders on Web) while
+	# the backdrop enters the tree, then restore the flag for the match.
+	var prev_build: bool = FracturedBuildingScript.build_colliders
+	FracturedBuildingScript.build_colliders = false
 	_city = packed.instantiate() as Node3D
+	if _city != null:
+		_city.name = "City"
+		add_child(_city)
+	FracturedBuildingScript.build_colliders = prev_build
 	if _city == null:
 		return
-	_city.name = "City"
-	add_child(_city)
 	_strip_title_city_colliders()
 
 
