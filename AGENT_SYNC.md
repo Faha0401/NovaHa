@@ -445,3 +445,8 @@ See [AGENTS.md](AGENTS.md) for ownership rules, and **[docs/agent-onboarding.md]
 - Web load investigation done: pck 91.7 → 54.7 MB (fractured GLBs share `fractured/citybits_texture.png`, 26 extracted copies removed; 9 char basecolor textures `size_limit=1024`; `fractured_building.gd` collider shape cache + `build_colliders=false` for the title backdrop). Measured Web title-ready ~38–41 s (was 43.0), training ~58–64 s (was 64.3); bottleneck is the city's ~317 material resources / 7,009 surfaces on WebGL2 first draw (details in `docs/web-optimization.md` §9).
 - `AGENTS.md` §4 **rule 8**: default Web release target is **GitHub Pages only** — CF/both only when the user explicitly asks. `config/release.json` → v1.2 (2026-12-20). This release goes to GitHub Pages only.
 - No gameplay code changed in this batch; assets + `scripts/ui/title_screen.gd`, `scripts/world/fractured_building.gd` only.
+
+### `[2026-12-20 10:22]` lead -> all (v1.2 release shipped to GitHub Pages — Cloudflare untouched)
+- main `611c5f1` (v1.2 slim Web build + GitHub-only default release rule) + `d9a1530` (project.godot `config/version` 1.2 from the release script). gh-pages `d14872f` `Web build: v1.2 (2026-12-20)`.
+- Live https://faha0401.github.io/NovaHa/ verified: `fileSizes.index.pck = 54,679,596` (was 91,729,760), `index.wasm = 32,012,415`; HEAD index.pck 200 len 54,679,596. Cloudflare Worker/R2 `novaha-web` was **not** updated (still serves the old 91.7 MB build) per the new default.
+- `AGENTS.md` §4 rule 8 added: default Web release = GitHub Pages only unless the user explicitly asks Cloudflare. Lock released. Note: gh-pages push warns index.pck is 52.15 MB, above GitHub's 50 MB soft recommendation (push still succeeds).
