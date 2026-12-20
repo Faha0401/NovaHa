@@ -22,7 +22,7 @@
 
 **[▶ faha0401.github.io/NovaHa](https://faha0401.github.io/NovaHa/)** — free, runs in the browser, nothing to install.
 
-Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load the game downloads about **55 MB** and builds the city — give it a moment. Press **F11** for fullscreen so the browser's `Esc` does not release the mouse pointer.
+Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load the game downloads about **88 MB** (game data plus the engine) and builds the city — give it a moment. Press **F11** for fullscreen so the browser's `Esc` does not release the mouse pointer.
 
 | | |
 |---|---|
@@ -92,7 +92,7 @@ Each character also has a normal attack tied to left click — the classics: whe
 ## Release notes
 
 **v1.2 — 2026-12-20**
-- Web build slimmed from ~92 MB to ~55 MB — faster first load on slow connections; gameplay unchanged.
+- Web build slimmed from ~92 MB to ~55 MB of game data (full first load is now about 88 MB) — faster first load on slow connections; gameplay unchanged.
 
 **v1.1 — 2026-12-19**
 - Cyt's ultimate calls **two** police cars and Cyt moves faster inside the domain; Fulk's ultimate slam got a short cooldown.
