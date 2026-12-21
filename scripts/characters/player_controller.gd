@@ -147,6 +147,17 @@ extends CharacterBody3D
 @export var john_energy_regen: float = 0.0
 @export var john_energy_q: float = 0.0
 @export var john_energy_r: float = 0.0
+## Fulk energy (v1.5): when `fulk.use_energy` is on in balance.json his Q
+## (ground slam) and R (Hulk mode) are paid from an energy pool instead of
+## their cooldowns. Same rate as John: starts at `fulk_energy_start`,
+## regenerates `fulk_energy_regen` per second up to `fulk_energy_max`, Q costs
+## `fulk_energy_q` and R costs `fulk_energy_r` (75 = three quarters of the bar,
+## so he can no longer enter and leave Hulk mode back to back).
+@export var fulk_energy_max: float = 100.0
+@export var fulk_energy_start: float = 100.0
+@export var fulk_energy_regen: float = 0.0
+@export var fulk_energy_q: float = 0.0
+@export var fulk_energy_r: float = 0.0
 @export var paksum_dash_cooldown: float = 2.5
 @export var paksum_ult_cooldown: float = 20.0
 @export var fulk_ult_cooldown: float = 10.0
@@ -356,6 +367,9 @@ var _yoga_vomit_cd: float = 0.0
 ## John Ma's energy mode (balance john.use_energy) and current energy.
 var _john_use_energy: bool = false
 var _john_energy: float = 0.0
+## Fulk's energy mode (balance fulk.use_energy) and current energy (v1.5).
+var _fulk_use_energy: bool = false
+var _fulk_energy: float = 0.0
 ## Per-character walk / sprint speed multipliers from balance.json (v1.3:
 ## John Ma / Kaho / Yoga are tuned to 0.85; everyone else defaults to 1.0).
 var _char_walk_mult: Dictionary = {}
@@ -492,6 +506,11 @@ const BALANCE_MAP := {
 	"john_energy_regen": "john.energy_regen",
 	"john_energy_q": "john.energy_q",
 	"john_energy_r": "john.energy_r",
+	"fulk_energy_max": "fulk.energy_max",
+	"fulk_energy_start": "fulk.energy_start",
+	"fulk_energy_regen": "fulk.energy_regen",
+	"fulk_energy_q": "fulk.energy_q",
+	"fulk_energy_r": "fulk.energy_r",
 	"paksum_dash_cooldown": "paksum.dash_cooldown",
 	"paksum_ult_cooldown": "paksum.ult_cooldown",
 	"fulk_ult_cooldown": "fulk.ult_cooldown",
@@ -584,6 +603,7 @@ func _apply_balance() -> void:
 			dustin_q_count = clampi(BalanceScript.integer("dustin.q_count", dustin_q_count), 1, 6)
 	_cola_radius_scale = BalanceScript.num("boatship.cola_radius_scale", 1.0)
 	_john_use_energy = BalanceScript.flag("john.use_energy", false)
+	_fulk_use_energy = BalanceScript.flag("fulk.use_energy", false)
 	_char_walk_mult.clear()
 	_char_sprint_mult.clear()
 	for cid in CHARACTER_ORDER:
@@ -951,6 +971,7 @@ func _load_character(id: String) -> void:
 	_blind_left = 0.0
 	_stun_left = 0.0
 	_john_energy = clampf(john_energy_start, 0.0, maxf(0.0, john_energy_max))
+	_fulk_energy = clampf(fulk_energy_start, 0.0, maxf(0.0, fulk_energy_max))
 	if _drunk_overlay != null:
 		_drunk_overlay.call("set_active", false)
 	if _cola_overlay != null:
@@ -1828,6 +1849,9 @@ func _physics_process(delta: float) -> void:
 	# John Ma's energy (v1.3): regenerates every frame while he is active.
 	if _char_id == "john" and _john_use_energy:
 		_john_energy = minf(john_energy_max, _john_energy + john_energy_regen * delta)
+	# Fulk's energy (v1.5): same rate as John's.
+	if _char_id == "fulk" and _fulk_use_energy:
+		_fulk_energy = minf(fulk_energy_max, _fulk_energy + fulk_energy_regen * delta)
 	if _fulk_ult_slam_cd > 0.0:
 		_fulk_ult_slam_cd = maxf(0.0, _fulk_ult_slam_cd - delta)
 	_update_kaho_trail()
@@ -2359,9 +2383,15 @@ func play_special() -> void:
 	if _char_id == "fulk":
 		if _fulk == null:
 			return
+		# Energy mode (v1.5): Q (the ground slam) costs `fulk_energy_q`.
+		if _fulk_use_energy and _fulk_energy < fulk_energy_q:
+			return
 		# Ground slam goes in the direction he is already facing; only the
 		# ultimate dash aims with the cursor.
 		if _fulk.start_slam(false):
+			if _fulk_use_energy:
+				_fulk_energy = maxf(0.0, _fulk_energy - fulk_energy_q)
+				_begin_skill("q", 0.0, 0.0)
 			_root_for(FulkRig.SLAM_TIME)
 			_net_fx("act", {"n": "fulk_slam", "b": false})
 		return
@@ -2496,8 +2526,16 @@ func play_ult() -> void:
 			_begin_skill("r", paksum_ult_cooldown, float(PaksumRig.ULT_TIME))
 		return
 	if _char_id == "fulk":
+		# Energy mode (v1.5): R (Hulk mode) costs `fulk_energy_r` (75) instead
+		# of its cooldown.
+		if _fulk_use_energy and _fulk_energy < fulk_energy_r:
+			return
 		if _fulk != null and bool(_fulk.start_ult()):
-			_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
+			if _fulk_use_energy:
+				_fulk_energy = maxf(0.0, _fulk_energy - fulk_energy_r)
+				_begin_skill("r", 0.0, float(FulkRig.ULT_TIME))
+			else:
+				_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
 			_net_fx("act", {"n": "fulk_ult"})
 		return
 	if _char_id == "yoga":
@@ -2960,6 +2998,10 @@ func _update_skill_hud() -> void:
 	if _char_id == "john" and _john_use_energy:
 		q_enabled = q_enabled and _john_energy >= john_energy_q
 		r_enabled = r_enabled and _john_energy >= john_energy_r
+	# Fulk's energy mode (v1.5): same treatment — slots dim when unaffordable.
+	if _char_id == "fulk" and _fulk_use_energy:
+		q_enabled = q_enabled and _fulk_energy >= fulk_energy_q
+		r_enabled = r_enabled and _fulk_energy >= fulk_energy_r
 	if _char_id == "dustin" and _tank_on:
 		# In the tank Q is disabled (charge/fire instead) and R (eject) is ready.
 		q_enabled = false
@@ -2980,6 +3022,12 @@ func _update_skill_hud() -> void:
 		var energy_max: float = john_energy_max
 		var q_cost: float = john_energy_q
 		var r_cost: float = john_energy_r
+		if _char_id == "fulk" and _fulk_use_energy:
+			energy_enabled = true
+			energy_value = _fulk_energy
+			energy_max = fulk_energy_max
+			q_cost = fulk_energy_q
+			r_cost = fulk_energy_r
 		if _char_id == "dustin" and _tank_on:
 			# Reuse the bar as the tank's health while riding it (v1.4).
 			energy_enabled = true

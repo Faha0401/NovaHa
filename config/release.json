@@ -1,7 +1,13 @@
 {
-	"version": "1.4.4",
+	"version": "1.4.5",
 	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.4.5",
+			"items": [
+				"Fulk now runs on energy like John Ma (1–100, starts full, refills 2/s): his Hulk ultimate costs 75 so he cannot dive in and out of Hulk mode back to back, and his ground slam costs 25; a slim energy bar above Q / R shows the costs"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.4.4",
 			"items": [

@@ -386,6 +386,11 @@ be retuned without touching code.
   **+30%**: `john.cross.damage` 78 (PvE) / PvP 15.6 and `john.cross.speed`
   16.9 m/s. HUD: `skill_hud.update_energy(...)`
   (slim bar above Q/R + cost hints; Q/R dim while unaffordable).
+- **Fulk energy (v1.4.5):** `fulk.use_energy` swaps his cooldowns for an energy
+  meter too — 1–100, starts full, refills **2/s** (same as John); **Q ground
+  slam costs 25**, **R Hulk mode costs 75**; the Hulk-slam cooldown (1 s inside
+  the ult) is unchanged. Casts are refused when energy is short, and the same
+  slimmer bar above Q/R shows his energy.
 - **Ranged characters are slower:** John Ma, Kaho (wong gau) and Yoga get
   `walk_speed_mult` / `sprint_speed_mult` (v1.3: **0.85** → walk 2.72 m/s,
   sprint 5.10 m/s; others 3.2 / 6.0). The multipliers are per-character
