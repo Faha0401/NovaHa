@@ -60,7 +60,7 @@ const CONNECT_TIMEOUT_MS := 8000
 const MAIN_SCENE := "res://scenes/main.tscn"
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const ROOM_SERVER_SCENE := preload("res://scenes/net/room_server.tscn")
-const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
+const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship", "dustin", "banana"]
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
 ## Non-host rejoin: the room server keeps a dropped guest's seat for 30 s; the

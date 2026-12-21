@@ -70,6 +70,8 @@ const ACTIONS := [
 	{"action": "character_5", "label": "Switch: Fulk", "key": KEY_5, "extras": []},
 	{"action": "character_6", "label": "Switch: Yoga", "key": KEY_6, "extras": []},
 	{"action": "character_7", "label": "Switch: Boatship", "key": KEY_7, "extras": []},
+	{"action": "character_8", "label": "Switch: Dustin", "key": KEY_8, "extras": []},
+	{"action": "character_9", "label": "Switch: Banana Man", "key": KEY_9, "extras": []},
 ]
 
 static var _loaded: bool = false

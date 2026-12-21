@@ -47,7 +47,7 @@ const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const TITLE_SCENE := "res://scenes/ui/title_screen.tscn"
 
-const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
+const CHAR_ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship", "dustin", "banana"]
 const CHAR_LABELS := {
 	"cyt": "on9 man",
 	"john": "John Ma",
@@ -56,6 +56,8 @@ const CHAR_LABELS := {
 	"fulk": "Fulk",
 	"yoga": "Yoga",
 	"boatship": "Boatship",
+	"dustin": "Dustin",
+	"banana": "Banana Man",
 }
 
 const BLUR_SHADER := """

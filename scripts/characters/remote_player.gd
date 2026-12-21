@@ -16,6 +16,8 @@ const CHARACTER_MODELS: Dictionary = {
 	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
 	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
 	"boatship": "res://assets/models/characters/Boatship/boatship.glb",
+	"dustin": "res://assets/models/characters/Dustice/dustin.glb",
+	"banana": "res://assets/models/characters/Banana Man/Banana Man.glb",
 }
 
 const IdlePoseBuilder := preload("res://scripts/characters/idle_pose.gd")
@@ -27,6 +29,8 @@ const FulkRig := preload("res://scripts/characters/fulk_rig.gd")
 const KahoRig := preload("res://scripts/characters/kaho_rig.gd")
 const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
+const DustinRig := preload("res://scripts/characters/dustin_rig.gd")
+const BananaRig := preload("res://scripts/characters/banana_rig.gd")
 const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
 
 const MODEL_SCALE := 1.75
@@ -142,6 +146,10 @@ func _build_model() -> void:
 			_rig = YogaRig.new()
 		"boatship":
 			_rig = BoatshipRig.new()
+		"dustin":
+			_rig = DustinRig.new()
+		"banana":
+			_rig = BananaRig.new()
 		_:
 			_rig = null
 	if _rig != null:
@@ -333,6 +341,14 @@ func play_action(a: Dictionary) -> void:
 			_rig.call("start_ult")
 		"boatship_ult_end":
 			_rig.call("stop_ult")
+		"dustin_cast":
+			var dustin_target: Vector3 = _action_vec(a.get("p", null))
+			if not a.has("p"):
+				# No target in the fx: point straight ahead so the cast still reads.
+				dustin_target = global_position + (-_visual.global_basis.z) * 8.0
+			_rig.call("start_point", dustin_target)
+		"banana_throw":
+			_rig.call("start_throw", _action_vec(a.get("d", null)), str(a.get("s", "Right")))
 		_:
 			pass
 

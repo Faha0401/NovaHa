@@ -170,6 +170,8 @@ const PVP_DAMAGE := {
 	"paksum_envelope": 17.0,    # special melee envelope
 	"cyt_slam": 7.0,            # normal attack
 	"police_car": 22.0,         # special
+	"banana_throw": 5.0,        # Banana Man normal attack (each banana)
+	"dustin_missile": 12.0,     # Dustin normal attack (sky missile blast)
 }
 
 ## PvP damage for a weapon; 0 means "this weapon never hurts players".

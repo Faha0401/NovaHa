@@ -236,7 +236,7 @@ const ATTACK_STAND_CLIP := "generated/AttackWheelStand"
 const SPECIAL_CLIP := "generated/SpecialCall"
 const ULT_CLIP := "generated/UltDomain"
 
-const CHARACTER_ORDER: Array = ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
+const CHARACTER_ORDER: Array = ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship", "dustin", "banana"]
 const CHARACTER_MODELS: Dictionary = {
 	"cyt": "res://assets/models/characters/Cyt/Animation/Cyt_Run.glb",
 	"john": "res://assets/models/characters/JohnMa/JohnMa.glb",
@@ -245,6 +245,8 @@ const CHARACTER_MODELS: Dictionary = {
 	"fulk": "res://assets/models/characters/Fulk/Fulk.glb",
 	"yoga": "res://assets/models/characters/Yoga/Untitled #17.glb",
 	"boatship": "res://assets/models/characters/Boatship/boatship.glb",
+	"dustin": "res://assets/models/characters/Dustice/dustin.glb",
+	"banana": "res://assets/models/characters/Banana Man/Banana Man.glb",
 }
 
 # Preloaded rather than referenced by class_name: global class registration
@@ -269,6 +271,10 @@ const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
 const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
+const DustinRig := preload("res://scripts/characters/dustin_rig.gd")
+const DustinMissileScript := preload("res://scripts/characters/dustin_missile.gd")
+const BananaRig := preload("res://scripts/characters/banana_rig.gd")
+const BananaProjectileScript := preload("res://scripts/characters/banana_projectile.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const ColaOverlayScript := preload("res://scripts/ui/cola_overlay.gd")
@@ -299,6 +305,9 @@ var _john_energy: float = 0.0
 var _char_walk_mult: Dictionary = {}
 var _char_sprint_mult: Dictionary = {}
 var _boatship: Node3D = null
+var _dustin: Node3D = null
+var _banana: Node3D = null
+var _banana_next_side: String = "Right"
 var _cola_overlay: CanvasLayer = null
 var _boat_ult_left: float = 0.0
 var _boat_spin_cd: float = 0.0
@@ -819,6 +828,13 @@ func _load_character(id: String) -> void:
 	if _boatship != null:
 		_boatship.queue_free()
 		_boatship = null
+	if _dustin != null:
+		_dustin.queue_free()
+		_dustin = null
+	if _banana != null:
+		_banana.queue_free()
+		_banana = null
+	_banana_next_side = "Right"
 	for child in _model.get_children():
 		_model.remove_child(child)
 		child.queue_free()
@@ -907,6 +923,24 @@ func _load_character(id: String) -> void:
 			_boatship.setup(skeleton, _model, _visual)
 			_boatship.spawned_comb.connect(_on_boatship_comb)
 			_boatship.spilled_cola.connect(_on_boatship_cola)
+	elif id == "dustin":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Dustin model has no Skeleton3D.")
+		else:
+			_dustin = DustinRig.new()
+			add_child(_dustin)
+			_dustin.setup(skeleton, _model, _visual)
+			_dustin.spawned_missile.connect(_on_dustin_missile)
+	elif id == "banana":
+		var skeleton := _model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if skeleton == null:
+			push_warning("Player: Banana Man model has no Skeleton3D.")
+		else:
+			_banana = BananaRig.new()
+			add_child(_banana)
+			_banana.setup(skeleton, _model, _visual)
+			_banana.spawned_banana.connect(_on_banana_throw)
 	if _first_person:
 		_apply_fp_cutout()
 
@@ -930,6 +964,28 @@ func _on_john_cross(origin: Vector3, facing: Vector3) -> void:
 	cross.global_position = origin
 	cross.launch(facing)
 	_net_fx("cross", {"p": _fx_vec(origin), "d": _fx_vec(facing)})
+
+
+## Dustin's sky missile: lands on the point he aimed the cast at.
+func _on_dustin_missile(target: Vector3) -> void:
+	var missile: Node3D = DustinMissileScript.new()
+	if missile == null:
+		return
+	get_parent().add_child(missile)
+	missile.global_position = target
+	missile.call("launch", target)
+	_net_fx("missile", {"p": _fx_vec(target)})
+
+
+## Banana Man's thrown banana (one per hand, emitted by the rig's release).
+func _on_banana_throw(origin: Vector3, direction: Vector3, _side: String) -> void:
+	var banana: Node3D = BananaProjectileScript.new()
+	if banana == null:
+		return
+	get_parent().add_child(banana)
+	banana.global_position = origin
+	banana.call("launch", direction)
+	_net_fx("banana", {"p": _fx_vec(origin), "d": _fx_vec(direction)})
 
 
 ## Yoga's thrown beer can. While he is drunk (special) the can's size rolls
@@ -1499,6 +1555,10 @@ func _face_movement(wish: Vector3, delta: float) -> void:
 		return
 	if _boatship != null and _boatship.is_throwing():
 		return
+	if _dustin != null and _dustin.is_casting():
+		return
+	if _banana != null and _banana.is_throwing():
+		return
 	# Body forward is -Z, so the yaw that points -Z along `wish`.
 	var target_yaw := atan2(-wish.x, -wish.z)
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
@@ -1519,6 +1579,12 @@ func _drive_animation(speed: float) -> void:
 		return
 	if _kaho != null:
 		_kaho.set_speed(speed)
+		return
+	if _dustin != null:
+		_dustin.set_speed(speed)
+		return
+	if _banana != null:
+		_banana.set_speed(speed)
 		return
 	if not _anim or _run_clip == "":
 		return
@@ -1607,6 +1673,32 @@ func play_attack() -> void:
 		if _boatship.start_throw(aim):
 			_turn_visual_to(aim)
 			_net_fx("act", {"n": "boatship_throw", "d": _fx_vec(aim)})
+		return
+	if _char_id == "dustin":
+		if _dustin == null:
+			return
+		# Caster: point at a spot (cursor ray must hit something solid, same
+		# rule as Fulk's super dash) and call a missile down on that spot.
+		var hit: Dictionary = aim_hit()
+		if hit.is_empty():
+			return
+		var target: Vector3 = hit["position"]
+		if _dustin.start_point(target):
+			_turn_visual_to(target - global_position)
+			_net_fx("act", {"n": "dustin_cast", "p": _fx_vec(target)})
+		return
+	if _char_id == "banana":
+		if _banana == null:
+			return
+		# Throws two bananas at the cursor: one from each hand, alternating
+		# which hand leads the wind-up.
+		var throw_from: Vector3 = global_position + Vector3(0.0, 1.05, 0.0)
+		var aim: Vector3 = aim_direction(throw_from)
+		var side: String = _banana_next_side
+		if _banana.start_throw(aim, side):
+			_turn_visual_to(aim)
+			_net_fx("act", {"n": "banana_throw", "d": _fx_vec(aim), "s": side})
+			_banana_next_side = "Left" if side == "Right" else "Right"
 		return
 	if _char_id == "kaho":
 		_kaho_command_attack()

@@ -1,4 +1,14 @@
 {
+	"banana": {
+		"damage": 45.0,
+		"spread_deg": 4.0,
+		"throw": {
+			"hit_radius": 0.55,
+			"lifetime": 1.4,
+			"speed": 17.0,
+			"tumble_speed": 11.0
+		}
+	},
 	"boatship": {
 		"cola_blind": 2.5,
 		"cola_cooldown": 5.0,
@@ -43,6 +53,14 @@
 		"ult_speed_mult": 1.3,
 		"ult_twin_car_min_angle_deg": 35.0,
 		"ult_twin_car_start_scale": 1.0
+	},
+	"dustin": {
+		"missile": {
+			"blast_radius": 2.2,
+			"fall_height": 14.0,
+			"fall_speed": 22.0
+		},
+		"missile_damage": 140.0
 	},
 	"fulk": {
 		"dash_max_time": 1.2,
@@ -143,9 +161,11 @@
 		"brawl_time_limit": 300.0,
 		"countdown_time": 3.0,
 		"damage": {
+			"banana_throw": 5.0,
 			"boatship_comb": 7.0,
 			"boatship_comb_spin": 21.0,
 			"cyt_slam": 12.0,
+			"dustin_missile": 12.0,
 			"fulk_punch": 7.0,
 			"fulk_slam": 15.0,
 			"fulk_ult_slam": 33.0,

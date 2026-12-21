@@ -42,6 +42,8 @@ const DomainExpansionScript := preload("res://scripts/characters/domain_expansio
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
+const BananaProjectileScript := preload("res://scripts/characters/banana_projectile.gd")
+const DustinMissileScript := preload("res://scripts/characters/dustin_missile.gd")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const FxWarmupScript := preload("res://scripts/characters/fx_warmup.gd")
 const SEND_INTERVAL := 1.0 / 20.0   # client report / host snapshot rate
@@ -66,6 +68,8 @@ const FX_CAPS := {
 	"puddle": 8,
 	"glob": 16,
 	"cola": 12,
+	"banana": 16,
+	"missile": 6,
 	"domain": 1,
 }
 
@@ -659,7 +663,7 @@ func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
 
 func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 	match fx_kind:
-		"cross", "can", "comb", "laser", "car", "puddle", "glob", "cola":
+		"cross", "can", "comb", "laser", "car", "puddle", "glob", "cola", "banana", "missile":
 			# Remote cosmetic cap: drop the new mirror once too many of this
 			# kind are alive (puddles instead retire the oldest remote one so
 			# the freshest puddle stays visible).
@@ -698,6 +702,24 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 				return
 			_fx_track("comb", comb)
 			comb.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
+		"banana":
+			var banana: Node3D = BananaProjectileScript.new()
+			if banana == null:
+				return
+			banana.set("cosmetic", true)
+			if not _add_fx_node(banana, _fx_vec3(a.get("p", null))):
+				return
+			_fx_track("banana", banana)
+			banana.call("launch", _fx_vec3(a.get("d", null), Vector3.FORWARD))
+		"missile":
+			var missile: Node3D = DustinMissileScript.new()
+			if missile == null:
+				return
+			missile.set("cosmetic", true)
+			if not _add_fx_node(missile, _fx_vec3(a.get("p", null))):
+				return
+			_fx_track("missile", missile)
+			missile.call("launch", _fx_vec3(a.get("p", null)))
 		"laser":
 			var laser := KahoLaserScene.instantiate() as Node3D
 			if laser == null:

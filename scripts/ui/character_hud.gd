@@ -4,7 +4,7 @@ extends CanvasLayer
 ## and highlights the one the player is currently controlling.
 ##
 
-const ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
+const ORDER := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship", "dustin", "banana"]
 const SettingsStore := preload("res://scripts/ui/settings_store.gd")
 const LABELS := {
 	"cyt": "on9 man",
@@ -14,6 +14,8 @@ const LABELS := {
 	"fulk": "Fulk",
 	"yoga": "Yoga",
 	"boatship": "Boatship",
+	"dustin": "Dustin",
+	"banana": "Banana Man",
 }
 
 var _rows: Dictionary = {}
