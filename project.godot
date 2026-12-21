@@ -25,7 +25,6 @@ Balance="*res://autoload/balance.gd"
 NetSession="*res://autoload/NetSession.gd"
 Sfx="*res://autoload/sfx.gd"
 Music="*res://autoload/music.gd"
-McpRuntime="*res://addons/godot-mcp/mcp_runtime.gd"
 
 [display]
 
