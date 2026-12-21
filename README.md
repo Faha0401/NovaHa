@@ -8,7 +8,7 @@
 
 [![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
 [![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
-[![Version](https://img.shields.io/badge/version-1.3.1-1f6feb?style=flat-square)](#release-notes)
+[![Version](https://img.shields.io/badge/version-1.3.2-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
@@ -74,7 +74,7 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | 3 | **wong gau** | Sends the newest spider-bot dashing at the cursor to explode | Builds a squad of spider-bots (max 3); left click commands them to fire lasers |
 | 4 | **justsome** | Fast ear-dash in the input direction | 10 s **ZONE** — snake-strafe dash with after-images |
 | 5 | **Fulk** | Heavy ground slam | 5 s Hulk — turns green, huge jumps, cursor-targeted flying body slam |
-| 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s | 4 s drunk stagger — each attack lobs two long-range beer globs in two straight lanes that splash on contact and stun for 2 s in a 2.4 m radius |
+| 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s (beer hits ×1.5) | 4 s drunk stagger — each attack lobs two long-range beer globs aimed at the cursor (up to 20 m) that splash on contact (3 m radius, 2.5 s stun) |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
 
 John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short.
@@ -97,6 +97,11 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v1.3.2 — 2026-12-21**
+- Yoga: thrown beer globs now aim at your cursor (up to 20 m) instead of firing in two fixed lanes; they are bigger (0.6 m) with a 3 m splash. After drinking (`Q`), the next thrown beer hits 1.5× harder — 7.5 PvP damage instead of 5.
+- Map boundary: the invisible arena wall is now 60 m tall with a ceiling, so Fulk can no longer fly out of the map.
+- Network: rejoining after a disconnect no longer fails when match traffic arrives while the socket is closing, and a fast reconnect can no longer lose the seat to a server timing race.
 
 **v1.3.1 — 2026-12-21**
 - John Ma: energy now refills more slowly (2/s instead of 7/s), while his cross shield is 30% stronger and 30% faster.
