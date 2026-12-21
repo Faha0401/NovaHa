@@ -5,7 +5,8 @@ extends Node3D
 ## then frees itself.
 ##
 ## `size_multiplier` is random (4x - 6x) while Yoga is drunk; the model root
-## is scaled and the hit radius grows with it. Damage stays constant.
+## is scaled and the hit radius grows with it. PvE damage stays constant; the
+## PvP damage is multiplied by `pvp_damage_multiplier` (1.5 while drunk).
 ##
 
 const BalanceScript := preload("res://autoload/balance.gd")
@@ -19,6 +20,9 @@ const BalanceScript := preload("res://autoload/balance.gd")
 ## Set on copies spawned on other clients to mirror Yoga's throw: the copy
 ## only flies, it never deals damage or kicks anything.
 var cosmetic: bool = false
+## Multiplies the PvP damage of this throw (1.5 while Yoga is drunk, 1.0
+## otherwise). The PvE world damage is not affected.
+var pvp_damage_multiplier: float = 1.0
 
 var _velocity: Vector3 = Vector3.ZERO
 var _time_left: float = 0.0
@@ -81,7 +85,7 @@ func _sweep(prev: Vector3, cur: Vector3) -> void:
 	var gm := get_tree().get_first_node_in_group("game_mode")
 	if gm == null or not gm.has_method("local_sweep_hit"):
 		return
-	gm.call("local_sweep_hit", prev, cur, _hit_radius, damage, "yoga_beer", _action_id)
+	gm.call("local_sweep_hit", prev, cur, _hit_radius, damage, "yoga_beer", _action_id, pvp_damage_multiplier)
 
 
 func _sweep_end() -> void:

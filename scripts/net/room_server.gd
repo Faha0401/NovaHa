@@ -468,6 +468,15 @@ func _expire_seats() -> void:
 ## peer id / seat (same roster slot and game state — dead stays dead, stats are
 ## not reset) and gets {t:"rejoined", id, room}. The host resyncs the match
 ## state when the client asks for it (GameMode sends a sync request).
+##
+## The seat may not be booked yet when the new connection asks: a client can
+## detect its own socket's death and reconnect before the server has polled and
+## processed the old socket's close (the local loopback makes this common). In
+## that case the token still maps to the old, still-registered connection in
+## _client_tokens; the token proves ownership, so that stale connection is
+## evicted and the new one takes the seat over. Without this the first rejoin
+## attempt could be rejected with "seat expired" and the client would lose its
+## seat even though it reconnected in time.
 func _rejoin(id: int, code: String, token: String) -> void:
 	if not _clients.has(id):
 		return
@@ -475,18 +484,57 @@ func _rejoin(id: int, code: String, token: String) -> void:
 	if str(c.room) != "":
 		_send_error(id, "Already in a room")
 		return
-	var old_id := int(_seat_tokens.get(token, 0))
-	if token == "" or old_id == 0 or not _seats.has(old_id) or not _rooms.has(code):
+	if token == "":
 		_send_error(id, "Rejoin failed — room is gone or the seat expired")
 		return
-	var seat: Dictionary = _seats[old_id]
-	if str(seat.room) != code or float(seat.expires) <= _clock:
+	var old_id := int(_seat_tokens.get(token, 0))
+	var seat: Dictionary = {}
+	if old_id != 0 and _seats.has(old_id):
+		seat = _seats[old_id]
+	else:
+		# No booked seat (yet): look for the token on a still-registered old
+		# connection whose close has not been processed.
+		old_id = 0
+		for cid in _client_tokens.keys():
+			if str(_client_tokens[cid]) == token and _clients.has(int(cid)):
+				old_id = int(cid)
+				break
+		if old_id == 0 or not _rooms.has(code):
+			_send_error(id, "Rejoin failed — room is gone or the seat expired")
+			return
+		var old: Dictionary = _clients[old_id]
+		if str(old.room) != code:
+			_send_error(id, "Rejoin failed — room is gone or the seat expired")
+			return
+		seat = {
+			"token": token,
+			"id": old_id,
+			"room": code,
+			"name": str(old.name),
+			"char": str(old.char),
+			"ready": bool(old.ready),
+			"expires": _clock + REJOIN_WINDOW,
+			"ord": maxi(0, (_rooms[code].players as Array).find(old_id)),
+		}
+		_seats[old_id] = seat
+		_seat_tokens[token] = old_id
+	if not _rooms.has(code):
 		_send_error(id, "Rejoin failed — room is gone or the seat expired")
 		return
 	var room: Dictionary = _rooms[code]
-	if _clients.has(old_id):
-		_send_error(id, "Rejoin failed — seat is already connected")
+	if str(seat.room) != code or float(seat.expires) <= _clock:
+		_send_error(id, "Rejoin failed — room is gone or the seat expired")
 		return
+	if _clients.has(old_id):
+		# The old socket is still registered (close not processed yet, or it
+		# lingered): evict it without booking a seat so the new connection can
+		# take the seat over.
+		var stale: Dictionary = _clients[old_id]
+		var stale_ws: WebSocketPeer = stale.ws
+		_clients.erase(old_id)
+		_client_tokens.erase(old_id)
+		if stale_ws != null and stale_ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+			stale_ws.close(1000, "replaced by rejoin")
 	# Rebind the new connection to the old peer id/seat.
 	_clients.erase(id)
 	_client_tokens.erase(id)

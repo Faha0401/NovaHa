@@ -171,13 +171,18 @@ extends CharacterBody3D
 @export var yoga_vomit_stun: float = 3.0
 @export var yoga_vomit_damage: float = 200.0
 @export var yoga_vomit_attack_cooldown: float = 0.4
+## PvP damage multiplier for Yoga's thrown beer can while he is drunk (Q / R):
+## the normal PvP damage x1.5 (e.g. 5 -> 7.5). PvE world damage is unchanged.
+@export var yoga_beer_drunk_mult: float = 1.5
 ## Yoga's ultimate throw-up (v1.3): each attack lobs two liquid globs in a
-## small fan (a near and a far one) instead of dropping lingering puddles.
-## The globs fly a ballistic arc for `yoga_vomit_glob_flight_time` s under
-## `yoga_vomit_glob_gravity`, land at `near/far_distance` metres ahead, and
-## splash: the splash breaks destructibles in `glob_splash_radius * mult * 0.85`
-## and stuns other players for `yoga_vomit_stun` s. The splash liquid visual
-## stays `glob_splash_time` s; the glob itself lives at most `glob_lifetime` s.
+## small fan (a near and a far one) toward the cursor instead of dropping
+## lingering puddles. The far glob lands where the cursor points (clamped to
+## `far_distance`, the max vomit range); the near one lands `near_distance /
+## far_distance` of the way there. The globs fly a ballistic arc for
+## `yoga_vomit_glob_flight_time` s under `yoga_vomit_glob_gravity` and splash:
+## the splash breaks destructibles in `glob_splash_radius * mult * 0.85` and
+## stuns other players for `yoga_vomit_stun` s. The splash liquid visual stays
+## `glob_splash_time` s; the glob itself lives at most `glob_lifetime` s.
 @export var yoga_vomit_glob_near_distance: float = 1.8
 @export var yoga_vomit_glob_far_distance: float = 4.2
 @export var yoga_vomit_glob_flight_time: float = 0.65
@@ -417,6 +422,7 @@ const BALANCE_MAP := {
 	"yoga_vomit_stun": "yoga.vomit_stun",
 	"yoga_vomit_damage": "yoga.vomit_damage",
 	"yoga_vomit_attack_cooldown": "yoga.vomit_attack_cooldown",
+	"yoga_beer_drunk_mult": "yoga.beer_drunk_mult",
 	"yoga_vomit_glob_near_distance": "yoga.vomit_glob_near_distance",
 	"yoga_vomit_glob_far_distance": "yoga.vomit_glob_far_distance",
 	"yoga_vomit_glob_flight_time": "yoga.vomit_glob_flight_time",
@@ -927,24 +933,27 @@ func _on_john_cross(origin: Vector3, facing: Vector3) -> void:
 
 
 ## Yoga's thrown beer can. While he is drunk (special) the can's size rolls
-## randomly between 4x and 6x; the hit radius grows with it.
+## randomly between 4x and 6x, the hit radius grows with it and the PvP damage
+## is multiplied by `yoga_beer_drunk_mult` (1.5x by default).
 func _on_yoga_can(origin: Vector3, facing: Vector3) -> void:
 	var can := BeerCanScene.instantiate() as Node3D
 	if can == null:
 		return
+	var drunk: bool = _yoga != null and bool(_yoga.drunk)
 	var size_mult: float = 1.0
-	if _yoga != null and bool(_yoga.drunk):
+	if drunk:
 		size_mult = randf_range(4.0, 6.0)
+	can.set("pvp_damage_multiplier", yoga_beer_drunk_mult if drunk else 1.0)
 	get_parent().add_child(can)
 	can.global_position = origin
 	can.call("launch", facing, size_mult)
 	_net_fx("can", {"p": _fx_vec(origin), "d": _fx_vec(facing), "s": size_mult})
 
 
-## Yoga's ultimate throw-up attack: lobs two liquid globs in a small fan in
-## front of him (a near and a far one). Each glob flies a ballistic arc and
-## splashes where it lands: the splash breaks the destructibles around it
-## (buildings shake and break) and stuns any other player caught in it. No
+## Yoga's ultimate throw-up attack: lobs two liquid globs aimed at the cursor
+## (a near one and a far one along the same line). Each glob flies a ballistic
+## arc and splashes where it lands: the splash breaks the destructibles around
+## it (buildings shake and break) and stuns any other player caught in it. No
 ## lingering puddle is left behind (v1.3).
 func _yoga_vomit_attack() -> void:
 	if _yoga == null or _yoga_vomit_cd > 0.0:
@@ -952,22 +961,32 @@ func _yoga_vomit_attack() -> void:
 	_yoga_vomit_cd = yoga_vomit_attack_cooldown
 	_yoga.vomit_pulse()
 	_net_fx("act", {"n": "yoga_vomit_pulse"})
-	var base_dir: Vector3 = _facing()
+	# Aimed at the cursor: both globs fly along the direction to the cursor's
+	# ground point. The far glob lands where the cursor points (clamped to the
+	# max range `yoga_vomit_glob_far_distance`); the near glob lands
+	# `near_distance / far_distance` of the way there. No random spread.
+	var base_dir: Vector3 = aim_flat_direction(global_position)
 	base_dir.y = 0.0
 	if base_dir.length() < 0.01:
 		base_dir = Vector3.FORWARD
 	base_dir = base_dir.normalized()
+	_turn_visual_to(base_dir)
+	var flat_aim: Vector3 = aim_point() - global_position
+	flat_aim.y = 0.0
+	var aim_dist: float = flat_aim.length()
+	var far_cfg: float = maxf(1.0, yoga_vomit_glob_far_distance)
+	var far_d: float = clampf(aim_dist, 1.5, far_cfg)
+	var near_ratio: float = clampf(yoga_vomit_glob_near_distance / far_cfg, 0.05, 1.0)
+	var near_d: float = clampf(far_d * near_ratio, 0.8, far_d)
 	var fan: float = deg_to_rad(maxf(0.0, yoga_vomit_glob_fan_deg))
 	var flight: float = maxf(0.05, yoga_vomit_glob_flight_time)
 	var grav: float = yoga_vomit_glob_gravity
+	var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
 	for i in 2:
-		# Aimed "bullet" lanes: deterministic (no random yaw/distance mult); the
-		# two globs fly along the aim direction in a near and far lane.
 		var yaw_off: float = -fan if i == 0 else fan
-		var dist: float = yoga_vomit_glob_near_distance if i == 0 else yoga_vomit_glob_far_distance
+		var dist: float = near_d if i == 0 else far_d
 		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
 		var mult: float = 1.0
-		var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
 		var target: Vector3 = global_position + dir * dist
 		target.y = 0.02
 		# Ballistic launch that reaches `target` on the ground after `flight` s.

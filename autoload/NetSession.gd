@@ -193,6 +193,12 @@ func send_rtc(to_id: int, data: Dictionary) -> void:
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_send({"t": "rtc", "to": int(to_id), "d": data})
 	else:
+		# Gameplay state/RPC traffic is ephemeral: while the socket is closing
+		# or auto-rejoining, drop it instead of tearing the session down for a
+		# fresh unauthenticated connection (that would clear the room state and
+		# the rejoin token and lose the seat). The rejoin handshake resyncs.
+		if _rejoin_active or not _room.is_empty() or _rejoin_token != "":
+			return
 		_send_when_connected(default_server_url(), {"t": "rtc", "to": int(to_id), "d": data})
 
 
@@ -263,6 +269,8 @@ func list_rooms() -> void:
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_send({"t": "list"})
 	else:
+		if _rejoin_active or not _room.is_empty() or _rejoin_token != "":
+			return
 		_send_when_connected(default_server_url(), {"t": "list"})
 
 
@@ -460,6 +468,13 @@ func _ensure_local_server(url: String) -> void:
 
 func _send_when_connected(url: String, msg: Dictionary) -> void:
 	_ensure_local_server(url)
+	var mtype := str(msg.get("t", ""))
+	if mtype != "create" and mtype != "join":
+		# Never tear down an in-room / auto-rejoining session for an incidental
+		# message (rtc state, room list): drop it instead. Only an explicit
+		# create/join request may switch servers.
+		if _rejoin_active or not _room.is_empty() or _rejoin_token != "":
+			return
 	if _ws != null and _ws_url == url and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_room = {}
 		_leaving = false
@@ -507,7 +522,7 @@ func _poll_socket() -> void:
 				var p := _pending.duplicate()
 				_pending = {}
 				_send(p)
-		while _ws.get_available_packet_count() > 0:
+		while _ws != null and _ws.get_available_packet_count() > 0:
 			var text := _ws.get_packet().get_string_from_utf8()
 			var parsed: Variant = JSON.parse_string(text)
 			if typeof(parsed) == TYPE_DICTIONARY:
@@ -701,9 +716,14 @@ func _handle_message(msg: Dictionary) -> void:
 			_handle_rejoined(msg)
 		"error":
 			if _rejoin_active:
-				# The rejoin was rejected (seat expired / room gone): take the
-				# connection-lost path now instead of retrying until the deadline.
-				_fail_rejoin()
+				# A rejected rejoin attempt is usually transient: our new
+				# socket can reach the server before it has processed the old
+				# socket's close, so the seat is not bookable for an instant.
+				# Drop this socket and retry until the 30 s deadline instead of
+				# losing the seat on the first rejection.
+				if _ws != null:
+					_ws.close()
+				_retry_rejoin_later()
 			else:
 				_error(str(msg.get("message", "Server error")))
 		"game":

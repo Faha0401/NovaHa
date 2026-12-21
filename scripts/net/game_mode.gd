@@ -585,11 +585,12 @@ func next_action_id() -> int:
 ## report (for one-shot spheres pass from == to). The host tests that segment
 ## against every target capsule, applies static-world occlusion and lag
 ## compensation, and accepts at most one hit per (attacker, action, target).
-## `action_id` 0 = one-off action with a fresh id.
-func local_sweep_hit(from: Vector3, to: Vector3, radius: float, damage: float, weapon: String, action_id: int = 0) -> void:
+## `action_id` 0 = one-off action with a fresh id. `damage_mult` scales the PvP
+## damage after the pvp.damage table lookup (1.5 for Yoga's drunk beer can).
+func local_sweep_hit(from: Vector3, to: Vector3, radius: float, damage: float, weapon: String, action_id: int = 0, damage_mult: float = 1.0) -> void:
 	if not _active or _state != "active" or not is_alive(_local_id):
 		return
-	var dmg: float = pvp_damage(weapon, damage)
+	var dmg: float = pvp_damage(weapon, damage) * maxf(0.0, damage_mult)
 	if dmg <= 0.0:
 		return
 	if action_id <= 0:

@@ -74,7 +74,7 @@
 			"damage": 78.0,
 			"hit_radius": 0.6,
 			"lifetime": 1.4,
-			"speed": 16.9,
+			"speed": 20.0,
 			"tumble_speed": 10.0
 		},
 		"energy_max": 100.0,
@@ -82,20 +82,20 @@
 		"energy_r": 100.0,
 		"energy_regen": 2.0,
 		"energy_start": 100.0,
-		"sprint_speed_mult": 0.85,
-		"use_energy": true,
-		"walk_speed_mult": 0.85,
 		"shield": {
 			"cross_count": 2.0,
 			"damage": 40.0,
 			"hit_radius": 0.55,
-			"spin_speed": 1.15
+			"spin_speed": 3.0
 		},
 		"shield_cooldown": 10.0,
 		"shield_duration": 5.0,
 		"shield_radius": 1.15,
+		"sprint_speed_mult": 0.85,
 		"ult_cooldown": 20.0,
-		"ult_fly_speed": 3.2
+		"ult_fly_speed": 3.2,
+		"use_energy": true,
+		"walk_speed_mult": 0.85
 	},
 	"kaho": {
 		"attack_cooldown": 0.25,
@@ -154,7 +154,7 @@
 			"kaho_robot_boom": 25.0,
 			"paksum_envelope": 15.0,
 			"police_car": 30.0,
-			"yoga_beer": 7.0
+			"yoga_beer": 5.0
 		},
 		"hit_cooldown": 0.45,
 		"max_hp": 100.0,
@@ -176,6 +176,7 @@
 			"speed": 14.0,
 			"tumble_speed": 11.0
 		},
+		"beer_drunk_mult": 1.5,
 		"drink_cooldown": 5.0,
 		"drink_duration": 5.0,
 		"sprint_speed_mult": 0.85,
@@ -184,17 +185,17 @@
 		"vomit_attack_cooldown": 0.4,
 		"vomit_damage": 200.0,
 		"vomit_glob_fan_deg": 0.0,
-		"vomit_glob_far_distance": 16.8,
-		"vomit_glob_flight_time": 0.54,
-		"vomit_glob_gravity": 16.0,
+		"vomit_glob_far_distance": 20.0,
+		"vomit_glob_flight_time": 1.0,
+		"vomit_glob_gravity": 8.0,
 		"vomit_glob_lifetime": 3.0,
 		"vomit_glob_near_distance": 7.2,
-		"vomit_glob_radius": 0.34,
-		"vomit_glob_splash_radius": 2.4,
-		"vomit_glob_splash_time": 0.75,
+		"vomit_glob_radius": 0.6,
+		"vomit_glob_splash_radius": 3.0,
+		"vomit_glob_splash_time": 2.0,
 		"vomit_lifetime": 6.0,
-		"vomit_radius": 2.4,
-		"vomit_stun": 2.0,
-		"walk_speed_mult": 0.85
+		"vomit_radius": 4.0,
+		"vomit_stun": 2.5,
+		"walk_speed_mult": 1.0
 	}
 }

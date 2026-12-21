@@ -386,11 +386,19 @@ left dead in BR (no artificial kill credit).
 - **Rejoin:** non-host disconnect keeps the seat 30 s; `NetSession` auto-rejoins
   with the reconnect token + backoff (falls back to the "Connection lost"
   notice after ~28 s); host drop/leave disbands (no host migration).
+  Ephemeral traffic (`send_rtc` state/RPC, room-list refresh) is now dropped
+  while the socket is closing/rejoining and `_send_when_connected` never
+  tears down an in-room/rejoining session for non-create/join messages — this
+  was the race that cleared the rejoin token and lost the seat when gameplay
+  traffic was sent right after a drop. Server-side, a fast reconnect can take
+  over a still-registered old socket (token-proven eviction) in `room_server.gd`
+  and the Worker.
 - **Health packs:** 40 s respawn (`pvp.pack_respawn`); pack spin + `pk` sync now
   also run in brawl (previously only BR/countdown, so brawl packs never came
   back and clients didn't hide taken packs).
-- **Invisible map walls:** `MapBounds` (4 × 12 m boxes on layer 1) under
-  `Main/Level` in `scenes/main.tscn`; the host also clamps to `WALK_MIN`/`WALK_MAX`.
+- **Invisible map walls:** `MapBounds` (4 × 60 m wall boxes + a ceiling box on
+  layer 1) under `Main/Level` in `scenes/main.tscn`; the host also clamps to
+  `WALK_MIN`/`WALK_MAX`.
 - **Abilities / energy / speed / domain blocking / yoga vomit globs:** see
   `docs/pvp-spec.md` §11.3 (all driven by `config/balance.json`).
 - **Worker:** v1.3 protocol (token / rejoin / rematch / 30 s seats) deployed to

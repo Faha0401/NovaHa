@@ -387,22 +387,34 @@ be retuned without touching code.
   16.9 m/s. HUD: `skill_hud.update_energy(...)`
   (slim bar above Q/R + cost hints; Q/R dim while unaffordable).
 - **Ranged characters are slower:** John Ma, Kaho (wong gau) and Yoga get
-  `walk_speed_mult` / `sprint_speed_mult` **0.85** → walk 2.72 m/s, sprint
-  5.10 m/s (others 3.2 / 6.0).
+  `walk_speed_mult` / `sprint_speed_mult` (v1.3: **0.85** → walk 2.72 m/s,
+  sprint 5.10 m/s; others 3.2 / 6.0). The multipliers are per-character
+  balance keys (`<char>.walk_speed_mult` / `sprint_speed_mult`), so owner
+  tuning in `config/balance.json` changes the actual speed; the probe derives
+  its expectations from the live file.
 - **Yoga ult:** duration is `yoga.ult_duration` (**4 s**) — the rig now ends at
   the controller's timer instead of a hard-coded 10 s; drunk + ult pose stop
   together (`stop_ult()`), and `yoga_ult_end` is mirrored to remote clients.
-  **Vomit rework:** pressing attack in ult fires **2 aimed globs per press**
-  (`yoga_vomit_glob.gd`): near/far **7.2 / 16.8 m** (v1.3.1: ×4 range),
-  flight **0.54 s** (20% faster than 0.65 s → near 13.3 m/s, far 31.1 m/s,
-  flat bullet-like arc), gravity 16, **straight aim — no random fan or size
-  spread** (`vomit_glob_fan_deg` 0, size mult fixed 1.0). Glob radius
-  **0.34** and splash radius **2.4 m** (0.75 s), PvE 200, PvP **one-shot
-  stun 2 s** via `local_splash_stun` (`sreq{once:true}`), no lingering
+  **Vomit rework (v1.3.2 — aimed at the cursor):** pressing attack in ult
+  fires **2 aimed globs per press** (`yoga_vomit_glob.gd`) along the direction
+  to the cursor's world point (`aim_point()` / `_turn_visual_to`); **no random
+  spread**. The far glob lands at the cursor (clamped to the max range
+  `yoga.vomit_glob_far_distance`, **20 m**), the near glob lands
+  `near_distance / far_distance` of the way there (7.2 / 20 → 36% → e.g.
+  cursor at 12 m → far 12 m, near 4.3 m). Ballistic flight
+  `vomit_glob_flight_time` **1.0 s**, gravity **8**, glob radius **0.6**,
+  splash radius **3.0 m** (2.0 s), PvE 200, PvP **one-shot stun 2.5 s**
+  (`yoga.vomit_stun`) via `local_splash_stun` (`sreq{once:true}`), no lingering
   puddle. A glob splashes on its first contact with the ground, a wall or a
   character. Numbers in `yoga.vomit_glob_*`; cosmetic splash is a short-lived
   puddle; `FX_CAPS` `glob` = 16. **Cyt's police car** `cyt.police_car.speed`
   is **46 m/s** (was 40).
+- **Yoga drunk beer can (v1.3.2):** the thrown can's **PvP damage ×1.5** while
+  Yoga is drunk (Q / R) — `yoga.beer_drunk_mult` = **1.5**, applied in
+  `_on_yoga_can` → `BeerCan.pvp_damage_multiplier` →
+  `GameMode.local_sweep_hit(..., damage_mult)` after the `pvp.damage.yoga_beer`
+  lookup (`yoga_beer` 5 → **7.5**); sober cans stay ×1.0. PvE world damage
+  (60) and the existing 4–6× can size roll while drunk are unchanged.
 - **Cyt domain blocks attacks both ways:** the host hit pipeline
   (`_host_apply_hit` / `_host_apply_sweep` / `_host_apply_laser`) rejects a
   hit when attacker and victim are on opposite sides of an active domain wall
@@ -414,14 +426,17 @@ be retuned without touching code.
 - **Health packs** respawn every **40 s** (`pvp.pack_respawn`).
 - **Map bounds:** `scenes/world/map_bounds.tscn` (instanced under
   `scenes/main.tscn` → `Level/MapBounds`) is an invisible `StaticBody3D` on
-  layer 1 with 4 boxes 12 m high following the playable bounds — no more
-  walking/flying out of the city; the host also clamps positions to
-  `WALK_MIN` / `WALK_MAX`.
+  layer 1 with **4 wall boxes 60 m high + a ceiling box (bottom face at
+  y = 60)** following the playable bounds — no more walking / flying /
+  Fulk-ult-jumping out of the city; the host also clamps positions to
+  `WALK_MIN` / `WALK_MAX`. `tools/map_bounds_probe.gd` checks the boxes,
+  grounding faces, blocking at 1.2 / 40 / 59 m and the ceiling (28 checks).
 - **Boatship** power numbers were left as tuned in `config/balance.json`
   (owner tunes them manually).
-- **Probes:** new `tools/v13_abilities_probe.gd` (55 checks),
-  `tools/domain_block_probe.gd` (36), `tools/rejoin_probe.gd` (40),
-  `tools/map_bounds_probe.gd` (23), `tools/health_pack_probe.gd` (39 each
+- **Probes:** `tools/v13_abilities_probe.gd` (Yoga ult/globs + drunk beer
+  multiplier, John energy, ranged speeds), `tools/domain_block_probe.gd` (36),
+  `tools/rejoin_probe.gd` (40), `tools/map_bounds_probe.gd` (28),
+  `tools/health_pack_probe.gd` (39 each
   mode); `pvp_probe.gd` / `pvp2_probe.gd` / `hit_probe.gd` now derive their HP
   expectations from `config/balance.json`; `damage_area_probe.gd` reads the
   Fulk radii from the same file. All are wired into
