@@ -27,7 +27,7 @@
 		"ult_duration": 10.0,
 		"ult_invis": 1.5,
 		"ult_recast_cd": 1.0,
-		"walk_speed_mult": 1.0
+		"walk_speed_mult": 0.7
 	},
 	"boatship": {
 		"cola_blind": 2.5,
@@ -61,7 +61,7 @@
 		"police_car": {
 			"hit_damage": 500.0,
 			"hit_radius": 1.0,
-			"speed": 46.0,
+			"speed": 55.0,
 			"target_length": 3.8,
 			"travel_distance": 45.0
 		},
@@ -89,7 +89,7 @@
 		"q_pvp": 9.0,
 		"q_radius": 1.7,
 		"q_range": 20.0,
-		"sprint_speed_mult": 1.0,
+		"sprint_speed_mult": 0.7,
 		"tank_charge_time": 1.5,
 		"tank_cooldown": 40.0,
 		"tank_eject_damage": 18.0,
@@ -100,7 +100,7 @@
 		"tank_hp": 180.0,
 		"tank_pve_max": 300.0,
 		"tank_pve_min": 200.0,
-		"tank_pvp_max": 35.0,
+		"tank_pvp_max": 22.0,
 		"tank_pvp_min": 22.0,
 		"tank_radius_max": 4.5,
 		"tank_radius_min": 2.5,
@@ -208,9 +208,9 @@
 		"brawl_time_limit": 300.0,
 		"countdown_time": 3.0,
 		"damage": {
-			"banana_peel": 4.0,
-			"banana_stain_burst": 10.0,
-			"banana_throw": 5.0,
+			"banana_peel": 3.0,
+			"banana_stain_burst": 5.0,
+			"banana_throw": 3.0,
 			"boatship_comb": 7.0,
 			"boatship_comb_spin": 21.0,
 			"cyt_slam": 12.0,

@@ -1,7 +1,14 @@
 {
-	"version": "1.4.0",
+	"version": "1.4.1",
 	"date": "2026-12-21",
 	"sections": [
+		{
+			"title": "FIXES IN V1.4.1",
+			"items": [
+				"Dustin's sky missile and tank cannon shots now deal damage at long range in online matches — a client hit used to be rejected unless the blast landed within 4 m of the shooter",
+				"Balance tuning: Banana Man and Dustin move slower, the police car runs faster, and the tank cannon deals a flat 22 PvP damage"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.4",
 			"items": [

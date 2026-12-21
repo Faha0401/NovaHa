@@ -132,6 +132,15 @@ const MAX_SWEEP_LEN := 12.0
 ## the legitimate gameplay maxima (cross_shield.cross_count = 5,
 ## john_shield_duration = 5.0 s, yoga_vomit_stun = 3.0 s).
 const HIT_REQUEST_MAX_DIST := 4.0
+## Ranged sphere weapons: the hit centre is an explosion / projectile landing
+## spot, legitimately far from the sender. Their client "hreq" may report a
+## centre up to this XZ distance from the sender's position (the aim ray is
+## cast 60 m from the camera; 70 m leaves room for the camera offset). Any
+## weapon not listed keeps the melee reach HIT_REQUEST_MAX_DIST above.
+const HIT_REQUEST_RANGED_MAX := {
+	"dustin_tank_shot": 70.0,
+	"dustin_missile": 70.0,
+}
 const SHIELD_MAX_CROSSES := 5.0
 const SHIELD_MAX_DURATION := 6.0
 const STUN_REQUEST_MAX := 3.0
@@ -2697,11 +2706,11 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				if c.size() != 3:
 					return
 				var center := Vector3(float(c[0]), float(c[1]), float(c[2]))
-				if not _request_origin_ok(from_id, center):
+				var wname := str(data.get("w", ""))
+				if not _request_origin_ok(from_id, center, _hit_request_max_dist(wname)):
 					return
 				var radius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
 				var dmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
-				var wname := str(data.get("w", ""))
 				_queue_hit({"kind": "hit", "from": from_id, "c": center, "r": radius, "d": _v14_damage_for(wname, dmg), "w": wname})
 			"hsw":
 				# Swept hit report (local_sweep_hit): segment f -> t, radius r,
@@ -3205,12 +3214,21 @@ func _peer_position(pid: int) -> Variant:
 ## laser origin must be near the sender's host-authoritative position (the copy
 ## NetGame keeps, which already applies the teleport guard). XZ distance: the
 ## ~1 m vertical offset of melee centres does not matter, 4 m covers reach.
-func _request_origin_ok(from_id: int, point: Vector3) -> bool:
+## `max_dist` widens the reach for ranged sphere attacks (see
+## _hit_request_max_dist): their centre is the landing spot, not the sender.
+func _request_origin_ok(from_id: int, point: Vector3, max_dist: float = HIT_REQUEST_MAX_DIST) -> bool:
 	var pos: Variant = _peer_position(from_id)
 	if pos == null:
 		return false
 	var p: Vector3 = pos
-	return Vector2(point.x - p.x, point.z - p.z).length() <= HIT_REQUEST_MAX_DIST
+	return Vector2(point.x - p.x, point.z - p.z).length() <= max_dist
+
+
+## Max XZ distance allowed between the sender and the reported centre of a
+## sphere hit request for `weapon`. Ranged weapons (tank cannon, sky missile)
+## land far from the shooter; every other weapon keeps the melee reach.
+func _hit_request_max_dist(weapon: String) -> float:
+	return maxf(HIT_REQUEST_MAX_DIST, float(HIT_REQUEST_RANGED_MAX.get(weapon, 0.0)))
 
 
 func _player_info(pid: int) -> Dictionary:
