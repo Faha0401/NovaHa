@@ -39,6 +39,11 @@ var _segs: Array = []
 var _side: float = 0.0
 var _delay: float = 0.0
 var _total: float = 0.8
+# Homing (v1.4.4): the host streams "dustin_q_track" with the targets' current
+# positions; set_track_target moves the curve's end point there and the curve
+# is rebuilt, so the missile chases a moving enemy instead of its cast spot.
+var _tracking: bool = false
+var _track_target: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
@@ -167,6 +172,13 @@ func launch_composite(from: Vector3, target: Vector3, side: float, flight_time: 
 	set_physics_process(true)
 
 
+## v1.4.4 homing: new target position streamed by the host while the missile
+## flies. The composite curve is rebuilt around the latest end point.
+func set_track_target(p: Vector3) -> void:
+	_track_target = p
+	_tracking = true
+
+
 func _arc_point(u: float) -> Vector3:
 	if _composite:
 		return _composite_point(u)
@@ -265,6 +277,11 @@ func _physics_process(delta: float) -> void:
 		var elapsed: float = _total - _time_left
 		var u: float = clampf((elapsed - _delay) / _flight, 0.0, 1.0)
 		if _composite:
+			if _tracking and _p2.distance_squared_to(_track_target) > 0.000001:
+				# Chase the streamed target (smooth ~0.1 s convergence).
+				_p2 = _p2.lerp(_track_target, clampf(10.0 * delta, 0.0, 1.0))
+				_target = _p2
+				_build_composite()
 			global_position = _composite_point(u)
 			_orient_arc(_composite_tangent(u))
 		else:

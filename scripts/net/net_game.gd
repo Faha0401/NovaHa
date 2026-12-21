@@ -117,6 +117,9 @@ var _fx_received: int = 0
 var _fx_dropped: int = 0
 # Live remote cosmetic mirrors per kind (oldest first). Pruned lazily.
 var _fx_live: Dictionary = {}
+# v1.4.4 Dustin Q homing: the in-flight missiles of the latest volley per
+# caster, so "dustin_q_track" updates can retarget them while they fly.
+var _q_missiles: Dictionary = {}
 # Remote shields currently mirrored, one per sender peer: a new "shield"
 # packet replaces that sender's previous ring instead of stacking rings.
 var _remote_shields: Dictionary = {}
@@ -736,6 +739,7 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			var q_dur: float = maxf(0.08, float(a.get("dur", 0.8)))
 			var q_stagger: float = clampf(float(a.get("stagger", 0.0)), 0.0, 0.3)
 			var q_idx: int = 0
+			var q_spawned: Array = []
 			for tgt in q_targets:
 				var target: Vector3 = _fx_vec3(tgt, Vector3.ZERO)
 				if not _fx_room("missile", false):
@@ -758,7 +762,22 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 						break
 					_fx_track("missile", q_missile)
 					q_missile.call("launch", target)
+				q_spawned.append(q_missile)
 				q_idx += 1
+			# v1.4.4: remember the volley so "dustin_q_track" can retarget the
+			# missiles while they fly (homing).
+			if not q_spawned.is_empty():
+				_q_missiles[caster_id] = q_spawned
+		"dustin_q_track":
+			# Host (v1.4.4): targets moved during the Q volley — bend the
+			# in-flight missiles toward their enemies' current positions.
+			var track_caster: int = int(a.get("id", from_id))
+			var track_ts: Array = a.get("ts", []) if a.get("ts", []) is Array else []
+			var track_nodes: Array = _q_missiles.get(track_caster, [])
+			for i in range(mini(track_ts.size(), track_nodes.size())):
+				var n: Variant = track_nodes[i]
+				if n != null and is_instance_valid(n) and n is Node3D:
+					(n as Node3D).call("set_track_target", _fx_vec3(track_ts[i], Vector3.ZERO))
 		"tank_shot":
 			# Tank cannon blast visual + loud boom + camera shake on every
 			# other client (the caster plays its own sound/shake in tank_fire).

@@ -2174,6 +2174,45 @@ func _v14_fx(kind: String, data: Dictionary) -> void:
 		_net_game.call("_apply_fx", _local_id, kind, data)
 
 
+## Host (v1.4.4): Dustin Q homing — while the volley is in flight, move each
+## missile's landing point onto its locked target's CURRENT position (spare
+## missiles keep their scatter offset around that target). Dead targets keep
+## their last known spot. A ~12 Hz "dustin_q_track" fx lets every client bend
+## the visible curves the same way; the hit test at landing uses these points.
+func _host_track_dustin_q() -> void:
+	if _dustin_pending.is_empty():
+		return
+	for e in _dustin_pending:
+		var ids: Array = e.get("ids", [])
+		if ids.is_empty():
+			continue
+		var pts: Array = e.get("pts", [])
+		var offs: Array = e.get("offs", [])
+		var changed: bool = false
+		for i in range(mini(ids.size(), pts.size())):
+			var tid: int = int(ids[i])
+			if tid <= 0 or not is_alive(tid):
+				continue
+			var pv: Variant = _peer_position(tid)
+			if not (pv is Vector3):
+				continue
+			var np: Vector3 = pv
+			if i < offs.size():
+				var off: Vector3 = offs[i]
+				if off.length_squared() > 0.0001:
+					var cl: Vector2 = _clamp_to_walk(np.x + off.x, np.z + off.z)
+					np = Vector3(cl.x, np.y, cl.y)
+			if (pts[i] as Vector3).distance_squared_to(np) > 0.0004:
+				pts[i] = np
+				changed = true
+		if changed and _match_time - float(e.get("track_t", -1.0)) >= 0.08:
+			e["track_t"] = _match_time
+			var ts: Array = []
+			for p in pts:
+				ts.append(_v14_arr(p))
+			_v14_fx("dustin_q_track", {"ts": ts, "id": int(e.get("owner", 0))})
+
+
 ## Host: Dustin Q — pick up to dustin.q_count enemies inside the aim cone (in
 ## range, nearest first); remaining missiles fall on the aim point (or a ring
 ## around it). Missiles land dustin.q_delay seconds later.
@@ -2214,12 +2253,16 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 			continue
 		if dist > 0.05 and flat.normalized().dot(aim_dir) < cos_cone:
 			continue
-		cands.append({"d": dist, "p": v})
+		cands.append({"d": dist, "p": v, "id": id})
 	cands.sort_custom(func(x, y): return float(x["d"]) < float(y["d"]))
 	var points: Array = []
+	var ids: Array = []
+	var offs: Array = []
 	var take: int = mini(_dq_count, cands.size())
 	for i in range(take):
 		points.append(cands[i]["p"])
+		ids.append(int(cands[i]["id"]))
+		offs.append(Vector3.ZERO)
 	for k in range(take, _dq_count):
 		if take > 0:
 			# v1.4.3: fewer enemies than missiles - the spare missiles stay on
@@ -2230,17 +2273,24 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 			var off_b := Vector3(cos(ang_b), 0.0, sin(ang_b)) * 0.45
 			var cl_b: Vector2 = _clamp_to_walk(base_p.x + off_b.x, base_p.z + off_b.z)
 			points.append(Vector3(cl_b.x, base_p.y, cl_b.y))
+			ids.append(int(cands[take - 1]["id"]))
+			offs.append(off_b)
 		else:
 			# No enemies in reach: ring around the cursor aim point (dust on the ground).
 			var ang: float = TAU * float(k) / float(maxi(1, _dq_count)) + 0.5
 			var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9
 			var cl2: Vector2 = _clamp_to_walk(aim_point.x + off.x, aim_point.z + off.z)
 			points.append(Vector3(cl2.x, aim_point.y, cl2.y))
+			ids.append(0)
+			offs.append(Vector3.ZERO)
 	if points.is_empty():
 		return
 	while _dustin_pending.size() >= 64:
 		_dustin_pending.pop_front()
-	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "radius": _dq_radius, "damage": _dq_pvp})
+	# v1.4.4: the targets locked at cast are tracked while the volley flies -
+	# pts/ids/offs let _host_track_dustin_q move each landing point onto the
+	# enemy's CURRENT position so a moving target is actually chased.
+	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "ids": ids, "offs": offs, "radius": _dq_radius, "damage": _dq_pvp, "track_t": _match_time})
 	# v1.4.3 Q revamp: the volley really leaves Dustin. Each missile starts at
 	# his shoulder (staggered ~0.04 s apart), follows a composite cubic Bezier
 	# (launch pop -> banked turn -> steep dive) and lands on its target at
@@ -2433,7 +2483,9 @@ func _v14_on_player_killed(victim: int) -> void:
 ## Host: per-tick v1.4 processing — due Dustin Q missile strikes, stain decay,
 ## peel slips / peel expiry.
 func _host_update_v14() -> void:
-	# Dustin Q: missiles that reached their impact time land now.
+	# Dustin Q (v1.4.4): homing — landing points follow moving targets first,
+	# then missiles that reached their impact time land now.
+	_host_track_dustin_q()
 	if not _dustin_pending.is_empty():
 		var due: Array = []
 		var keep: Array = []

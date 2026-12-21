@@ -76,7 +76,7 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | 5 | **Fulk** | Heavy ground slam | 5 s Hulk — turns green, huge jumps, cursor-targeted flying body slam |
 | 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s (beer hits ×1.5) | 4 s drunk stagger — each attack lobs two long-range beer globs aimed at the cursor (up to 20 m) that splash on contact (3 m radius, 2.5 s stun) |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
-| 8 | **Dustin** | Missile salvo — fires up to 3 curved, auto-aimed missiles from his shoulder; they leave 0.04 s apart, bank up over the street on a composite Bézier (launch pop → turn → steep dive) and land on the enemies in front of him 0.8 s after cast, or on your cursor if none are in range — with fewer than 3 enemies the spare missiles land around the last one | Calls a tank (180 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar — it fires on its own when the bar is full, then release and hold again for the next shot; `R` again to climb out |
+| 8 | **Dustin** | Missile salvo — fires up to 3 curved, auto-aimed missiles from his shoulder; they leave 0.04 s apart, bank up over the street on a composite Bézier (launch pop → turn → steep dive) and chase the enemies in front of him, landing 0.8 s after cast, or follow your cursor if none are in range — with fewer than 3 enemies the spare missiles lock onto the last one | Calls a tank (180 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar — it fires on its own when the bar is full, then release and hold again for the next shot; `R` again to climb out |
 | 9 | **Banana Man** | Tosses a banana peel at the cursor — whoever steps on it slips and is stunned | 10 s sassy stealth — press `R` again during the window to turn invisible for 1.5 s (1 s cooldown between casts, shown as a ring timer above the `R` slot; the blue filter only lasts while you are invisible), +30% attack speed; every banana hit stacks a banana over the target's head (5 stacks burst) |
 
 John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short. Dustin's tank reuses the same bar with the tank's HP.
@@ -99,6 +99,9 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v1.4.4 — 2026-12-22**
+- **Dustin's `Q` homing**: enemies picked by auto-aim are now tracked while the 3 missiles are in the air — each missile curves onto the target's current position (spare missiles stay on the last enemy) instead of the spot it stood on at cast time. The hit lands where the enemy actually is after 0.8 s, and everyone in the room sees the same chase.
 
 **v1.4.3 — 2026-12-22**
 - **Dustin's `Q` — real curves**: each of the 3 missiles now follows a composite Bézier — launch pop from his shoulder, a banked turn, then a steep dive into the target — and they leave 0.04 s apart like a salvo while all landing together 0.8 s after the cast.

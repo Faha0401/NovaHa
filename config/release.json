@@ -1,7 +1,13 @@
 {
-	"version": "1.4.3",
+	"version": "1.4.4",
 	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.4.4",
+			"items": [
+				"Dustin's Q missiles now home in: the enemy you aimed at is tracked while the 3 missiles are in the air, so they curve onto the target's current position (and the spare missiles follow the last enemy) instead of the spot it stood on at cast time — works for everyone in the room"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.4.3",
 			"items": [

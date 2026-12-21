@@ -85,11 +85,11 @@
 		"q_cooldown": 7.0,
 		"q_count": 3.0,
 		"q_delay": 0.8,
-		"q_stagger": 0.04,
 		"q_pve": 70.0,
 		"q_pvp": 9.0,
 		"q_radius": 1.7,
 		"q_range": 20.0,
+		"q_stagger": 0.04,
 		"sprint_speed_mult": 0.7,
 		"tank_charge_time": 1.5,
 		"tank_cooldown": 40.0,
@@ -187,7 +187,7 @@
 		"robot_cooldown": 10.0,
 		"robot_max": 3.0,
 		"sprint_speed_mult": 0.85,
-		"walk_speed_mult": 0.85
+		"walk_speed_mult": 0.7
 	},
 	"paksum": {
 		"dash_cooldown": 2.5,
