@@ -8,7 +8,7 @@
 
 [![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
 [![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
-[![Version](https://img.shields.io/badge/version-1.3-1f6feb?style=flat-square)](#release-notes)
+[![Version](https://img.shields.io/badge/version-1.3.1-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
@@ -69,15 +69,15 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 
 | # | Character | Special — `Q` | Ultimate — `R` |
 |---|---|---|---|
-| 1 | **on9 man** | Calls a police car that drives along the aimed direction | 8 s face-domain dome — a walled arena with a face-covered interior that blocks attacks in both directions |
+| 1 | **on9 man** | Calls a fast police car that drives along the aimed direction | 8 s face-domain dome — a walled arena with a face-covered interior that blocks attacks in both directions |
 | 2 | **John Ma** | Orbiting cross shield that blocks hits and cuts through props (50 energy) | Book / cross / halo pose, flight and free aimed throws (100 energy) |
 | 3 | **wong gau** | Sends the newest spider-bot dashing at the cursor to explode | Builds a squad of spider-bots (max 3); left click commands them to fire lasers |
 | 4 | **justsome** | Fast ear-dash in the input direction | 10 s **ZONE** — snake-strafe dash with after-images |
 | 5 | **Fulk** | Heavy ground slam | 5 s Hulk — turns green, huge jumps, cursor-targeted flying body slam |
-| 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s | 4 s drunk stagger — each attack lobs two flying beer globs (near + far lanes) that splash on contact and stun for 2 s in a 2 m radius |
+| 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s | 4 s drunk stagger — each attack lobs two long-range beer globs in two straight lanes that splash on contact and stun for 2 s in a 2.4 m radius |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
 
-John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 7/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short.
+John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short.
 
 Each character also has a normal attack tied to left click — the classics: wheel-slam, cross throw, envelope swing, spider-bot laser command, Hulk punch, beer-can hurl and comb throw.
 
@@ -98,6 +98,11 @@ Each character also has a normal attack tied to left click — the classics: whe
 
 ## Release notes
 
+**v1.3.1 — 2026-12-21**
+- John Ma: energy now refills more slowly (2/s instead of 7/s), while his cross shield is 30% stronger and 30% faster.
+- Yoga: her beer globs now fly four times farther, are bigger and faster, and fire in two straight lanes — splash radius 2.4 m.
+- Cyt: the police car his ultimate calls now drives faster (46 m/s).
+
 **v1.3 — 2026-12-21**
 - Rematch and return to room: rooms stay open after a match — the host gets **REMATCH** (everyone back to the waiting room), guests get **RETURN TO ROOM** to wait for the host, and anyone can **RETURN TO MENU**.
 - Rejoin: a player who drops mid-match keeps their seat for 30 s and rejoins the room with the same character and stats.
@@ -107,11 +112,6 @@ Each character also has a normal attack tied to left click — the classics: whe
 
 **v1.2 — 2026-12-20**
 - Web build slimmed from ~92 MB to ~55 MB of game data (full first load is now about 88 MB) — faster first load on slow connections; gameplay unchanged.
-
-**v1.1 — 2026-12-19**
-- Cyt's ultimate calls **two** police cars and Cyt moves faster inside the domain; Fulk's ultimate slam got a short cooldown.
-- Soft red ground markers show the hit area of area attacks.
-- Ring damage plays its hurt sound once per hit.
 
 ---
 

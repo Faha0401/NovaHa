@@ -1,27 +1,21 @@
 {
-	"version": "1.3",
+	"version": "1.3.1",
 	"date": "2026-12-21",
 	"sections": [
 		{
-			"title": "WHAT'S NEW IN V1.3",
+			"title": "WHAT'S NEW IN V1.3.1",
 			"items": [
-				"Rematch and return to room: rooms stay open after a match — the host can hit REMATCH to bring everyone back into the waiting room, guests can RETURN TO ROOM and wait for the host, or anyone can RETURN TO MENU",
-				"Rejoin: disconnect mid-match and your seat is held for 30 seconds — come back and you rejoin the same room with the same character and stats",
-				"John Ma now runs on an energy meter instead of cooldowns: starts full at 100, Q costs 50, R costs 100, refills 7 per second, and a slim energy bar above the skill icons shows the costs",
-				"Yoga's ultimate is now a 4-second stagger; pressing attack lobs two flying beer globs per press (near and far lanes) that splash on first contact, smash props and stun players for 2 seconds in a 2 m radius",
-				"Health packs now respawn every 40 seconds (was 20)",
-				"Ranged characters — John Ma, wong gau and Yoga — now move 15% slower",
-				"Invisible boundary walls now surround the playable area, so nobody can walk or fly out of the city"
+				"John Ma balance: energy now refills more slowly (2 per second instead of 7), while his cross shield hits 30% harder and moves 30% faster",
+				"Yoga balance: her beer globs now fly four times farther, are bigger and faster, and fire in two straight lanes — splash radius up to 2.4 m",
+				"Cyt balance: the police car his ultimate calls now drives faster (46 m/s)"
 			]
 		},
 		{
-			"title": "FIXES",
+			"title": "FROM V1.3",
 			"items": [
-				"Cyt's face domain now blocks attacks in both directions — hits, sweeps and lasers can't cross the dome either way, while Cyt's own attacks still pass through",
-				"Yoga's ultimate no longer sticks around for 10 seconds — the stagger pose, the drunk state and everyone's view now end together at 4 seconds",
-				"Brawl now respawns and syncs health packs correctly, and packs that are already taken stay hidden for clients",
-				"Casting a skill while short on energy is refused instead of firing for free",
-				"A room no longer closes when a guest leaves after the match — only the host leaving ends it"
+				"Rematch and return to room: rooms stay open after a match — host REMATCH, guest RETURN TO ROOM, or RETURN TO MENU; a player who drops mid-match keeps their seat for 30 seconds and rejoins with the same character and stats",
+				"John Ma's energy meter (1–100, Q costs 50, R costs 100) with a slim bar and cost hints; Yoga's 4-second ultimate lobs two beer globs per attack that splash and stun for 2 seconds",
+				"Health packs respawn every 40 seconds; John Ma, wong gau and Yoga move 15% slower; invisible boundary walls surround the playable area; Cyt's face domain blocks attacks in both directions"
 			]
 		}
 	]
