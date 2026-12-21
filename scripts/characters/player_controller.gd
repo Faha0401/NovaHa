@@ -273,6 +273,8 @@ const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 const DustinRig := preload("res://scripts/characters/dustin_rig.gd")
 const DustinMissileScript := preload("res://scripts/characters/dustin_missile.gd")
+const TankWholeScene := preload("res://assets/models/characters/Dustice/Tank_whole.glb")
+const TANK_MODEL_SCALE := 4.0
 const BananaRig := preload("res://scripts/characters/banana_rig.gd")
 const BananaProjectileScript := preload("res://scripts/characters/banana_projectile.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
@@ -306,6 +308,7 @@ var _char_walk_mult: Dictionary = {}
 var _char_sprint_mult: Dictionary = {}
 var _boatship: Node3D = null
 var _dustin: Node3D = null
+var _dustin_tank: Node3D = null
 var _banana: Node3D = null
 var _banana_next_side: String = "Right"
 var _cola_overlay: CanvasLayer = null
@@ -831,6 +834,10 @@ func _load_character(id: String) -> void:
 	if _dustin != null:
 		_dustin.queue_free()
 		_dustin = null
+	if _dustin_tank != null:
+		_dustin_tank.queue_free()
+		_dustin_tank = null
+		_visual.visible = true
 	if _banana != null:
 		_banana.queue_free()
 		_banana = null
@@ -975,6 +982,26 @@ func _on_dustin_missile(target: Vector3) -> void:
 	missile.global_position = target
 	missile.call("launch", target)
 	_net_fx("missile", {"p": _fx_vec(target)})
+
+
+## Dustin's ultimate, model preview only: spawns/removes the whole Panzer model
+## (not split; the turret will not rotate yet) at Dustin's position and hides
+## the character while he "rides" it.
+func _dustin_toggle_tank() -> void:
+	if _dustin_tank != null and is_instance_valid(_dustin_tank):
+		_dustin_tank.queue_free()
+		_dustin_tank = null
+		_visual.visible = true
+		return
+	var tank: Node3D = TankWholeScene.instantiate() as Node3D
+	if tank == null:
+		return
+	get_parent().add_child(tank)
+	tank.global_position = global_position
+	tank.rotation.y = _visual.rotation.y
+	tank.scale = Vector3(TANK_MODEL_SCALE, TANK_MODEL_SCALE, TANK_MODEL_SCALE)
+	_dustin_tank = tank
+	_visual.visible = false
 
 
 ## Banana Man's thrown banana (one per hand, emitted by the rig's release).
@@ -1823,6 +1850,11 @@ func play_ult() -> void:
 	if _pvp_locked or _pvp_dead:
 		return
 	if not _skill_ready("r"):
+		return
+	if _char_id == "dustin":
+		# Local preview for now: R toggles the whole tank model at Dustin's
+		# position (no vehicle stats, movement or firing yet).
+		_dustin_toggle_tank()
 		return
 	if _char_id == "john":
 		# Energy mode (v1.3): R costs `john_energy_r` instead of its cooldown.
