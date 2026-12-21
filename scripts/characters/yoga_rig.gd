@@ -101,6 +101,9 @@ var _throw_released: bool = false
 var _throw_dir: Vector3 = Vector3.ZERO
 var _drink_time: float = -1.0
 var _ult_time: float = 0.0
+## Auto-end threshold for the ultimate (the controller passes yoga.ult_duration;
+## ULT_TIME is only the fallback for probes / unconfigured callers).
+var _ult_limit: float = ULT_TIME
 var _heave: float = 0.0
 
 var _can: Node3D
@@ -227,11 +230,12 @@ func vomit_pulse() -> void:
 	_heave = 1.0
 
 
-func start_ult() -> bool:
+func start_ult(duration: float = -1.0) -> bool:
 	if in_ult:
 		return false
 	in_ult = true
 	_ult_time = 0.0
+	_ult_limit = duration if duration > 0.0 else ULT_TIME
 	_throw_time = -1.0
 	_drink_time = -1.0
 	_set_ult_visible(true)
@@ -260,7 +264,7 @@ func _advance(delta: float) -> void:
 
 	if in_ult:
 		_ult_time += delta
-		if _ult_time >= ULT_TIME:
+		if _ult_time >= _ult_limit:
 			in_ult = false
 			_ult_time = 0.0
 			_set_ult_visible(false)

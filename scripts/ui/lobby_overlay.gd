@@ -14,13 +14,22 @@ extends Control
 ##     start_match_requested()
 ##     closed()
 ##   Methods callable by NetSession / GameMode:
-##     set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "")
+##     set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "", mode: String = "", ended: bool = false)
+##       # `ended` marks a finished match whose room is waiting for the host to
+##       # start a rematch. It is optional: when omitted the waiting room reads
+##       # NetSession.get_room().get("ended", false) / room_ended() itself.
 ##     set_available_rooms(rooms: Array)  # Array of { "code": String, "host": String, "players": int, "max": int }
 ##     set_error(message: String)
 ##     set_room_mode(mode: String)
 ##     show_room_master_left(reason: String, host_name: String = "")
 ##       # the room master left and the room was dissolved: full-screen popup that
 ##       # returns to the main menu through the loading screen when dismissed
+##
+## Ended room (rematch) state:
+##   guest : READY / START are replaced by a WAITING FOR HOST... button + notice
+##   host  : a REMATCH button (calls GameMode.request_rematch(), or
+##           NetSession.request_rematch() / the rematch_requested signal when no
+##           GameMode node exists on the title)
 ##
 
 signal create_room_requested(player_name: String)
@@ -30,6 +39,7 @@ signal ready_toggled(is_ready: bool)
 signal character_selected(char_id: String)
 signal start_match_requested()
 signal mode_selected(mode: String)
+signal rematch_requested()
 signal closed()
 
 const UiStyle := preload("res://scripts/ui/ui_style.gd")
@@ -103,6 +113,11 @@ var _char_buttons: Dictionary = {}
 var _char_scroll: ScrollContainer
 var _ready_btn: Button
 var _start_btn: Button
+var _rematch_btn: Button
+var _ended_notice_lbl: Label
+## True while the room is a finished match waiting for the host to start a
+## rematch (room payload `ended`, or the optional `ended` arg of set_room_state).
+var _room_ended: bool = false
 var _mode_row: HBoxContainer
 var _mode_br_btn: Button
 var _mode_brawl_btn: Button
@@ -134,6 +149,7 @@ func open_create_room(default_char: String = "cyt") -> void:
 	_is_host = true
 	_is_ready = true
 	_room_code = ""
+	_room_ended = false
 	visible = true
 	_closed_shown = false
 	_closed_notice_mode = false
@@ -145,6 +161,7 @@ func open_create_room(default_char: String = "cyt") -> void:
 
 func open_join_room(default_char: String = "cyt") -> void:
 	_selected_char = default_char if CHAR_LABELS.has(default_char) else "cyt"
+	_room_ended = false
 	visible = true
 	_closed_shown = false
 	_closed_notice_mode = false
@@ -163,10 +180,13 @@ func close_overlay() -> void:
 ## Called by NetSession / GameMode to drive the waiting list with live peers.
 ## Each entry in `players` is a Dictionary:
 ##   { "name": String, "char_id": String, "is_host": bool, "ready": bool }
-func set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "", mode: String = "") -> void:
+## `ended` marks a finished match whose room waits for the host's rematch; when
+## omitted the state is read from NetSession.get_room().get("ended", false).
+func set_room_state(room_code: String, is_host: bool, players: Array, status_text: String = "", mode: String = "", ended: bool = false) -> void:
 	_external_net_handled = true
 	_room_code = room_code
 	_is_host = is_host
+	_room_ended = ended or _net_room_ended()
 	if mode != "":
 		_mode = "brawl" if mode == "brawl" else "br"
 	# Live room state always brings the waiting room on screen (e.g. when
@@ -233,6 +253,7 @@ func show_room_master_left(reason: String, host_name: String = "") -> void:
 	_is_host = false
 	_is_ready = false
 	_room_code = ""
+	_room_ended = false
 	_external_net_handled = false
 	_create_panel.visible = false
 	_join_panel.visible = false
@@ -263,6 +284,7 @@ func show_notice(message: String) -> void:
 	_is_host = false
 	_is_ready = false
 	_room_code = ""
+	_room_ended = false
 	_external_net_handled = false
 	_create_panel.visible = false
 	_join_panel.visible = false
@@ -569,6 +591,16 @@ func _build_room_panel() -> void:
 	UiStyle.style_label(_room_status_lbl, 20, Color(1.0, 0.86, 0.38), 7)
 	root.add_child(_room_status_lbl)
 
+	# Ended-room notice: the match is over and the room waits for the host's
+	# rematch (guests wait, the host gets a REMATCH button in the footer).
+	_ended_notice_lbl = Label.new()
+	_ended_notice_lbl.text = ""
+	_ended_notice_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ended_notice_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiStyle.style_label(_ended_notice_lbl, 22, Color(1.0, 0.86, 0.38), 7)
+	_ended_notice_lbl.visible = false
+	root.add_child(_ended_notice_lbl)
+
 	# PvP mode picker (host only; clients just see which mode the host chose).
 	_mode_row = HBoxContainer.new()
 	_mode_row.add_theme_constant_override("separation", 10)
@@ -686,6 +718,17 @@ func _build_room_panel() -> void:
 	_ready_btn.pressed.connect(_on_toggle_ready)
 	footer.add_child(_ready_btn)
 
+	# Host-in-lobby rematch button: only shown while the room is ended and we
+	# are the host (normally the host rematches from the end screen instead).
+	_rematch_btn = Button.new()
+	_rematch_btn.text = "REMATCH"
+	_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rematch_btn.custom_minimum_size = Vector2(0, 68)
+	UiStyle.style_button(_rematch_btn, Color(0.22, 0.76, 0.34), 26, 10)
+	_rematch_btn.pressed.connect(_on_rematch_pressed)
+	_rematch_btn.visible = false
+	footer.add_child(_rematch_btn)
+
 	_start_btn = Button.new()
 	_start_btn.text = "START GAME"
 	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -728,6 +771,7 @@ func _on_create_confirm() -> void:
 	_is_host = true
 	_is_ready = true
 	_room_code = ""
+	_room_ended = false
 	_external_net_handled = false
 	_show_waiting_room()
 	_refresh_preview_room()
@@ -748,6 +792,7 @@ func _on_join_confirm() -> void:
 	_is_host = false
 	_is_ready = false
 	_room_code = code.to_upper()
+	_room_ended = false
 	_show_waiting_room()
 	_refresh_preview_room()
 	join_room_requested.emit(code, _player_name)
@@ -762,6 +807,9 @@ func _on_pick_character(cid: String) -> void:
 
 
 func _on_toggle_ready() -> void:
+	if _room_ended:
+		# Ready no longer applies once the match is over.
+		return
 	_is_ready = not _is_ready
 	_update_room_buttons()
 	ready_toggled.emit(_is_ready)
@@ -771,14 +819,75 @@ func _on_toggle_ready() -> void:
 
 func _on_leave_room() -> void:
 	_external_net_handled = false
+	_room_ended = false
 	leave_room_requested.emit()
 	close_overlay()
 
 
 func _on_start_game() -> void:
+	if _room_ended:
+		return
 	start_match_requested.emit()
 	if not _external_net_handled:
 		LoadingScreenScript.load_scene(get_tree(), "res://scenes/main.tscn")
+
+
+## Host only, ended room: start a rematch. GameMode owns the room reset
+## (request_rematch() resets the room to the lobby and pulls every client still
+## in the room back to the room lobby). On the title screen there is no
+## GameMode node, so NetSession.request_rematch() / the rematch_requested
+## signal are tried as fallbacks.
+func _on_rematch_pressed() -> void:
+	if not _is_host or not _room_ended:
+		return
+	if is_inside_tree():
+		var gm := get_tree().get_first_node_in_group("game_mode")
+		if gm != null and gm.has_method("request_rematch"):
+			gm.call("request_rematch")
+			return
+	if has_node("/root/NetSession"):
+		var ns: Node = get_node("/root/NetSession")
+		for m in ["request_rematch", "rematch"]:
+			if ns.has_method(m):
+				ns.call(m)
+				return
+	rematch_requested.emit()
+
+
+## True when the joined room is a finished match waiting for a rematch
+## (NetSession room payload field "ended", with room_ended() as a fallback).
+func _net_room_ended() -> bool:
+	if not has_node("/root/NetSession"):
+		return false
+	var ns: Node = get_node("/root/NetSession")
+	if ns.has_method("is_in_room") and not bool(ns.call("is_in_room")):
+		return false
+	var ended := false
+	if ns.has_method("get_room"):
+		var room: Variant = ns.call("get_room")
+		if room is Dictionary:
+			ended = bool((room as Dictionary).get("ended", false))
+	if not ended and ns.has_method("room_ended"):
+		ended = bool(ns.call("room_ended"))
+	return ended
+
+
+## Keeps the waiting room in sync with the room's ended flag while it is on
+## screen: the host starting a rematch flips the room back to a lobby
+## (ended=false) and the guest's WAITING FOR HOST... UI must return to the
+## normal ready / start controls.
+func _process(_delta: float) -> void:
+	if not visible or _room_panel == null or not _room_panel.visible:
+		return
+	if not _external_net_handled or not has_node("/root/NetSession"):
+		return
+	var ns: Node = get_node("/root/NetSession")
+	if ns.has_method("is_in_room") and not bool(ns.call("is_in_room")):
+		return
+	var ended := _net_room_ended()
+	if ended != _room_ended:
+		_room_ended = ended
+		_update_room_buttons()
 
 
 func _refresh_preview_room() -> void:
@@ -857,6 +966,22 @@ func _refresh_char_buttons() -> void:
 
 
 func _update_room_buttons() -> void:
+	if _ready_btn == null or _start_btn == null:
+		return
+	if _external_net_handled and not _room_ended and _net_room_ended():
+		_room_ended = true
+	var ended := _room_ended
+	# Ended room (match over, waiting for a rematch): guests lose READY and
+	# START (replaced by a disabled WAITING FOR HOST... button + notice); a
+	# host who somehow lands here gets a REMATCH button instead of START.
+	if _ended_notice_lbl != null:
+		# The ended notice takes over the status row (same vertical space) so
+		# the waiting room still fits a 1280x720 screen in the ended state.
+		_ended_notice_lbl.visible = ended
+		_room_status_lbl.visible = not ended
+		if ended:
+			_ended_notice_lbl.text = ("MATCH OVER - START A REMATCH OR LEAVE ROOM" if _is_host
+				else "MATCH OVER - WAITING FOR THE HOST TO START A REMATCH")
 	_ready_btn.text = "UNREADY" if _is_ready else "READY"
 	UiStyle.style_button(
 		_ready_btn,
@@ -864,15 +989,25 @@ func _update_room_buttons() -> void:
 		26,
 		10
 	)
-	_start_btn.disabled = not _is_host
-	_start_btn.text = "START GAME" if _is_host else "WAIT HOST"
+	_ready_btn.visible = not ended
+	if _rematch_btn != null:
+		_rematch_btn.visible = ended and _is_host
+	if ended:
+		_start_btn.visible = not _is_host
+		_start_btn.disabled = true
+		_start_btn.text = "WAITING FOR HOST..."
+	else:
+		_start_btn.visible = true
+		_start_btn.disabled = not _is_host
+		_start_btn.text = "START GAME" if _is_host else "WAIT HOST"
 	_refresh_mode_buttons()
 
 
 func _on_pick_mode(mode: String) -> void:
 	# The host may change the mode in the waiting room even when the lobby is
 	# driven by NetSession (mode_selected -> NetSession.set_mode -> server).
-	if not _is_host:
+	# The mode is locked while the room is ended (the rematch room is a lobby).
+	if not _is_host or _room_ended:
 		return
 	_mode = "brawl" if mode == "brawl" else "br"
 	_refresh_mode_buttons()
@@ -894,11 +1029,13 @@ func _refresh_mode_buttons() -> void:
 		20,
 		7
 	)
-	var can_pick: bool = _is_host
+	var can_pick: bool = _is_host and not _room_ended
 	_mode_br_btn.disabled = not can_pick
 	_mode_brawl_btn.disabled = not can_pick
 	if _mode_note != null:
-		if can_pick:
+		if _room_ended:
+			_mode_note.text = "Match over - pick a character for the rematch"
+		elif can_pick:
 			_mode_note.text = "BATTLE ROYALE: last one standing, shrinking zone" if _mode == "br" else "BRAWL: deathmatch, first to 15 kills"
 		else:
 			_mode_note.text = "Host chooses the mode"

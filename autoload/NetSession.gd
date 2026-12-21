@@ -46,6 +46,9 @@ signal rooms_updated(rooms: Array)
 signal error_occurred(message: String)
 signal room_left(reason: String)
 signal room_closed(reason: String, host_name: String)
+## A dropped non-host connection re-joined its old seat inside the 30 s window:
+## the room carries the same peer id / roster slot and game state as before.
+signal rejoined(room: Dictionary)
 signal game_started(room: Dictionary)
 signal game_message(from_id: int, data: Dictionary)
 signal rtc_message(from_id: int, data: Dictionary)
@@ -60,6 +63,11 @@ const ROOM_SERVER_SCENE := preload("res://scenes/net/room_server.tscn")
 const CHARS := ["cyt", "john", "kaho", "paksum", "fulk", "yoga", "boatship"]
 const SPAWN_ORIGIN := Vector3(0.0, 1.2, 30.0)
 const SPAWN_OFFSET_X := 2.2
+## Non-host rejoin: the room server keeps a dropped guest's seat for 30 s; the
+## client auto-reconnects with its token until then, retrying every 0.8 s.
+const REJOIN_WINDOW_MS := 30000
+const REJOIN_RETRY_MS := 800
+const REJOIN_MARGIN_MS := 1500
 
 var auto_enter_game: bool = true
 
@@ -90,6 +98,14 @@ var _pending_room_closed: Dictionary = {}
 ## frozen. The title screen consumes this and shows a "CONNECTION LOST" notice.
 var _pending_notice: String = ""
 const CONNECTION_LOST_NOTICE := "CONNECTION LOST"
+## Rejoin credentials: the room server issues a token to every joiner (never
+## the host) and keeps the guest's seat for 30 s after an unexpected drop.
+var _rejoin_token: String = ""
+var _rejoin_code: String = ""
+var _rejoin_active: bool = false
+var _rejoin_deadline_ms: int = 0
+var _rejoin_retry_ms: int = 0
+var _rejoin_url: String = ""
 var _overlay: Control = null
 var _overlay_hooked: bool = false
 var _last_list_ms: int = 0
@@ -110,6 +126,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_tick_rejoin()
 	_poll_socket()
 	_ensure_overlay()
 	_poll_join_list()
@@ -180,9 +197,34 @@ func send_rtc(to_id: int, data: Dictionary) -> void:
 
 
 func leave_room() -> void:
+	if _rejoin_active:
+		# A self-requested leave while auto-rejoining: no seat to return to.
+		_clear_rejoin()
+		_reset_connection()
+		_set_status("idle")
+		return
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_leaving = true
 		_send({"t": "leave"})
+
+
+## Host only, on the end screen: ask the room server to reset the room back to
+## the lobby (started=false, ended=false, everyone ready) and broadcast it.
+## Every client still in the room returns to the waiting room; the host then
+## presses START again as usual.
+func request_rematch() -> void:
+	if is_in_room() and is_host():
+		_send({"t": "rematch"})
+
+
+## True while the room on the server is in the "match ended" state (still
+## started, unlisted, closed to joins — until a host rematch or the room ends).
+func room_ended() -> bool:
+	return bool(_room.get("ended", false))
+
+
+func is_rejoining() -> bool:
+	return _rejoin_active
 
 
 ## Host only: the match on the end screen is over. Tell the room server to
@@ -247,6 +289,13 @@ func send_game(data: Dictionary) -> void:
 
 
 func disconnect_server() -> void:
+	_clear_rejoin()
+	_reset_connection()
+	_pending_room_closed = {}
+	_set_status("idle")
+
+
+func _reset_connection() -> void:
 	if _ws != null:
 		var st := _ws.get_ready_state()
 		if st == WebSocketPeer.STATE_OPEN or st == WebSocketPeer.STATE_CONNECTING:
@@ -260,8 +309,15 @@ func disconnect_server() -> void:
 	_room = {}
 	_apply_char_pending = false
 	_leaving = false
-	_pending_room_closed = {}
-	_set_status("idle")
+
+
+func _clear_rejoin() -> void:
+	_rejoin_active = false
+	_rejoin_token = ""
+	_rejoin_code = ""
+	_rejoin_url = ""
+	_rejoin_deadline_ms = 0
+	_rejoin_retry_ms = 0
 
 
 ## Solo / training: play main.tscn offline for one player. No server is
@@ -435,14 +491,18 @@ func _poll_socket() -> void:
 	var st := _ws.get_ready_state()
 	if st == WebSocketPeer.STATE_CONNECTING:
 		if _connecting and Time.get_ticks_msec() - _connect_ms > CONNECT_TIMEOUT_MS:
-			_fail("Server not reachable at %s" % _ws_url)
+			if _rejoin_active:
+				_retry_rejoin_later()
+			else:
+				_fail("Server not reachable at %s" % _ws_url)
 		_last_state = st
 		return
 	if st == WebSocketPeer.STATE_OPEN:
 		if _last_state != WebSocketPeer.STATE_OPEN:
 			_last_state = st
 			_connecting = false
-			_set_status("connected")
+			if not _rejoin_active:
+				_set_status("connected")
 			if not _pending.is_empty():
 				var p := _pending.duplicate()
 				_pending = {}
@@ -461,30 +521,112 @@ func _poll_socket() -> void:
 	var old_url := _ws_url
 	var had_room := not _room.is_empty()
 	var was_leaving := _leaving
+	var was_host := is_host()
+	var was_rejoin := _rejoin_active
 	_ws = null
 	_ws_url = ""
 	_pending = {}
 	_connecting = false
 	_last_state = -1
 	_client_id = 0
-	_room = {}
 	_apply_char_pending = false
 	_leaving = false
+	if was_rejoin:
+		# A socket attempt during auto-rejoin died (network still down, or the
+		# server rejected it and closed): keep the seat attempt alive and retry
+		# until the 30 s window deadline.
+		if _room.is_empty():
+			_fail_rejoin()
+		else:
+			_retry_rejoin_later()
+		return
+	_room = {}
 	if was_open:
 		_set_status("idle")
-		# An unexpected close while we were in a room (host left the game,
-		# worker evicted the socket, network dropped): the server-side room is
-		# gone for us, so tell the match to bail out instead of freezing with
-		# a dead connection. A self-requested leave (was_leaving) is not an
-		# error: the "left" reply usually already handled it.
+		# An unexpected close while we were in a room. A host (or a guest with
+		# no rejoin token) is gone: the server dissolves the room on the host's
+		# drop, so tell the match to bail out instead of freezing with a dead
+		# connection. A non-host with a rejoin token silently re-connects into
+		# the same seat within the 30 s window instead (no room_left, no
+		# CONNECTION LOST notice) — the match keeps running in place.
+		# A self-requested leave (was_leaving) is not an error: the "left"
+		# reply usually already handled it.
 		if had_room and not was_leaving:
+			if not was_host and _can_rejoin(old_url):
+				_start_rejoin(old_url)
+				return
+			_clear_rejoin()
 			_pending_notice = CONNECTION_LOST_NOTICE
 			room_left.emit("Connection lost")
 			_error("Connection lost — disconnected from the server")
 		else:
+			_clear_rejoin()
 			_error("Disconnected from server")
 	elif was_connecting:
 		_fail("Could not connect to server %s" % old_url)
+
+
+# --- non-host auto-rejoin (30 s window) -------------------------------------
+
+func _can_rejoin(old_url: String) -> bool:
+	return _rejoin_token != "" and _rejoin_code != "" and old_url != ""
+
+
+func _start_rejoin(old_url: String) -> void:
+	_rejoin_active = true
+	_rejoin_url = old_url
+	_rejoin_deadline_ms = Time.get_ticks_msec() + REJOIN_WINDOW_MS - REJOIN_MARGIN_MS
+	_rejoin_retry_ms = 0
+	_set_status("connecting")
+	_reconnect_rejoin()
+
+
+func _reconnect_rejoin() -> void:
+	_pending = {"t": "rejoin", "code": _rejoin_code, "token": _rejoin_token}
+	_ws_url = _rejoin_url
+	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 131072
+	_ws.outbound_buffer_size = 131072
+	_last_state = -1
+	_connecting = true
+	_connect_ms = Time.get_ticks_msec()
+	var err := _ws.connect_to_url(_rejoin_url)
+	if err != OK:
+		_retry_rejoin_later()
+
+
+func _retry_rejoin_later() -> void:
+	_ws = null
+	_ws_url = ""
+	_pending = {}
+	_connecting = false
+	_last_state = -1
+	_rejoin_retry_ms = Time.get_ticks_msec() + REJOIN_RETRY_MS
+
+
+func _tick_rejoin() -> void:
+	if not _rejoin_active:
+		return
+	var now := Time.get_ticks_msec()
+	if now >= _rejoin_deadline_ms:
+		_fail_rejoin()
+		return
+	if _ws == null and now >= _rejoin_retry_ms:
+		_reconnect_rejoin()
+
+
+## The 30 s rejoin window ran out (or the server rejected the token): give up
+## and take the normal "connection lost" path — notice for the title screen,
+## room_left so the match bails out to the title, error for the lobby.
+func _fail_rejoin() -> void:
+	_clear_rejoin()
+	if _ws != null:
+		_ws.close()
+	_reset_connection()
+	_set_status("idle")
+	_pending_notice = CONNECTION_LOST_NOTICE
+	room_left.emit("Connection lost")
+	_error("Connection lost — disconnected from the server")
 
 
 func _send(msg: Dictionary) -> void:
@@ -541,6 +683,8 @@ func _handle_message(msg: Dictionary) -> void:
 			var was_in_room := is_in_room()
 			_room = {}
 			_leaving = false
+			if self_leave:
+				_clear_rejoin()
 			if is_connected_server():
 				_set_status("connected")
 			room_left.emit(reason)
@@ -551,8 +695,17 @@ func _handle_message(msg: Dictionary) -> void:
 				str(msg.get("reason", "Room master left")),
 				str(msg.get("name", ""))
 			)
+		"token":
+			_apply_rejoin_token(msg)
+		"rejoined":
+			_handle_rejoined(msg)
 		"error":
-			_error(str(msg.get("message", "Server error")))
+			if _rejoin_active:
+				# The rejoin was rejected (seat expired / room gone): take the
+				# connection-lost path now instead of retrying until the deadline.
+				_fail_rejoin()
+			else:
+				_error(str(msg.get("message", "Server error")))
 		"game":
 			game_message.emit(int(msg.get("from", 0)), msg.get("d", {}))
 		"rtc":
@@ -604,8 +757,41 @@ func _apply_player_selection_if_ready() -> void:
 
 # --- lobby UI hookup (no UI files edited) ----------------------------------
 
+func _apply_rejoin_token(msg: Dictionary) -> void:
+	var token := str(msg.get("token", ""))
+	var code := str(msg.get("code", ""))
+	if token == "" or code == "":
+		return
+	if not is_in_room() or is_host():
+		return
+	_rejoin_token = token
+	_rejoin_code = code
+
+
+func _handle_rejoined(msg: Dictionary) -> void:
+	_rejoin_active = false
+	_rejoin_deadline_ms = 0
+	_rejoin_retry_ms = 0
+	_rejoin_url = ""
+	_solo = false
+	_leaving = false
+	_client_id = int(msg.get("id", _client_id))
+	_room = msg.get("room", {})
+	_set_status("in_room")
+	_update_overlay_room()
+	rejoined.emit(_room)
+	room_updated.emit(_room)
+	# Already in the match: keep the player where they are (the host resyncs
+	# hp/kills/position; GameMode listens to `rejoined` and sends a sync
+	# request). Only enter the game when the scene is not up yet.
+	var cs := get_tree().current_scene
+	if cs == null or cs.scene_file_path != MAIN_SCENE:
+		_enter_game()
+
+
 func _handle_room_closed(reason: String, host_name: String) -> void:
 	var self_leave := _leaving
+	_clear_rejoin()
 	_room = {}
 	_leaving = false
 	if is_connected_server():
@@ -787,14 +973,8 @@ func _error(message: String) -> void:
 func _fail(message: String) -> void:
 	if _ws != null:
 		_ws.close()
-	_ws = null
-	_ws_url = ""
-	_pending = {}
-	_connecting = false
-	_last_state = -1
-	_client_id = 0
-	_room = {}
-	_leaving = false
+	_clear_rejoin()
+	_reset_connection()
 	_pending_room_closed = {}
 	_set_status("idle")
 	_error(message)

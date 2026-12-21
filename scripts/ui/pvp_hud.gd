@@ -65,13 +65,21 @@ var _score_cols: Array = []            # [Label] — header cells (GridContainer
 var _score_cols2: Label = null
 
 # Full-screen match-end result screen (Phase 2c): win/lose banner, mode,
-# duration, final standings and a RETURN TO TITLE button.
+# duration, final standings and the end buttons:
+#   host  : [REMATCH]        -> GameMode.request_rematch()   (room back to lobby)
+#   guest : [RETURN TO ROOM] -> GameMode.return_to_room()    (title + lobby, wait for host)
+#   both  : [RETURN TO MENU] -> GameMode.return_to_menu()    (leaves the room)
+#   solo / offline: single [RETURN TO TITLE] -> GameMode.leave_to_title() (old flow)
 var _end_root: Control = null
 var _end_title: Label = null
 var _end_sub: Label = null
 var _end_cols: Array = []              # [Label] — header cells (GridContainer aligns them)
 var _end_rows: Array = []              # [[Label]] — one Array of 5 cell Labels per row
-var _end_btn: Button = null
+var _end_btn: Button = null            # primary button (REMATCH / RETURN TO ROOM / RETURN TO TITLE)
+var _end_menu_btn: Button = null       # secondary button (RETURN TO MENU)
+var _end_btn_row: HBoxContainer = null
+var _end_primary_pending := false      # primary pressed, waiting for the room / scene change
+var _end_mode_key := ""                # last configured end mode ("host" | "guest" | "solo")
 var _end_shown := false
 var _end_was_captured := false
 
@@ -187,8 +195,24 @@ func _closed_hint_text() -> String:
 	return "ENTER / %s - BACK TO MAIN MENU" % _key_name("pause")
 
 
+## Primary end-screen action label for the current room role.
+func _end_primary_label() -> String:
+	match _end_mode():
+		"host":
+			return "REMATCH"
+		"guest":
+			return "RETURN TO ROOM"
+	return "RETURN TO TITLE"
+
+
 func _end_hint_text() -> String:
-	return "ENTER / %s - RETURN TO TITLE" % _key_name("pause")
+	var pause_key := _key_name("pause")
+	if not _net_in_room():
+		# Solo / offline: the old single-action end flow.
+		return "ENTER / %s - RETURN TO TITLE" % pause_key
+	if _end_primary_pending:
+		return "%s - RETURN TO MENU" % pause_key
+	return "ENTER - %s     %s - RETURN TO MENU" % [_end_primary_label(), pause_key]
 
 
 ## The physical key currently bound to "pause" (Enter stays a fixed confirm).
@@ -559,14 +583,30 @@ func _build_end_screen() -> void:
 	_end_cols = end_table.get("head", [])
 	_end_rows = end_table.get("rows", [])
 
+	_end_btn_row = HBoxContainer.new()
+	_end_btn_row.name = "EndButtons"
+	_end_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_end_btn_row.add_theme_constant_override("separation", 18)
+	v.add_child(_end_btn_row)
+
 	_end_btn = Button.new()
-	_end_btn.name = "ReturnToTitleButton"
+	_end_btn.name = "EndPrimaryButton"
 	_end_btn.text = "RETURN TO TITLE"
-	_end_btn.custom_minimum_size = Vector2(380.0, 70.0)
+	_end_btn.custom_minimum_size = Vector2(330.0, 70.0)
 	_end_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	UiStyle.style_button(_end_btn, Color(0.34, 0.42, 0.58), 28, 10)
-	_end_btn.pressed.connect(_on_end_return)
-	v.add_child(_end_btn)
+	_end_btn.pressed.connect(_on_end_primary)
+	_end_btn_row.add_child(_end_btn)
+
+	_end_menu_btn = Button.new()
+	_end_menu_btn.name = "EndReturnToMenuButton"
+	_end_menu_btn.text = "RETURN TO MENU"
+	_end_menu_btn.custom_minimum_size = Vector2(330.0, 70.0)
+	_end_menu_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UiStyle.style_button(_end_menu_btn, Color(0.88, 0.28, 0.28), 28, 10)
+	_end_menu_btn.pressed.connect(_on_end_menu)
+	_end_menu_btn.visible = false
+	_end_btn_row.add_child(_end_menu_btn)
 
 	var hint := _centered_label(16, Color(0.70, 0.77, 0.88), 4)
 	hint.text = _end_hint_text()
@@ -574,9 +614,116 @@ func _build_end_screen() -> void:
 	_end_hint = hint
 
 
-func _on_end_return() -> void:
-	if _gm != null and is_instance_valid(_gm) and _gm.has_method("leave_to_title"):
-		_gm.call("leave_to_title")
+# ------------------------------------------------------------ end-screen flow
+
+## Online room helpers: host = REMATCH, guest = RETURN TO ROOM. Solo / offline
+## play has no room and keeps the old single RETURN TO TITLE button.
+func _net_in_room() -> bool:
+	if has_node("/root/NetSession"):
+		var ns: Node = get_node("/root/NetSession")
+		if ns.has_method("is_in_room"):
+			return bool(ns.call("is_in_room"))
+	return false
+
+
+func _net_is_host() -> bool:
+	if has_node("/root/NetSession"):
+		var ns: Node = get_node("/root/NetSession")
+		if ns.has_method("is_host"):
+			return bool(ns.call("is_host"))
+	return false
+
+
+func _end_mode() -> String:
+	if not _net_in_room():
+		return "solo"
+	return "host" if _net_is_host() else "guest"
+
+
+func _end_gm() -> Node:
+	if _gm != null and is_instance_valid(_gm):
+		return _gm
+	if is_inside_tree():
+		return get_tree().get_first_node_in_group("game_mode")
+	return null
+
+
+## Styles the end buttons for the current role (host: REMATCH + RETURN TO MENU,
+## guest: RETURN TO ROOM + RETURN TO MENU, solo: RETURN TO TITLE only). Called
+## when the end screen opens so the buttons follow the room role at match end.
+func _configure_end_buttons() -> void:
+	if _end_btn == null:
+		return
+	_end_primary_pending = false
+	var mode := _end_mode()
+	_end_mode_key = mode
+	_end_btn.disabled = false
+	_end_btn.text = _end_primary_label()
+	var col := Color(0.34, 0.42, 0.58)
+	if mode == "host":
+		col = Color(0.22, 0.76, 0.34)
+	elif mode == "guest":
+		col = Color(0.22, 0.56, 0.92)
+	UiStyle.style_button(_end_btn, col, 28, 10)
+	if _end_menu_btn != null:
+		_end_menu_btn.disabled = false
+		_end_menu_btn.visible = mode != "solo"
+	if _end_hint != null:
+		# _refresh_key_hints() also runs every frame; setting it here keeps the
+		# hint in sync the moment the end screen opens (before the next frame).
+		_end_hint.text = _end_hint_text()
+
+
+## Primary action pressed (button or Enter): REMATCH / RETURN TO ROOM / RETURN
+## TO TITLE. GameMode owns the room flow; the HUD only calls the methods (with
+## has_method guards so an older GameMode still falls back to leave_to_title).
+func _on_end_primary() -> void:
+	if _end_primary_pending:
+		return
+	var gm := _end_gm()
+	if gm == null:
+		return
+	var mode := _end_mode()
+	if mode == "host":
+		if gm.has_method("request_rematch"):
+			gm.call("request_rematch")
+			_show_end_pending("STARTING REMATCH...", "Returning to the room lobby...")
+		elif gm.has_method("leave_to_title"):
+			gm.call("leave_to_title")
+	elif mode == "guest":
+		if gm.has_method("return_to_room"):
+			gm.call("return_to_room")
+			_show_end_pending("RETURNING TO ROOM...", "Waiting for the host to start a rematch...")
+		elif gm.has_method("leave_to_title"):
+			gm.call("leave_to_title")
+	elif gm.has_method("leave_to_title"):
+		gm.call("leave_to_title")
+
+
+## Secondary action: RETURN TO MENU (leaves the room -> title main menu; when
+## the host calls it the room is disbanded and the other players get the
+## "room master left" popup from GameMode / NetSession).
+func _on_end_menu() -> void:
+	var gm := _end_gm()
+	if gm == null:
+		return
+	if _net_in_room() and gm.has_method("return_to_menu"):
+		gm.call("return_to_menu")
+	elif gm.has_method("leave_to_title"):
+		gm.call("leave_to_title")
+
+
+## Lock the primary button and show a short notice while the room resets / the
+## loading screen takes over (keeps Enter from firing the action twice).
+func _show_end_pending(primary_text: String, sub_text: String) -> void:
+	_end_primary_pending = true
+	if _end_btn != null:
+		_end_btn.disabled = true
+		_end_btn.text = primary_text
+	if _end_sub != null:
+		_end_sub.text = sub_text
+	if _end_hint != null:
+		_end_hint.text = _end_hint_text()
 
 
 func _input(event: InputEvent) -> void:
@@ -592,9 +739,14 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).physical_keycode
-		if key == KEY_ENTER or key == KEY_KP_ENTER or key == KEY_ESCAPE or key == _pause_keycode():
+		if key == KEY_ENTER or key == KEY_KP_ENTER:
+			# Enter = primary action (REMATCH / RETURN TO ROOM / RETURN TO TITLE).
 			get_viewport().set_input_as_handled()
-			_on_end_return()
+			_on_end_primary()
+		elif key == KEY_ESCAPE or key == _pause_keycode():
+			# Esc (or the rebound pause key) = RETURN TO MENU.
+			get_viewport().set_input_as_handled()
+			_on_end_menu()
 
 
 func _fill_end_screen() -> void:
@@ -608,11 +760,14 @@ func _fill_end_screen() -> void:
 	var dur := float(result.get("duration", 0.0))
 	var mins := int(dur) / 60
 	var secs := int(dur) % 60
-	_end_sub.text = "%s   |   WINNER: %s   |   %d:%02d" % [
-		"BATTLE ROYALE" if mode == "br" else "BRAWL",
-		str(winner.get("name", "?")),
-		mins, secs,
-	]
+	if not _end_primary_pending:
+		# While REMATCH / RETURN TO ROOM is pending the sub line shows the
+		# waiting notice set by _show_end_pending() instead of the summary.
+		_end_sub.text = "%s   |   WINNER: %s   |   %d:%02d" % [
+			"BATTLE ROYALE" if mode == "br" else "BRAWL",
+			str(winner.get("name", "?")),
+			mins, secs,
+		]
 	var rows: Array = _gm.call("get_leaderboard")
 	for i in range(_end_rows.size()):
 		var cells: Array = _end_rows[i]
@@ -865,6 +1020,11 @@ func _update(delta: float) -> void:
 			var end_local: int = int(_gm.call("get_local_id")) if _gm != null else -1
 			var end_won: bool = int(end_winner.get("id", -1)) == end_local
 			Sfx.play_ui("sfx_victory" if end_won else "sfx_defeat", -2.0)
+			# Host: REMATCH + RETURN TO MENU, guest: RETURN TO ROOM + RETURN TO
+			# MENU, solo: RETURN TO TITLE. Freshly configured for every end.
+			_configure_end_buttons()
+		else:
+			_end_primary_pending = false
 		if ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_end_was_captured = true
 			GameCursorScript.release()

@@ -150,13 +150,13 @@ What already works end-to-end (no UI files edited — NetSession hooks the exist
 - **JOIN ROOM**: join panel polls the default server for open rooms (`set_available_rooms`), clicking a room or typing a **6-char code** joins; typing **`IP:port`** connects to that server directly and joins its only open room (no code needed); a full `ws(s)://host:port/CODE` URL also works.
 - **READY toggle**, character swap, **LEAVE ROOM**, host-only **START GAME** (server checks all players ready; rejects non-host with a clear error).
 - **START**: server broadcasts `{t:"started", room}` → both clients change scene to `scenes/main.tscn`, the lobby-selected character is applied to `Player.select_character(...)`, spawns are spread by roster index (host at the default spot, others ±2.2 m steps along X). **The lobby preview character** (selected via the 6-character picker in the waiting room / the title screen's character) is what spawns — the server only sees the `char` field on create/join/char messages.
-- **Host leaving / disconnecting** closes the room and sends the remaining members `{t:"room_closed", reason, name}` — their client shows a **ROOM MASTER LEFT** popup ("Room master <name> just left. The room has been closed.") and returns to the title screen through the loading screen; a guest leaving keeps the room open for the host and the others. When a match ends, the host sends `{t:"ended"}` so the room reopens for the lobby (`started=false`, only the host ready); bad code/full/started/not-ready errors surface via `set_error`.
+- **Host leaving / disconnecting** closes the room and sends the remaining members `{t:"room_closed", reason, name}` — their client shows a **ROOM MASTER LEFT** popup ("Room master <name> just left. The room has been closed.") and returns to the title screen through the loading screen; a guest leaving keeps the room open for the host and the others. When a match ends, the host sends `{t:"ended"}` so the room becomes an ended room (`ended=true`, `started=true`, hidden from the list, new joins rejected); **v1.3**: the host's end-screen **REMATCH** (`request_rematch()`) sends `{t:"rematch"}`, resets everyone to the waiting room (all ready) and relists the room; a guest's **RETURN TO ROOM** (`return_to_room()`) goes through the loading screen to the ended waiting room and waits for the host; **RETURN TO MENU** leaves. **Rejoin (v1.3):** a non-host who disconnects keeps a seat for **30 s** (`REJOIN_WINDOW`); on join the server hands out a reconnect `token`, and the client auto-rejoins with the same peer id / stats inside the window (`rejoin_probe`). Host disconnect/leave still disbands immediately (no migration). Bad code/full/ended/started/not-ready errors surface via `set_error`.
 - **In-game packet relay** is ready: `NetSession.send_game({...})` on the host (or any member) forwards `{t:"game", from, d}` to the other room members via signal `game_message(from_id, data)` only after the match has started.
 
 Server protocol (JSON text over WebSocket, 1 object per message):
-- client → `{t:"create", name, char}`, `{t:"join", code, name, char}` (empty code = the only open room), `{t:"leave"}`, `{t:"ready", ready}`, `{t:"char", char}`, `{t:"start"}`, `{t:"list"}`, `{t:"game", d}`, `{t:"ping"}`
-- server → `{t:"welcome", id, ver}`, `{t:"room", room}` (members only), `{t:"rooms", rooms}` (lobby clients), `{t:"started", room}`, `{t:"left", reason}`, `{t:"error", message}`, `{t:"game", from, d}`
-- `room = {code, host, started, max, players:[{id, name, char, host, ready}]}`; 6 players max, 16-char names, chars limited to cyt/john/kaho/paksum/fulk/yoga.
+- client → `{t:"create", name, char}`, `{t:"join", code, name, char}` (empty code = the only open room), `{t:"leave"}`, `{t:"ready", ready}`, `{t:"char", char}`, `{t:"start"}`, `{t:"list"}`, `{t:"game", d}`, `{t:"ping"}`, `{t:"rematch"}` (host), `{t:"rejoin", token}` (v1.3)
+- server → `{t:"welcome", id, ver}`, `{t:"room", room}` (members only), `{t:"token", token}` (reconnect token), `{t:"rooms", rooms}` (lobby clients), `{t:"started", room}`, `{t:"left", reason}`, `{t:"error", message}`, `{t:"game", from, d}`
+- `room = {code, host, started, ended, max, players:[{id, name, char, host, ready}]}`; 6 players max, 16-char names, chars limited to cyt/john/kaho/paksum/fulk/yoga/boatship. Seats (30 s reconnect window for non-hosts) are persisted in the Worker Durable Object storage; the local `room_server.gd` mirrors the same protocol.
 
 Implemented since 2026-12-16 (supersedes the original "Not yet" list): in-game spawning of remote player copies, position sync, host-authoritative combat (`NetGame`/`GameMode`), HP/death/respawn/scoreboard, public hosted `wss://` room server (Cloudflare Worker). Still open: rejoin, shard state sync for late joiners. Deployment note (unchanged): the web page needs `wss://` — local `ws://127.0.0.1:7777` works only when both the web build and server run on the same machine via http/localhost; for two browsers over the internet put the room server behind a TLS tunnel, e.g. `cloudflared tunnel --url http://127.0.0.1:7777`, and open `...?server=wss://<tunnel-host>`.
 
@@ -375,3 +375,24 @@ Known gaps: UI (HP bar, kill feed, timer, zone indicator, death overlay,
 scoreboard, match-end screen, lobby mode picker) is Antigravity's to wire from
 the GameMode signals; rematch flow not built yet; a disconnected/dead peer is
 left dead in BR (no artificial kill credit).
+
+### 10.1 v1.3 match flow & balance pass (2026-12-21)
+
+- **End screen (pvp_hud):** host in a room gets `REMATCH` + `RETURN TO MENU`;
+  guests get `RETURN TO ROOM` + `RETURN TO MENU`; solo/TRAINING gets the old
+  single `RETURN TO TITLE`. Buttons call `GameMode.request_rematch()` /
+  `return_to_room()` / `return_to_menu()` (host rematch also keeps the room
+  alive; guest return-to-room resumes the ended lobby and waits for the host).
+- **Rejoin:** non-host disconnect keeps the seat 30 s; `NetSession` auto-rejoins
+  with the reconnect token + backoff (falls back to the "Connection lost"
+  notice after ~28 s); host drop/leave disbands (no host migration).
+- **Health packs:** 40 s respawn (`pvp.pack_respawn`); pack spin + `pk` sync now
+  also run in brawl (previously only BR/countdown, so brawl packs never came
+  back and clients didn't hide taken packs).
+- **Invisible map walls:** `MapBounds` (4 × 12 m boxes on layer 1) under
+  `Main/Level` in `scenes/main.tscn`; the host also clamps to `WALK_MIN`/`WALK_MAX`.
+- **Abilities / energy / speed / domain blocking / yoga vomit globs:** see
+  `docs/pvp-spec.md` §11.3 (all driven by `config/balance.json`).
+- **Worker:** v1.3 protocol (token / rejoin / rematch / 30 s seats) deployed to
+  `wss://novaha-room-server.novaha.workers.dev`; test `tools/worker_live_ws_test.mjs`
+  and the local `tools/worker_roomflow_test.mjs` cover it.

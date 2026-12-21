@@ -40,6 +40,7 @@ const PoliceCarScene := preload("res://scenes/vehicles/police_car.tscn")
 const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
 const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
+const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const FxWarmupScript := preload("res://scripts/characters/fx_warmup.gd")
@@ -63,6 +64,7 @@ const FX_CAPS := {
 	"car": 6,
 	"shield": 8,
 	"puddle": 8,
+	"glob": 16,
 	"cola": 12,
 	"domain": 1,
 }
@@ -657,7 +659,7 @@ func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
 
 func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 	match fx_kind:
-		"cross", "can", "comb", "laser", "car", "puddle", "cola":
+		"cross", "can", "comb", "laser", "car", "puddle", "glob", "cola":
 			# Remote cosmetic cap: drop the new mirror once too many of this
 			# kind are alive (puddles instead retire the oldest remote one so
 			# the freshest puddle stays visible).
@@ -751,9 +753,33 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			var dome := DomainExpansionScript.new() as Node3D
 			dome.set("radius", float(a.get("r", 8.0)))
 			dome.set("duration", float(a.get("t", 8.0)))
+			# The host hit pipeline lets the domain owner's own attacks through
+			# the dome wall, so the mirrored dome remembers whose it is.
+			dome.set_meta("owner_id", from_id)
 			parent2.add_child(dome)
 			dome.global_position = _fx_vec3(a.get("p", null))
 			_fx_track("domain", dome)
+		"glob":
+			# Yoga's ultimate throw-up (v1.3): a lobbed liquid glob that splashes
+			# on contact. Purely visual mirror: it flies the same ballistic arc
+			# and splashes, without damage or stun.
+			var parent_g := get_parent()
+			if parent_g == null:
+				return
+			var glob := YogaVomitGlobScript.new() as Node3D
+			if glob == null:
+				return
+			glob.set("cosmetic", true)
+			glob.set("radius", float(a.get("r", 0.22)))
+			glob.set("splash_radius", float(a.get("sr", 2.0)))
+			glob.set("splash_time", float(a.get("st", 0.75)))
+			glob.set("gravity", float(a.get("g", 16.0)))
+			glob.set("lifetime", float(a.get("l", 3.0)))
+			var origin := _fx_vec3(a.get("p", null))
+			if not _add_fx_node(glob, origin):
+				return
+			_fx_track("glob", glob)
+			glob.call("launch", origin, _fx_vec3(a.get("v", null)))
 		"puddle":
 			var parent3 := get_parent()
 			if parent3 == null:

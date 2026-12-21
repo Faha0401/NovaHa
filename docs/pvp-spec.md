@@ -367,3 +367,56 @@ also passed through the live Cloudflare Worker. Live Worker redeployed with
   Blind is a local `apply_blind(2.5)` effect (`cola_overlay.gd` brown sticky
   filter) driven by the puddle's own 3 s lifetime; puddles deal no direct
   damage, so no host authority is needed beyond mirroring.
+
+### 11.3 v1.3 balance & ability pass (2026-12-21)
+
+All numbers below are edited in `config/balance.json` (dev F9 panel writes it;
+the Web build has no dev surface). `GameMode.pvp_damage()` reads
+`pvp.damage.<weapon>` with the old constant as fallback, so the PvP table can
+be retuned without touching code.
+
+- **PvP damage table (current balance):** `john_cross` 12, `yoga_beer` 7,
+  `boatship_comb` 7, `boatship_comb_spin` 21, `fulk_punch` 7, `fulk_slam` 15,
+  `fulk_ult_slam` 33, `kaho_laser` 4, `kaho_robot_boom` 25, `paksum_envelope`
+  15, `cyt_slam` 12, `police_car` 30. `kaho_robot_dash` still deals no damage.
+- **John Ma energy:** `john.use_energy` swaps his cooldowns for an energy
+  meter — 1–100, starts full, **Q costs 50**, **R costs 100**, regenerates
+  **7/s**; casts are refused when energy is short, do not lock actions, and
+  both skills are gated only by energy. HUD: `skill_hud.update_energy(...)`
+  (slim bar above Q/R + cost hints; Q/R dim while unaffordable).
+- **Ranged characters are slower:** John Ma, Kaho (wong gau) and Yoga get
+  `walk_speed_mult` / `sprint_speed_mult` **0.85** → walk 2.72 m/s, sprint
+  5.10 m/s (others 3.2 / 6.0).
+- **Yoga ult:** duration is `yoga.ult_duration` (**4 s**) — the rig now ends at
+  the controller's timer instead of a hard-coded 10 s; drunk + ult pose stop
+  together (`stop_ult()`), and `yoga_ult_end` is mirrored to remote clients.
+  **Vomit rework:** pressing attack in ult lobs **2 globs per press**
+  (`yoga_vomit_glob.gd`): near/far 1.8 / 4.2 m, flight 0.65 s, gravity 16,
+  ±30° fan. A glob splashes on its first contact with the ground, a wall or a
+  character: radius 2.0 m (0.75 s), PvE 200, PvP **one-shot stun 2 s** via
+  `local_splash_stun` (`sreq{once:true}`), no lingering puddle. Numbers in
+  `yoga.vomit_glob_*`; cosmetic splash is a short-lived puddle; `FX_CAPS`
+  `glob` = 16.
+- **Cyt domain blocks attacks both ways:** the host hit pipeline
+  (`_host_apply_hit` / `_host_apply_sweep` / `_host_apply_laser`) rejects a
+  hit when attacker and victim are on opposite sides of an active domain wall
+  (`_domain_separates`, 3D sphere test). Hits from inside the dome aimed
+  outside are blocked too; the domain owner's own attacks always pass; a
+  blocked hit consumes nothing (no hit cooldown); an expired dome no longer
+  blocks. The dome's physical `Wall` StaticBody stays on layer 1 and is
+  ignored by world raycasts (`_world_blocks`).
+- **Health packs** respawn every **40 s** (`pvp.pack_respawn`).
+- **Map bounds:** `scenes/world/map_bounds.tscn` (instanced under
+  `scenes/main.tscn` → `Level/MapBounds`) is an invisible `StaticBody3D` on
+  layer 1 with 4 boxes 12 m high following the playable bounds — no more
+  walking/flying out of the city; the host also clamps positions to
+  `WALK_MIN` / `WALK_MAX`.
+- **Boatship** power numbers were left as tuned in `config/balance.json`
+  (owner tunes them manually).
+- **Probes:** new `tools/v13_abilities_probe.gd` (55 checks),
+  `tools/domain_block_probe.gd` (36), `tools/rejoin_probe.gd` (40),
+  `tools/map_bounds_probe.gd` (23), `tools/health_pack_probe.gd` (39 each
+  mode); `pvp_probe.gd` / `pvp2_probe.gd` / `hit_probe.gd` now derive their HP
+  expectations from `config/balance.json`; `damage_area_probe.gd` reads the
+  Fulk radii from the same file. All are wired into
+  `tools/run_pvp_checks.ps1`.

@@ -262,6 +262,11 @@ func _ready() -> void:
 	wall_shape.shape = _get_wall(radius)
 	wall.add_child(wall_shape)
 	add_child(wall)
+	# The PvP host hit pipeline skips this body when ray-casting "world blocks"
+	# (GameMode._world_blocks): a thrown projectile or a laser that overlaps the
+	# dome shouldn't fizzle on the translucent wall. Grouped here so the hit
+	# pipeline stays decoupled from the dome script (see GameMode._domain_wall_rids).
+	wall.add_to_group("domain_wall")
 
 
 func _exit_tree() -> void:

@@ -27,6 +27,7 @@ extends Node
 ##
 
 const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
+const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const CrossShieldScript := preload("res://scripts/characters/cross_shield.gd")
 const DomainExpansionScript := preload("res://scripts/characters/domain_expansion.gd")
@@ -133,6 +134,7 @@ func _run() -> void:
 	# 1) Shared caches + SFX streams (headless-safe, never drawn).
 	var tc: int = Time.get_ticks_usec()
 	YogaVomitScript.warm_up()
+	YogaVomitGlobScript.warm_up()
 	ColaSpillScript.warm_up()
 	CrossShieldScript.warm_up()
 	DomainExpansionScript.warm_up()
@@ -255,6 +257,7 @@ func _build_stage() -> Node3D:
 	# Row 1: the liquid puddles (worst offenders), the shield, the laser and
 	# the cup from Boatship's cola stream.
 	_place(stage, "yoga_puddle", YogaVomitScript.warmup_preview(stage), Vector3(-3.05, 0.0, 0.8))
+	_place(stage, "yoga_vomit_glob", YogaVomitGlobScript.warmup_preview(stage), Vector3(-2.15, 0.35, 0.05))
 	_place(stage, "cola_puddle", ColaSpillScript.warmup_preview(stage), Vector3(-1.25, 0.0, 0.9))
 	_place(stage, "cross_shield", CrossShieldScript.warmup_preview(stage), Vector3(0.35, 0.0, 0.8))
 	_place(stage, "kaho_laser", KahoLaserScript.warmup_preview(stage), Vector3(1.75, 0.45, 0.4), 0.5, PI * 0.5)

@@ -8,14 +8,24 @@ extends CanvasLayer
 ##                          duration countdown; the cooldown counter starts when
 ##                          the duration ends
 ##  - disabled (e.g. Kaho with no robot, Fulk's slam in the air) : greyed out
+##  - John Ma energy mode (update_energy(enabled=true)) : a slim energy bar
+##    sits above the slots with "x / 100" text, the slots show their Q/R energy
+##    cost (e.g. 50 / 100) instead of cooldown countdown digits and dim when
+##    the energy does not cover the cost
 ##
 
 const SettingsStore := preload("res://scripts/ui/settings_store.gd")
+const UiStyle := preload("res://scripts/ui/ui_style.gd")
 
 const SLOT_SIZE := 112.0
 const SLOT_GAP := 14.0
 const MARGIN := 24.0
 const ICON_DIR := "res://assets/ui/skills/"
+# Energy bar block reserved above the two slots (hidden unless energy mode).
+const ENERGY_H := 26.0
+const ENERGY_GAP := 8.0
+const ENERGY_BLOCK := ENERGY_H + ENERGY_GAP
+const ENERGY_INSET := 2.0
 
 
 class SkillSlot extends Control:
@@ -27,6 +37,11 @@ class SkillSlot extends Control:
 	var duration: float = 0.0
 	var duration_total: float = 0.0
 	var enabled: bool = true
+	## Energy mode (John Ma, set through SkillHud.update_energy): the Q/R energy
+	## cost is shown bottom-right and the cooldown veil + countdown digits are
+	## left to the energy bar above the slots.
+	var energy_mode: bool = false
+	var cost_hint: String = ""
 	var _bg: StyleBoxFlat
 	var _veil: StyleBoxFlat
 	var _stroke: StyleBoxFlat
@@ -55,6 +70,19 @@ class SkillSlot extends Control:
 		enabled = en
 		queue_redraw()
 
+	## Energy mode toggle + cost text (e.g. "50"). Only redraws on change.
+	func set_energy_mode(enabled_flag: bool, cost: String = "") -> void:
+		if energy_mode == enabled_flag and cost_hint == cost:
+			return
+		energy_mode = enabled_flag
+		cost_hint = cost
+		queue_redraw()
+
+	## True while the large "seconds remaining" digits are drawn (never in
+	## energy mode: the energy bar and the dimmed slot carry that information).
+	func shows_cooldown_digits() -> bool:
+		return cooldown > 0.0 and not energy_mode
+
 	func _draw() -> void:
 		var s: float = size.x
 		draw_style_box(_bg, Rect2(0.0, 0.0, s, s))
@@ -62,7 +90,7 @@ class SkillSlot extends Control:
 		if texture != null:
 			var pad: float = 12.0
 			var mod := Color(1.0, 1.0, 1.0, 1.0) if enabled else Color(0.55, 0.55, 0.58, 0.7)
-			if cooldown > 0.0:
+			if cooldown > 0.0 and not energy_mode:
 				mod = Color(0.6, 0.6, 0.62, 0.8)
 			draw_texture_rect(texture, Rect2(pad, pad, s - pad * 2.0, s - pad * 2.0), false, mod)
 		else:
@@ -78,7 +106,7 @@ class SkillSlot extends Control:
 			)
 		if not enabled:
 			draw_style_box(_veil, Rect2(0.0, 0.0, s, s))
-		if cooldown > 0.0:
+		if cooldown > 0.0 and not energy_mode:
 			draw_style_box(_veil, Rect2(0.0, 0.0, s, s))
 			var font_i: Font = get_theme_default_font()
 			var text: String = "%d" % int(ceil(cooldown))
@@ -115,12 +143,48 @@ class SkillSlot extends Control:
 			16,
 			Color(1.0, 1.0, 1.0, 0.82),
 		)
+		# energy cost hint (energy mode only, e.g. 50 / 100)
+		if cost_hint != "":
+			var font_c: Font = get_theme_default_font()
+			var cost_pos := Vector2(0.0, s - 9.0)
+			draw_string_outline(
+				font_c,
+				cost_pos,
+				cost_hint,
+				HORIZONTAL_ALIGNMENT_RIGHT,
+				s - 10.0,
+				20,
+				4,
+				Color(0.06, 0.07, 0.11, 0.92),
+			)
+			draw_string(
+				font_c,
+				cost_pos,
+				cost_hint,
+				HORIZONTAL_ALIGNMENT_RIGHT,
+				s - 10.0,
+				20,
+				Color(1.0, 0.86, 0.32, 0.96),
+			)
 
 
 var _root: Control
 var _q: SkillSlot
 var _r: SkillSlot
 var _current: String = "cyt"
+# Energy mode (John Ma): state fed by update_energy() + the bar widgets.
+var _energy_enabled: bool = false
+var _energy_value: float = 0.0
+var _energy_max: float = 100.0
+var _q_cost: float = 0.0
+var _r_cost: float = 0.0
+var _energy_root: Control
+var _energy_fill: Panel
+var _energy_fill_style: StyleBoxFlat
+var _energy_lbl: Label
+var _energy_fill_shown: float = -1.0
+var _energy_text_shown: String = ""
+var _energy_color_shown: Color = Color(0.0, 0.0, 0.0, 0.0)
 
 
 func _ready() -> void:
@@ -135,19 +199,124 @@ func _ready() -> void:
 	var total_w: float = SLOT_SIZE * 2.0 + SLOT_GAP
 	_root.offset_left = -total_w - MARGIN
 	_root.offset_right = -MARGIN
-	_root.offset_top = -SLOT_SIZE - MARGIN
+	# Always reserve the energy-bar block above the slots so the HUD does not
+	# jump when a John Ma player toggles energy mode on/off.
+	_root.offset_top = -(SLOT_SIZE + ENERGY_BLOCK) - MARGIN
 	_root.offset_bottom = -MARGIN
+	_build_energy_ui(total_w)
 	_q = SkillSlot.new()
 	_q.letter = _key_text("special")
-	_q.position = Vector2(0.0, 0.0)
+	_q.position = Vector2(0.0, ENERGY_BLOCK)
 	_q.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_q)
 	_r = SkillSlot.new()
 	_r.letter = _key_text("ultimate")
-	_r.position = Vector2(SLOT_SIZE + SLOT_GAP, 0.0)
+	_r.position = Vector2(SLOT_SIZE + SLOT_GAP, ENERGY_BLOCK)
 	_r.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_r)
 	set_current(_current)
+
+
+## Builds the slim energy bar (hidden until update_energy(true, ...) is called):
+## dark rounded track, filled amber bar, centred "x / 100" read-out.
+func _build_energy_ui(total_w: float) -> void:
+	_energy_root = Control.new()
+	_energy_root.name = "EnergyBar"
+	_energy_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_energy_root.position = Vector2.ZERO
+	_energy_root.size = Vector2(total_w, ENERGY_H)
+	_energy_root.visible = false
+	_root.add_child(_energy_root)
+
+	var bg := Panel.new()
+	bg.name = "Bg"
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.position = Vector2.ZERO
+	bg.size = Vector2(total_w, ENERGY_H)
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.07, 0.08, 0.11, 0.86)
+	bg_style.set_corner_radius_all(8)
+	bg_style.set_border_width_all(2)
+	bg_style.border_color = Color(1.0, 1.0, 1.0, 0.22)
+	bg.add_theme_stylebox_override("panel", bg_style)
+	_energy_root.add_child(bg)
+
+	_energy_fill = Panel.new()
+	_energy_fill.name = "Fill"
+	_energy_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_energy_fill_style = StyleBoxFlat.new()
+	_energy_fill_style.bg_color = Color(0.95, 0.68, 0.18, 1.0)
+	_energy_fill_style.set_corner_radius_all(6)
+	_energy_fill.add_theme_stylebox_override("panel", _energy_fill_style)
+	_energy_fill.position = Vector2(ENERGY_INSET, ENERGY_INSET)
+	_energy_fill.size = Vector2(0.0, ENERGY_H - ENERGY_INSET * 2.0)
+	_energy_fill.visible = false
+	_energy_root.add_child(_energy_fill)
+
+	_energy_lbl = Label.new()
+	_energy_lbl.name = "EnergyText"
+	_energy_lbl.text = ""
+	_energy_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_energy_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_energy_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_energy_lbl.position = Vector2.ZERO
+	_energy_lbl.size = Vector2(total_w, ENERGY_H)
+	UiStyle.style_label(_energy_lbl, 15, Color.WHITE, 4)
+	_energy_root.add_child(_energy_lbl)
+
+
+## John Ma energy mode. Called every frame by player_controller (via
+## has_method) while the active character uses an energy resource:
+##   enabled=true  -> the slim energy bar appears above the Q/R slots showing
+##                    "value / max_value", Q/R show their energy cost
+##                    (q_cost / r_cost, e.g. 50 / 100) instead of cooldown
+##                    countdown digits; the bar turns red when the energy does
+##                    not even cover a special; the caller must pass
+##                    q_enabled/r_enabled=false to update_slots() for slots the
+##                    energy cannot afford (they render dimmed).
+##   enabled=false -> the bar is hidden and the slots draw their normal
+##                    cooldown display again (every other character).
+func update_energy(enabled: bool, value: float, max_value: float, q_cost: float, r_cost: float) -> void:
+	_energy_enabled = enabled
+	var mx: float = maxf(max_value, 1.0)
+	_energy_value = clampf(value, 0.0, mx)
+	_energy_max = mx
+	_q_cost = maxf(q_cost, 0.0)
+	_r_cost = maxf(r_cost, 0.0)
+	if _energy_root == null or _q == null or _r == null:
+		return
+	_energy_root.visible = enabled
+	var q_hint: String = _format_cost(_q_cost) if enabled else ""
+	var r_hint: String = _format_cost(_r_cost) if enabled else ""
+	_q.set_energy_mode(enabled, q_hint)
+	_r.set_energy_mode(enabled, r_hint)
+	if not enabled:
+		return
+	var frac: float = clampf(_energy_value / _energy_max, 0.0, 1.0)
+	var inner_w: float = _energy_root.size.x - ENERGY_INSET * 2.0
+	var fill_w: float = roundf(inner_w * frac)
+	if fill_w != _energy_fill_shown:
+		_energy_fill_shown = fill_w
+		_energy_fill.size = Vector2(fill_w, ENERGY_H - ENERGY_INSET * 2.0)
+		_energy_fill.visible = fill_w > 0.5
+	# amber while charging, gold when full, red when a special is unaffordable
+	var col := Color(0.95, 0.68, 0.18, 1.0)
+	if _energy_value >= _energy_max - 0.01:
+		col = Color(1.0, 0.86, 0.32, 1.0)
+	elif _energy_value < _q_cost:
+		col = Color(0.90, 0.32, 0.28, 1.0)
+	if col != _energy_color_shown:
+		_energy_color_shown = col
+		_energy_fill_style.bg_color = col
+		_energy_fill.queue_redraw()
+	var txt: String = "%d / %d" % [int(round(_energy_value)), int(round(_energy_max))]
+	if txt != _energy_text_shown:
+		_energy_text_shown = txt
+		_energy_lbl.text = txt
+
+
+func _format_cost(cost: float) -> String:
+	return "%d" % int(round(cost))
 
 
 ## Keycap digit follows the player's bindings (Settings > CONTROLS), so a

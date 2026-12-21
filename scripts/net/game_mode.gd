@@ -482,6 +482,44 @@ func leave_to_title_keep_room() -> void:
 	_go_title()
 
 
+## End-screen API (v1.3): the room persists after the match ends while the
+## host stays in it (the room is marked ended: unlisted, closed to joins).
+##
+## Host: ask the server to reset the room back to the lobby — started=false,
+## ended=false, everyone ready=true — and broadcast it. Every client still in
+## the room (waiting room, end screen, title lobby) is pulled back into the
+## waiting room through the loading screen (see `_on_room_updated`); the host
+## then presses START again as usual.
+func request_rematch() -> void:
+	if _state != "ended" or not _is_host or not _session_valid():
+		return
+	if NetSession.has_method("request_rematch"):
+		NetSession.call("request_rematch")
+
+
+## Guest on the end screen: go back to the room's waiting room (title screen
+## with the lobby overlay open on the room) while the room stays ended; wait
+## there for the host to request a rematch. Only works while still in a room.
+func return_to_room() -> void:
+	if not _session_valid():
+		_go_title()
+		return
+	if _is_host and _state == "ended":
+		# The host cannot "wait" for itself: on the end screen this is a rematch.
+		request_rematch()
+		return
+	_go_title()
+
+
+## Return to the main menu (title screen, no lobby): leave the room first.
+## Host calling this dissolves the room (remaining players get the "Room
+## master left" popup and then the main menu through the loading screen).
+func return_to_menu() -> void:
+	if _session_valid():
+		NetSession.leave_room()
+	_go_title()
+
+
 # ------------------------------------------------- hit/stun/shield requests
 
 ## Called by local attack scripts through WorldDamage (see world_damage.gd).
@@ -648,6 +686,26 @@ func local_puddle_stun(center: Vector3, radius: float, seconds: float, uid: int)
 	})
 
 
+## Yoga's ultimate throw-up (v1.3): a glob splash stuns everyone in the splash
+## once, right now (no lingering puddle). Unlike local_puddle_stun this has no
+## throttle: two globs splash nearly at once and each one must count. The host
+## dedupes by (owner, uid).
+func local_splash_stun(center: Vector3, radius: float, seconds: float, uid: int) -> void:
+	if not _active or _state != "active":
+		return
+	if _is_host:
+		_host_apply_splash_stun(_local_id, center, radius, seconds, uid)
+		return
+	NetSession.send_game({
+		"k": "sreq",
+		"c": [center.x, center.y, center.z],
+		"r": radius,
+		"s": seconds,
+		"u": uid,
+		"once": true,
+	})
+
+
 ## Notified when the local cross shield blocks one incoming attack.
 func on_local_shield_blocked() -> void:
 	if _local_shield_node == null or not is_instance_valid(_local_shield_node):
@@ -673,6 +731,8 @@ func _connect_session() -> void:
 	NetSession.room_updated.connect(_on_room_updated)
 	if NetSession.has_signal("room_closed"):
 		NetSession.room_closed.connect(_on_room_closed)
+	if NetSession.has_signal("rejoined"):
+		NetSession.rejoined.connect(_on_rejoined)
 
 
 ## Server/worker room wire no longer carries a mode in older deploys; fall back
@@ -704,9 +764,27 @@ func _on_room_closed(_reason: String, _host_name: String) -> void:
 func _on_room_updated(room: Dictionary) -> void:
 	if _active and _state != "idle":
 		_sync_roster_from_room(room)
+	# Host requested a rematch: the server reset the room back to the lobby
+	# (started=false, ended=false). Every client still in the room — on the
+	# end screen, on the title, wherever — comes back to the waiting room via
+	# the loading screen; the title's lobby overlay opens on the room.
+	if _active and _state == "ended" and not bool(room.get("started", false)):
+		_active = false
+		_go_title()
+		return
 	var m := str(room.get("mode", ""))
 	if _state == "idle" and (m == "brawl" or m == "br"):
 		_mode = m
+
+
+## Non-host auto-rejoin succeeded (30 s window): the connection took over the
+## old peer id / seat and the match kept its state. Ask the host for a state
+## resync so hp/kills/deaths/respawns are authoritative again (a dead player
+## stays dead — nothing is reset).
+func _on_rejoined(_room: Dictionary) -> void:
+	if not _active or _is_host:
+		return
+	_request_state_sync()
 
 
 ## Track roster changes during a match: a player who leaves / disconnects is
@@ -1193,6 +1271,15 @@ func _host_apply_hit(attacker_id: int, center: Vector3, radius: float, damage: f
 	if weapon == "police_car":
 		# vehicle is moved by the host/holder: use the caller's centre.
 		pass
+	# Cyt's domain wall blocks hits across it in both directions; the domain
+	# owner's own attacks pass. Evaluated BEFORE the hit cooldown so a blocked
+	# hit never consumes the attacker's cooldown.
+	var domains := _active_domains()
+	var d_points: Array = [center]
+	if not domains.is_empty():
+		var apos = _peer_position(attacker_id)
+		if apos != null:
+			d_points.append(apos)
 	for id in _all_ids():
 		if id == attacker_id or not is_alive(id):
 			continue
@@ -1200,6 +1287,10 @@ func _host_apply_hit(attacker_id: int, center: Vector3, radius: float, damage: f
 			continue
 		if float(_prot_left.get(id, 0.0)) > 0.0:
 			continue
+		if not domains.is_empty():
+			var vpos = _peer_position(id)
+			if vpos != null and _domain_separates(domains, attacker_id, d_points, vpos):
+				continue
 		if _hit_cd_ready(attacker_id, id, weapon):
 			_host_player_damage(id, damage, attacker_id, weapon)
 
@@ -1372,6 +1463,14 @@ func _host_apply_sweep(attacker_id: int, from: Vector3, to: Vector3, radius: flo
 	if not piercing and _action_hit_done.has(akey):
 		return
 	var eval_t: float = _match_time - clampf(rewind, 0.0, REWIND_MAX)
+	# Cyt's domain wall blocks hits across it in both directions (owner passes);
+	# blocked targets are dropped before any hit/action cooldown is consumed.
+	var domains := _active_domains()
+	var spoints: Array = [from]
+	if not domains.is_empty():
+		var sapos = _peer_position_at(attacker_id, eval_t)
+		if sapos != null:
+			spoints.append(sapos)
 	var hits: Array = []
 	for id in _all_ids():
 		if id == attacker_id or not is_alive(id):
@@ -1381,6 +1480,10 @@ func _host_apply_sweep(attacker_id: int, from: Vector3, to: Vector3, radius: flo
 		var h: Array = _sweep_hit_info(id, from, to, radius, eval_t)
 		if h.is_empty():
 			continue
+		if not domains.is_empty():
+			var vpos = _peer_position_at(id, eval_t)
+			if vpos != null and _domain_separates(domains, attacker_id, spoints, vpos):
+				continue
 		hits.append([float(h[0]), id])
 	if hits.is_empty():
 		return
@@ -1442,6 +1545,14 @@ func _host_apply_laser(attacker_id: int, origin: Vector3, direction: Vector3, le
 	if action_id <= 0:
 		action_id = next_action_id()
 	var eval_t: float = _match_time - clampf(rewind, 0.0, REWIND_MAX)
+	# Cyt's domain wall blocks hits across it in both directions (owner passes);
+	# blocked targets are dropped before _action_hit_ready consumes the dedupe.
+	var domains := _active_domains()
+	var lpoints: Array = [origin]
+	if not domains.is_empty():
+		var lapos = _peer_position_at(attacker_id, eval_t)
+		if lapos != null:
+			lpoints.append(lapos)
 	for pid in _all_ids():
 		if pid == attacker_id or not is_alive(pid):
 			continue
@@ -1452,6 +1563,10 @@ func _host_apply_laser(attacker_id: int, origin: Vector3, direction: Vector3, le
 			continue
 		if _world_blocks(origin, origin + direction * t):
 			continue
+		if not domains.is_empty():
+			var vpos = _peer_position_at(pid, eval_t)
+			if vpos != null and _domain_separates(domains, attacker_id, lpoints, vpos):
+				continue
 		if not _action_hit_ready(attacker_id, action_id, pid):
 			continue
 		_host_player_damage(pid, damage, attacker_id, weapon)
@@ -1469,6 +1584,13 @@ func _world_blocks(from: Vector3, to: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, to, WORLD_BLOCK_MASK)
 	q.collide_with_areas = false
 	q.collide_with_bodies = true
+	# Cyt's domain dome is a translucent area, not a piece of the world: its
+	# real wall body also sits on layer 1 (the player mask includes it), so it
+	# must be excluded here or a projectile / laser overlapping the dome would
+	# fizzle on the wall (the domain's own two-way rule handles the wall).
+	var excl: Array[RID] = _domain_wall_rids()
+	if not excl.is_empty():
+		q.exclude = excl
 	var res := space.intersect_ray(q)
 	if res.is_empty():
 		return false
@@ -1484,6 +1606,76 @@ func _world_space() -> PhysicsDirectSpaceState3D:
 	if world == null:
 		return null
 	return world.direct_space_state
+
+
+# ------------------------------------------------- Cyt domain two-way block
+#
+# Cyt's ultimate (`scripts/characters/domain_expansion.gd`, group
+# "domain_zone") is a sphere of radius `radius` centred on the dome node
+# (y = 0). While it is up the host hit pipeline treats its surface as a wall:
+# a hit is refused when the attacker and the victim are on opposite sides of
+# the sphere - both outside->inside (a shot at someone standing in the dome)
+# and inside->outside (someone inside the dome attacking out). Attacks that
+# start and end on the same side pass, and the domain owner's own attacks
+# always pass (the dome belongs to him). A refused hit never consumes the
+# attacker's hit cooldown / action dedupe, so it can still land once the
+# geometry allows it (or after the dome expires). The physical wall itself is
+# static (domain_expansion.gd); this is the equivalent rule for hits.
+
+## Active Cyt domains: array of [center: Vector3, radius: float, owner_id: int].
+## `owner_id` comes from the dome's "owner_id" meta (-1 = unknown owner, which
+## only blocks non-owners since no attacker id matches).
+func _active_domains() -> Array:
+	var out: Array = []
+	if not is_inside_tree():
+		return out
+	for node in get_tree().get_nodes_in_group("domain_zone"):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		var n := node as Node3D
+		if n.is_queued_for_deletion() or not n.is_inside_tree():
+			continue
+		var r: float = float(n.get("radius"))
+		if r <= 0.0:
+			continue
+		out.append([n.global_position, r, int(n.get_meta("owner_id", -1))])
+	return out
+
+
+## True when `attacker_id`'s attack must be blocked by one of `domains`:
+## any of the attack's `points` (e.g. hit centre / sweep origin plus the
+## attacker's own position) is on the opposite side of a domain's sphere from
+## the victim. Domains owned by the attacker never block.
+func _domain_separates(domains: Array, attacker_id: int, points: Array, victim_pos: Vector3) -> bool:
+	for d in domains:
+		var dom: Array = d
+		var center: Vector3 = dom[0]
+		var r: float = float(dom[1])
+		var owner_id: int = int(dom[2])
+		if owner_id == attacker_id:
+			continue
+		var r2: float = r * r
+		var v_in: bool = victim_pos.distance_squared_to(center) <= r2
+		for pt in points:
+			if pt == null:
+				continue
+			var p: Vector3 = pt
+			var p_in: bool = p.distance_squared_to(center) <= r2
+			if p_in != v_in:
+				return true
+	return false
+
+
+## RIDs of the Cyt domain wall bodies (group "domain_wall", added by
+## domain_expansion.gd). Excluded from the "static world" occlusion raycast.
+func _domain_wall_rids() -> Array[RID]:
+	var out: Array[RID] = []
+	if not is_inside_tree():
+		return out
+	for node in get_tree().get_nodes_in_group("domain_wall"):
+		if node is CollisionObject3D and is_instance_valid(node):
+			out.append((node as CollisionObject3D).get_rid())
+	return out
 
 
 ## Closest points between segments [p1,q1] and [p2,q2]. Returns
@@ -1662,6 +1854,29 @@ func _host_apply_puddle(owner_id: int, center: Vector3, radius: float, seconds: 
 		"until": _match_time + PUDDLE_LIFETIME,
 	})
 	_host_update_puddles()
+
+
+## Host: one-shot splash stun from Yoga's throw-up globs (v1.3). Same reach as
+## the puddle check (feet within `radius` in XZ, |dy| <= 1.6) but resolved once
+## at the impact position; the thrower is never stunned by his own splash.
+func _host_apply_splash_stun(owner_id: int, center: Vector3, radius: float, seconds: float, uid: int) -> void:
+	if seconds <= 0.0:
+		return
+	var key := "%d:%d" % [owner_id, uid]
+	if _stun_seen.has(key):
+		return
+	_stun_seen[key] = true
+	for id in _all_ids():
+		if id == owner_id or not is_alive(id):
+			continue
+		var pos = _peer_position(id)
+		if pos == null:
+			continue
+		var p: Vector3 = pos
+		var dx: float = p.x - center.x
+		var dz: float = p.z - center.z
+		if dx * dx + dz * dz <= radius * radius and absf(p.y - center.y) <= 1.6:
+			_host_set_stun(id, maxf(float(_stun_left.get(id, 0.0)), seconds))
 
 
 func _host_update_puddles() -> void:
@@ -1914,7 +2129,13 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 		# Loading barrier: a client whose scene just loaded asks for the state
 		# (and spawn rows) at once, so it doesn't wait for the next tick.
 		if kind == "sync":
-			_host_broadcast_tick()
+			# Ended room: a rejoined guest / late client needs the end result,
+			# not a running tick (the tick carries no result and would only
+			# re-apply the "ended" state).
+			if _state == "ended" and not _result.is_empty():
+				_broadcast({"k": "end", "res": _result})
+			else:
+				_host_broadcast_tick()
 			return
 		# Loading barrier: clients report when their scene is ready. Accepted
 		# during the countdown (before "active").
@@ -1989,7 +2210,15 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				if is_alive(from_id):
 					var cc: Array = data.get("c", [])
 					if cc.size() == 3:
-						_host_apply_puddle(from_id, Vector3(float(cc[0]), float(cc[1]), float(cc[2])), clampf(float(data.get("r", 1.0)), 0.1, 8.0), clampf(float(data.get("s", 1.0)), 0.0, STUN_REQUEST_MAX), int(data.get("u", 0)))
+						var sc := Vector3(float(cc[0]), float(cc[1]), float(cc[2]))
+						var srad: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
+						var ssec: float = clampf(float(data.get("s", 1.0)), 0.0, STUN_REQUEST_MAX)
+						var suid: int = int(data.get("u", 0))
+						if bool(data.get("once", false)):
+							# Yoga throw-up glob splash (v1.3): one-shot stun.
+							_host_apply_splash_stun(from_id, sc, srad, ssec, suid)
+						else:
+							_host_apply_puddle(from_id, sc, srad, ssec, suid)
 		return
 	# Clients: only the host is authoritative for match state and events.
 	if from_id != _host_id:

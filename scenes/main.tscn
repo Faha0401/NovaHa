@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/perf_overlay.tscn" id="4_perf"]
 [ext_resource type="Script" path="res://scripts/net/net_game.gd" id="5_netgame"]
 [ext_resource type="Script" path="res://scripts/net/game_mode.gd" id="6_gamemode"]
+[ext_resource type="PackedScene" path="res://scenes/world/map_bounds.tscn" id="7_mapbounds"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -45,6 +46,8 @@ directional_shadow_max_distance = 60.0
 [node name="Level" type="Node3D" parent="." unique_id=1517403854]
 
 [node name="City" parent="Level" unique_id=1284579733 instance=ExtResource("1_greybox")]
+
+[node name="MapBounds" parent="Level" instance=ExtResource("7_mapbounds")]
 
 [node name="Player" parent="." unique_id=1182754022 instance=ExtResource("2_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 30)

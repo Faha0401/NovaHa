@@ -320,7 +320,9 @@ func play_action(a: Dictionary) -> void:
 		"yoga_vomit_pulse":
 			_rig.call("vomit_pulse")
 		"yoga_ult":
-			_rig.call("start_ult")
+			_rig.call("start_ult", float(a.get("t", -1.0)))
+		"yoga_ult_end":
+			_rig.call("stop_ult")
 		"boatship_throw":
 			_rig.call("start_throw", _action_vec(a.get("d", null)))
 		"boatship_spill":

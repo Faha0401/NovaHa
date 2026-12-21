@@ -23,6 +23,13 @@ extends Node
 ##                                        until the last player leaves; leavers on the end
 ##                                        screen then leave normally (guest keeps the room,
 ##                                        host leave sends room_closed)
+##   {t:"rematch"}                     -> host only, ended room: reset back to the lobby
+##                                        (started=false, ended=false, everyone ready=true,
+##                                        listed again) and broadcast the room; every client
+##                                        still in it returns to the waiting room
+##   {t:"rejoin", code, token}         -> non-host whose socket dropped within the 30 s
+##                                        rejoin window: same peer id/seat + game state;
+##                                        answers {t:"rejoined", id, room}
 ##   {t:"list"}                        -> ask for rooms list
 ##   {t:"game",   d}                   -> relayed to other players in the same started room
 ##   {t:"ping"}                        -> replies {t:"pong"}
@@ -34,6 +41,8 @@ extends Node
 ##   {t:"left", reason}                -> you are out of the room (stay connected)
 ##   {t:"room_closed", reason, name}   -> the room master left and the room was dissolved;
 ##                                        remaining players get this (not "left")
+##   {t:"token", token, code}          -> rejoin token sent to a joiner (non-host)
+##   {t:"rejoined", id, room}          -> a rejoin succeeded: old peer id + current room
 ##   {t:"error", message}              -> request was rejected
 ##   {t:"game", from, d}               -> relayed packet
 ##   {t:"rtc", from, d}                -> Plan A signaling relay, only to {to}
@@ -46,10 +55,16 @@ const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const HANDSHAKE_TIMEOUT := 10.0
 const MAX_NAME_LEN := 16
 const DEFAULT_PORT := 7777
+## A non-host player whose socket drops keeps their seat (peer id, roster slot,
+## game state) for this many seconds so they can rejoin with their token.
+const REJOIN_WINDOW := 30.0
 
 var _tcp := TCPServer.new()
 var _clients: Dictionary = {}   # client_id(int) -> { ws, id, handshake_t, name, char, ready, room }
 var _rooms: Dictionary = {}     # code(String) -> { code, host(int), started(bool), players(Array[int]) }
+var _seats: Dictionary = {}     # peer id(int) -> { token, id, room, name, char, ready, expires, ord } (dropped non-host)
+var _seat_tokens: Dictionary = {}  # token(String) -> peer id(int)
+var _client_tokens: Dictionary = {}  # client_id(int) -> token(String) (issued on join)
 var _next_id: int = 1
 var _port: int = DEFAULT_PORT
 var _bind_addr: String = "0.0.0.0"
@@ -64,6 +79,7 @@ var _listen_failed: bool = false
 
 func _ready() -> void:
 	name = "RoomServer"
+	randomize()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--port="):
 			_port = int(arg.trim_prefix("--port="))
@@ -100,6 +116,7 @@ func _process(delta: float) -> void:
 	_clock += delta
 	_accept_connections()
 	_poll_clients()
+	_expire_seats()
 
 
 func _accept_connections() -> void:
@@ -162,12 +179,23 @@ func _disconnect_client(id: int, reason: String) -> void:
 	if not _clients.has(id):
 		return
 	var c: Dictionary = _clients[id]
-	if str(c.room) != "":
-		_leave_room(id, "disconnected")
+	var code := str(c.room)
+	var is_host := false
+	if code != "" and _rooms.has(code):
+		is_host = int(_rooms[code].host) == id
+	if code != "":
+		if is_host:
+			# Room master left / dropped: no host migration and no host seat —
+			# the room is dissolved at once (room_closed to the remaining players).
+			_leave_room(id, "disconnected")
+		else:
+			# Non-host: keep the seat (id, roster slot, game state) for 30 s.
+			_seat_player(id)
 	var ws: WebSocketPeer = c.ws
 	if ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
 		ws.close(1000, reason)
 	_clients.erase(id)
+	_client_tokens.erase(id)
 	_log("client %d dropped (%s), %d online" % [id, reason, _clients.size()])
 
 
@@ -210,6 +238,8 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 			c.char = _clean_char(str(msg.get("char", "cyt")))
 			c.ready = false
 			_join_room(id, str(msg.get("code", "")).to_upper())
+		"rejoin":
+			_rejoin(id, str(msg.get("code", "")).to_upper(), str(msg.get("token", "")))
 		"leave":
 			if str(c.room) == "":
 				_send(id, {"t": "left", "reason": "You are not in a room"})
@@ -228,6 +258,8 @@ func _handle_message(id: int, msg: Dictionary) -> void:
 			_start_room(id)
 		"ended":
 			_end_match(id)
+		"rematch":
+			_rematch(id)
 		"mode":
 			_set_room_mode(id, _clean_mode(str(msg.get("mode", "br"))))
 		"game":
@@ -314,9 +346,14 @@ func _join_room(id: int, raw_code: String) -> void:
 		return
 	room.players.append(id)
 	_clients[id].room = code
+	# Every joiner (never the host) gets a rejoin token so a dropped socket can
+	# reconnect into the same seat within REJOIN_WINDOW seconds.
+	var token := _new_token()
+	_client_tokens[id] = token
 	_log("client %d (%s) joined room %s (%d/%d)" % [id, str(_clients[id].name), code, room.players.size(), MAX_PLAYERS])
 	_broadcast_room(code)
 	_broadcast_rooms()
+	_send(id, {"t": "token", "token": token, "code": code})
 
 
 func _leave_room(id: int, reason: String) -> void:
@@ -326,32 +363,174 @@ func _leave_room(id: int, reason: String) -> void:
 	var code := str(c.room)
 	if code == "" or not _rooms.has(code):
 		c.room = ""
+		_client_tokens.erase(id)
 		return
 	var room: Dictionary = _rooms[code]
 	var was_host: bool = int(room.host) == id
 	room.players.erase(id)
 	c.room = ""
 	c.ready = false
+	_client_tokens.erase(id)
 	_send(id, {"t": "left", "reason": reason})
 	if was_host:
 		# v1: no host migration — the room closes when the room master leaves.
 		# Remaining players get a dedicated event so the client can show the
-		# "room master left" popup and return to the main menu.
+		# "room master left" popup and return to the main menu. Any rejoin seats
+		# of the room die with it.
 		var host_name := str(c.name)
 		for pid in room.players.duplicate():
 			if _clients.has(pid):
 				_clients[pid].room = ""
 				_clients[pid].ready = false
+				_client_tokens.erase(int(pid))
 				_send(int(pid), {"t": "room_closed", "reason": "Room master left", "name": host_name})
 		_rooms.erase(code)
+		for sid in _seats.keys():
+			if str(_seats[sid].room) == code:
+				_seat_tokens.erase(str(_seats[sid].token))
+				_seats.erase(sid)
 		_log("room %s closed (room master %d left)" % [code, id])
 	else:
+		_seats.erase(id)
 		if room.players.is_empty():
 			_rooms.erase(code)
 			_log("room %s closed (empty)" % code)
 		else:
 			_broadcast_room(code)
 			_log("client %d left room %s (%d left)" % [id, code, room.players.size()])
+	_broadcast_rooms()
+
+
+func _new_token() -> String:
+	for _attempt in 50:
+		var token := "%08x%08x%08x%08x" % [randi(), randi(), randi(), randi()]
+		if not _seat_tokens.has(token) and token != "":
+			return token
+	return "%d-%d" % [Time.get_ticks_usec(), randi()]
+
+
+## Non-host socket dropped: keep the seat (peer id, roster slot, ready flag and
+## therefore the whole in-match state) for REJOIN_WINDOW seconds. The old id
+## stays in room.players; _room_wire serves the seat so the host still sees the
+## player until the window expires.
+func _seat_player(id: int) -> void:
+	if not _clients.has(id):
+		return
+	var c: Dictionary = _clients[id]
+	var code := str(c.room)
+	if code == "" or not _rooms.has(code):
+		return
+	var room: Dictionary = _rooms[code]
+	if int(room.host) == id:
+		return
+	var token := str(_client_tokens.get(id, ""))
+	if token == "":
+		token = _new_token()
+		_client_tokens[id] = token
+	var seat := {
+		"token": token,
+		"id": id,
+		"room": code,
+		"name": str(c.name),
+		"char": str(c.char),
+		"ready": bool(c.ready),
+		"expires": _clock + REJOIN_WINDOW,
+		"ord": maxi(0, room.players.find(id)),
+	}
+	_seats[id] = seat
+	_seat_tokens[token] = id
+	_log("seat kept for %s (client %d, %d s rejoin window)" % [str(seat.name), id, int(REJOIN_WINDOW)])
+
+
+## Drop seats whose 30 s rejoin window ran out: remove the player from the room
+## roster and re-broadcast so the host sees the roster shrink.
+func _expire_seats() -> void:
+	if _seats.is_empty():
+		return
+	for sid in _seats.keys():
+		var seat: Dictionary = _seats[sid]
+		if float(seat.expires) > _clock:
+			continue
+		_seat_tokens.erase(str(seat.token))
+		_seats.erase(sid)
+		var code := str(seat.room)
+		if _rooms.has(code):
+			var room: Dictionary = _rooms[code]
+			room.players.erase(int(sid))
+			if room.players.is_empty():
+				_rooms.erase(code)
+			else:
+				_broadcast_room(code)
+		_log("rejoin window expired for %s (client %d) in room %s" % [str(seat.name), int(sid), code])
+
+
+## Rejoin with the token issued at join: the new connection takes over the old
+## peer id / seat (same roster slot and game state — dead stays dead, stats are
+## not reset) and gets {t:"rejoined", id, room}. The host resyncs the match
+## state when the client asks for it (GameMode sends a sync request).
+func _rejoin(id: int, code: String, token: String) -> void:
+	if not _clients.has(id):
+		return
+	var c: Dictionary = _clients[id]
+	if str(c.room) != "":
+		_send_error(id, "Already in a room")
+		return
+	var old_id := int(_seat_tokens.get(token, 0))
+	if token == "" or old_id == 0 or not _seats.has(old_id) or not _rooms.has(code):
+		_send_error(id, "Rejoin failed — room is gone or the seat expired")
+		return
+	var seat: Dictionary = _seats[old_id]
+	if str(seat.room) != code or float(seat.expires) <= _clock:
+		_send_error(id, "Rejoin failed — room is gone or the seat expired")
+		return
+	var room: Dictionary = _rooms[code]
+	if _clients.has(old_id):
+		_send_error(id, "Rejoin failed — seat is already connected")
+		return
+	# Rebind the new connection to the old peer id/seat.
+	_clients.erase(id)
+	_client_tokens.erase(id)
+	c.id = old_id
+	c.name = str(seat.name)
+	c.char = str(seat.char)
+	c.ready = bool(seat.ready)
+	c.room = code
+	_clients[old_id] = c
+	_client_tokens[old_id] = token
+	_seats.erase(old_id)
+	if not room.players.has(old_id):
+		room.players.insert(mini(int(seat.ord), room.players.size()), old_id)
+	_send(old_id, {"t": "rejoined", "id": old_id, "room": _room_wire(code)})
+	_broadcast_room(code)
+	_log("client %d rejoined room %s as peer %d (%s)" % [id, code, old_id, str(seat.name)])
+
+
+## Host only, ended room: reset back to the lobby (started=false, ended=false,
+## everyone ready=true, listed again) and broadcast. Every client still in the
+## room returns to the waiting room; the host then presses START.
+func _rematch(id: int) -> void:
+	if not _clients.has(id):
+		return
+	var code := str(_clients[id].room)
+	if code == "" or not _rooms.has(code):
+		_send_error(id, "You are not in a room")
+		return
+	var room: Dictionary = _rooms[code]
+	if int(room.host) != id:
+		_send_error(id, "Only the host can request a rematch")
+		return
+	if not bool(room.started) or not bool(room.get("ended", false)):
+		return
+	room.started = false
+	room["ended"] = false
+	for pid in room.players:
+		var p: int = int(pid)
+		if _clients.has(p):
+			_clients[p].ready = true
+		if _seats.has(p):
+			_seats[p].ready = true
+	_log("room %s reset for rematch by host %d (%d player(s))" % [code, id, room.players.size()])
+	_broadcast_room(code)
 	_broadcast_rooms()
 
 
@@ -369,8 +548,9 @@ func _start_room(id: int) -> void:
 		return
 	var not_ready: Array = []
 	for pid in room.players:
-		if not bool(_clients[pid].ready):
-			not_ready.append(str(_clients[pid].name))
+		# A disconnected seat (30 s rejoin window) never blocks the start.
+		if _clients.has(int(pid)) and not bool(_clients[int(pid)].ready):
+			not_ready.append(str(_clients[int(pid)].name))
 	if not_ready.is_empty() == false:
 		_send_error(id, "Waiting for %s to be ready" % ", ".join(not_ready))
 		return
@@ -428,16 +608,28 @@ func _room_wire(code: String) -> Dictionary:
 	var room: Dictionary = _rooms[code]
 	var players: Array = []
 	for pid in room.players:
-		if not _clients.has(int(pid)):
+		var p: int = int(pid)
+		if _clients.has(p):
+			var c: Dictionary = _clients[p]
+			players.append({
+				"id": p,
+				"name": str(c.name),
+				"char": str(c.char),
+				"host": p == int(room.host),
+				"ready": bool(c.ready),
+			})
 			continue
-		var c: Dictionary = _clients[int(pid)]
-		players.append({
-			"id": int(pid),
-			"name": str(c.name),
-			"char": str(c.char),
-			"host": int(pid) == int(room.host),
-			"ready": bool(c.ready),
-		})
+		# Disconnected non-host with a rejoin seat: stays in the roster (same
+		# id/seat) until the 30 s rejoin window expires.
+		if _seats.has(p):
+			var s: Dictionary = _seats[p]
+			players.append({
+				"id": p,
+				"name": str(s.name),
+				"char": str(s.char),
+				"host": false,
+				"ready": bool(s.ready),
+			})
 	return {
 		"code": code,
 		"host": int(room.host),

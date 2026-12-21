@@ -138,6 +138,15 @@ extends CharacterBody3D
 @export var cyt_ult_cooldown: float = 20.0
 @export var john_shield_cooldown: float = 10.0
 @export var john_ult_cooldown: float = 20.0
+## John Ma energy (v1.3): when `john.use_energy` is on in balance.json his Q / R
+## are paid from an energy pool instead of their cooldowns. He starts at
+## `john_energy_start`, regenerates `john_energy_regen` per second up to
+## `john_energy_max`, Q costs `john_energy_q` and R costs `john_energy_r`.
+@export var john_energy_max: float = 100.0
+@export var john_energy_start: float = 100.0
+@export var john_energy_regen: float = 0.0
+@export var john_energy_q: float = 0.0
+@export var john_energy_r: float = 0.0
 @export var paksum_dash_cooldown: float = 2.5
 @export var paksum_ult_cooldown: float = 20.0
 @export var fulk_ult_cooldown: float = 10.0
@@ -162,6 +171,22 @@ extends CharacterBody3D
 @export var yoga_vomit_stun: float = 3.0
 @export var yoga_vomit_damage: float = 200.0
 @export var yoga_vomit_attack_cooldown: float = 0.4
+## Yoga's ultimate throw-up (v1.3): each attack lobs two liquid globs in a
+## small fan (a near and a far one) instead of dropping lingering puddles.
+## The globs fly a ballistic arc for `yoga_vomit_glob_flight_time` s under
+## `yoga_vomit_glob_gravity`, land at `near/far_distance` metres ahead, and
+## splash: the splash breaks destructibles in `glob_splash_radius * mult * 0.85`
+## and stuns other players for `yoga_vomit_stun` s. The splash liquid visual
+## stays `glob_splash_time` s; the glob itself lives at most `glob_lifetime` s.
+@export var yoga_vomit_glob_near_distance: float = 1.8
+@export var yoga_vomit_glob_far_distance: float = 4.2
+@export var yoga_vomit_glob_flight_time: float = 0.65
+@export var yoga_vomit_glob_gravity: float = 16.0
+@export var yoga_vomit_glob_fan_deg: float = 30.0
+@export var yoga_vomit_glob_radius: float = 0.22
+@export var yoga_vomit_glob_splash_radius: float = 2.0
+@export var yoga_vomit_glob_splash_time: float = 0.75
+@export var yoga_vomit_glob_lifetime: float = 3.0
 ## Boatship: Q spills cola (puddles last `boatship_cola_duration` s, cooldown
 ## starts after that window), R is the giant-comb ultimate (duration then
 ## cooldown). The ultimate's attack is a spinning slash with these numbers.
@@ -236,7 +261,7 @@ const SpiderBotScene := preload("res://scenes/characters/spiderbot.tscn")
 const KahoLaserScene := preload("res://scenes/characters/kaho_laser.tscn")
 const YogaRig := preload("res://scripts/characters/yoga_rig.gd")
 const BeerCanScene := preload("res://scenes/characters/beer_can.tscn")
-const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
+const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
@@ -261,6 +286,13 @@ var _drunk_wander_timer: float = 0.0
 var _drunk_angle: float = 0.0
 var _yoga_ult_left: float = 0.0
 var _yoga_vomit_cd: float = 0.0
+## John Ma's energy mode (balance john.use_energy) and current energy.
+var _john_use_energy: bool = false
+var _john_energy: float = 0.0
+## Per-character walk / sprint speed multipliers from balance.json (v1.3:
+## John Ma / Kaho / Yoga are tuned to 0.85; everyone else defaults to 1.0).
+var _char_walk_mult: Dictionary = {}
+var _char_sprint_mult: Dictionary = {}
 var _boatship: Node3D = null
 var _cola_overlay: CanvasLayer = null
 var _boat_ult_left: float = 0.0
@@ -366,6 +398,11 @@ const BALANCE_MAP := {
 	"cyt_ult_cooldown": "cyt.ult_cooldown",
 	"john_shield_cooldown": "john.shield_cooldown",
 	"john_ult_cooldown": "john.ult_cooldown",
+	"john_energy_max": "john.energy_max",
+	"john_energy_start": "john.energy_start",
+	"john_energy_regen": "john.energy_regen",
+	"john_energy_q": "john.energy_q",
+	"john_energy_r": "john.energy_r",
 	"paksum_dash_cooldown": "paksum.dash_cooldown",
 	"paksum_ult_cooldown": "paksum.ult_cooldown",
 	"fulk_ult_cooldown": "fulk.ult_cooldown",
@@ -380,6 +417,15 @@ const BALANCE_MAP := {
 	"yoga_vomit_stun": "yoga.vomit_stun",
 	"yoga_vomit_damage": "yoga.vomit_damage",
 	"yoga_vomit_attack_cooldown": "yoga.vomit_attack_cooldown",
+	"yoga_vomit_glob_near_distance": "yoga.vomit_glob_near_distance",
+	"yoga_vomit_glob_far_distance": "yoga.vomit_glob_far_distance",
+	"yoga_vomit_glob_flight_time": "yoga.vomit_glob_flight_time",
+	"yoga_vomit_glob_gravity": "yoga.vomit_glob_gravity",
+	"yoga_vomit_glob_fan_deg": "yoga.vomit_glob_fan_deg",
+	"yoga_vomit_glob_radius": "yoga.vomit_glob_radius",
+	"yoga_vomit_glob_splash_radius": "yoga.vomit_glob_splash_radius",
+	"yoga_vomit_glob_splash_time": "yoga.vomit_glob_splash_time",
+	"yoga_vomit_glob_lifetime": "yoga.vomit_glob_lifetime",
 	"boatship_cola_duration": "boatship.cola_duration",
 	"boatship_cola_cooldown": "boatship.cola_cooldown",
 	"boatship_cola_blind": "boatship.cola_blind",
@@ -403,6 +449,12 @@ func _apply_balance() -> void:
 		if kaho_robot_max == 3:
 			kaho_robot_max = BalanceScript.integer("kaho.robot_max", kaho_robot_max)
 	_cola_radius_scale = BalanceScript.num("boatship.cola_radius_scale", 1.0)
+	_john_use_energy = BalanceScript.flag("john.use_energy", false)
+	_char_walk_mult.clear()
+	_char_sprint_mult.clear()
+	for cid in ["john", "kaho", "yoga"]:
+		_char_walk_mult[cid] = BalanceScript.num("%s.walk_speed_mult" % cid, 1.0)
+		_char_sprint_mult[cid] = BalanceScript.num("%s.sprint_speed_mult" % cid, 1.0)
 
 
 func _ready() -> void:
@@ -734,6 +786,7 @@ func _load_character(id: String) -> void:
 	_boat_spin_cd = 0.0
 	_blind_left = 0.0
 	_stun_left = 0.0
+	_john_energy = clampf(john_energy_start, 0.0, maxf(0.0, john_energy_max))
 	if _drunk_overlay != null:
 		_drunk_overlay.call("set_active", false)
 	if _cola_overlay != null:
@@ -888,9 +941,11 @@ func _on_yoga_can(origin: Vector3, facing: Vector3) -> void:
 	_net_fx("can", {"p": _fx_vec(origin), "d": _fx_vec(facing), "s": size_mult})
 
 
-## Yoga's ultimate throw-up attack: fans two big liquid puddles out in front of
-## him. Each puddle splashes the destructibles it lands on (buildings shake and
-## break) and stuns any other player caught in it.
+## Yoga's ultimate throw-up attack: lobs two liquid globs in a small fan in
+## front of him (a near and a far one). Each glob flies a ballistic arc and
+## splashes where it lands: the splash breaks the destructibles around it
+## (buildings shake and break) and stuns any other player caught in it. No
+## lingering puddle is left behind (v1.3).
 func _yoga_vomit_attack() -> void:
 	if _yoga == null or _yoga_vomit_cd > 0.0:
 		return
@@ -902,32 +957,61 @@ func _yoga_vomit_attack() -> void:
 	if base_dir.length() < 0.01:
 		base_dir = Vector3.FORWARD
 	base_dir = base_dir.normalized()
+	var fan: float = deg_to_rad(maxf(0.0, yoga_vomit_glob_fan_deg))
+	var flight: float = maxf(0.05, yoga_vomit_glob_flight_time)
+	var grav: float = yoga_vomit_glob_gravity
 	for i in 2:
-		var yaw_off: float = deg_to_rad(randf_range(-30.0, 30.0))
-		var reach: float = randf_range(1.2, 2.0) if i == 0 else randf_range(3.2, 4.6)
+		var yaw_off: float = randf_range(-fan, fan)
+		var dist: float = yoga_vomit_glob_near_distance if i == 0 else yoga_vomit_glob_far_distance
 		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
 		var mult: float = randf_range(0.85, 1.15) if i == 0 else randf_range(0.7, 0.95)
-		var pos: Vector3 = global_position + dir * reach
-		pos.y = 0.02
-		_spawn_yoga_vomit(pos, yoga_vomit_radius * mult)
+		var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
+		var target: Vector3 = global_position + dir * dist
+		target.y = 0.02
+		# Ballistic launch that reaches `target` on the ground after `flight` s.
+		var vel := Vector3(
+			(target.x - origin.x) / flight,
+			((target.y - origin.y) + 0.5 * grav * flight * flight) / flight,
+			(target.z - origin.z) / flight
+		)
+		_spawn_yoga_vomit_glob(origin, vel, mult)
 
 
-## Drops one liquid puddle at world `pos` with the given blob radius.
-func _spawn_yoga_vomit(pos: Vector3, blob_radius: float) -> void:
-	var blob: Node3D = YogaVomitScript.new()
-	if blob == null:
+## Throws one liquid glob from world `origin` with initial `velocity` (m/s).
+## The glob flies a ballistic arc and splashes on the first thing it touches.
+func _spawn_yoga_vomit_glob(origin: Vector3, velocity: Vector3, size_mult: float) -> void:
+	var glob: Node3D = YogaVomitGlobScript.new()
+	if glob == null:
 		return
-	blob.set("radius", blob_radius)
-	blob.set("stun_time", yoga_vomit_stun)
-	blob.set("break_damage", yoga_vomit_damage)
-	blob.set("caster", self)
+	var glob_radius: float = yoga_vomit_glob_radius * (0.9 + 0.1 * size_mult)
+	var splash_radius: float = yoga_vomit_glob_splash_radius * size_mult
+	var splash_time: float = yoga_vomit_glob_splash_time
+	var grav: float = yoga_vomit_glob_gravity
+	var life: float = yoga_vomit_glob_lifetime
+	glob.set("radius", glob_radius)
+	glob.set("splash_radius", splash_radius)
+	glob.set("splash_time", splash_time)
+	glob.set("stun_time", yoga_vomit_stun)
+	glob.set("break_damage", yoga_vomit_damage)
+	glob.set("gravity", grav)
+	glob.set("lifetime", life)
+	glob.set("caster", self)
 	var parent: Node = get_parent()
 	if parent is Node3D:
-		blob.position = (parent as Node3D).to_local(pos)
+		glob.position = (parent as Node3D).to_local(origin)
 	else:
-		blob.position = pos
-	parent.add_child(blob)
-	_net_fx("puddle", {"p": _fx_vec(pos), "r": blob_radius})
+		glob.position = origin
+	parent.add_child(glob)
+	glob.call("launch", origin, velocity)
+	_net_fx("glob", {
+		"p": _fx_vec(origin),
+		"v": _fx_vec(velocity),
+		"r": glob_radius,
+		"sr": splash_radius,
+		"st": splash_time,
+		"g": grav,
+		"l": life,
+	})
 
 
 ## Boatship's thrown comb: a tumbling wooden comb that damages destructibles
@@ -1093,6 +1177,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_skills(delta)
+	# John Ma's energy (v1.3): regenerates every frame while he is active.
+	if _char_id == "john" and _john_use_energy:
+		_john_energy = minf(john_energy_max, _john_energy + john_energy_regen * delta)
 	if _fulk_ult_slam_cd > 0.0:
 		_fulk_ult_slam_cd = maxf(0.0, _fulk_ult_slam_cd - delta)
 	_update_kaho_trail()
@@ -1104,6 +1191,12 @@ func _physics_process(delta: float) -> void:
 	if _char_id == "yoga":
 		if _yoga_ult_left > 0.0:
 			_yoga_ult_left = maxf(0.0, _yoga_ult_left - delta)
+			if _yoga_ult_left <= 0.0:
+				# The ultimate window ended (yoga.ult_duration): stop the pose
+				# and let remote clients end theirs too.
+				if _yoga != null and bool(_yoga.in_ult):
+					_yoga.stop_ult()
+				_net_fx("act", {"n": "yoga_ult_end"})
 		if _yoga_vomit_cd > 0.0:
 			_yoga_vomit_cd = maxf(0.0, _yoga_vomit_cd - delta)
 	# Boatship's ultimate window and the between-spins cooldown.
@@ -1169,7 +1262,10 @@ func _physics_process(delta: float) -> void:
 	if rooted or _stun_left > 0.0:
 		input_dir = Vector2.ZERO
 	var wish := Vector3(input_dir.x, 0.0, input_dir.y).rotated(Vector3.UP, _yaw)
-	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	var sprinting := Input.is_action_pressed("sprint")
+	# Per-character walk/sprint multipliers from balance.json (v1.3: John Ma,
+	# Kaho and Yoga are tuned -15%: walk 2.72, sprint 5.1).
+	var speed: float = (sprint_speed * float(_char_sprint_mult.get(_char_id, 1.0))) if sprinting else (walk_speed * float(_char_walk_mult.get(_char_id, 1.0)))
 	# Fulk moves faster while Hulk mode is on (PvP spec: x1.25).
 	if _char_id == "fulk" and _fulk != null and bool(_fulk.in_ult):
 		speed *= 1.25
@@ -1464,8 +1560,9 @@ func play_attack() -> void:
 		if _yoga == null:
 			return
 		if bool(_yoga.in_ult):
-			# In the ultimate the attack is the throw-up: two big puddles in
-			# front of him. No root, so he keeps staggering around.
+			# In the ultimate the attack is the throw-up: two lobbed liquid
+			# globs in front of him (near + far). No root, so he keeps
+			# staggering around.
 			_yoga_vomit_attack()
 			return
 		var throw_from: Vector3 = global_position + Vector3(0.0, 1.2, 0.0)
@@ -1546,8 +1643,15 @@ func play_special() -> void:
 	if not _skill_ready("q"):
 		return
 	if _char_id == "john":
+		# Energy mode (v1.3): Q costs `john_energy_q` instead of its cooldown.
+		if _john_use_energy and _john_energy < john_energy_q:
+			return
 		if _start_cross_shield():
-			_begin_skill("q", john_shield_cooldown, john_shield_duration)
+			if _john_use_energy:
+				_john_energy = maxf(0.0, _john_energy - john_energy_q)
+				_begin_skill("q", 0.0, john_shield_duration)
+			else:
+				_begin_skill("q", john_shield_cooldown, john_shield_duration)
 		return
 	if _char_id == "paksum":
 		if _start_paksum_dash():
@@ -1608,8 +1712,15 @@ func play_ult() -> void:
 	if not _skill_ready("r"):
 		return
 	if _char_id == "john":
+		# Energy mode (v1.3): R costs `john_energy_r` instead of its cooldown.
+		if _john_use_energy and _john_energy < john_energy_r:
+			return
 		if _john != null and bool(_john.start_ult()):
-			_begin_skill("r", john_ult_cooldown, float(JohnRig.ULT_TIME))
+			if _john_use_energy:
+				_john_energy = maxf(0.0, _john_energy - john_energy_r)
+				_begin_skill("r", 0.0, float(JohnRig.ULT_TIME))
+			else:
+				_begin_skill("r", john_ult_cooldown, float(JohnRig.ULT_TIME))
 			_net_fx("act", {"n": "john_ult"})
 		return
 	if _char_id == "paksum":
@@ -1624,7 +1735,7 @@ func play_ult() -> void:
 	if _char_id == "yoga":
 		if _yoga == null:
 			return
-		if bool(_yoga.start_ult()):
+		if bool(_yoga.start_ult(yoga_ult_duration)):
 			_begin_skill("r", yoga_ult_cooldown, yoga_ult_duration)
 			_yoga_ult_left = yoga_ult_duration
 			_yoga_vomit_cd = 0.0
@@ -1635,7 +1746,7 @@ func play_ult() -> void:
 			_yoga.set_drunk(true)
 			if _drunk_overlay != null:
 				_drunk_overlay.set_active(true)
-			_net_fx("act", {"n": "yoga_ult"})
+			_net_fx("act", {"n": "yoga_ult", "t": yoga_ult_duration})
 			_net_fx("act", {"n": "yoga_drunk", "on": true})
 		return
 	if _char_id == "kaho":
@@ -1788,6 +1899,13 @@ func _spawn_domain() -> bool:
 	var dome := DomainExpansionScript.new()
 	dome.radius = domain_radius
 	dome.duration = domain_duration
+	# The host hit pipeline lets Cyt's own attacks through his domain wall, so
+	# the dome records who owns it (PvP peer id when a match is running, else 0).
+	var oid: int = 0
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("is_active") and bool(gm.call("is_active")):
+		oid = int(gm.call("get_local_id"))
+	dome.set_meta("owner_id", oid)
 	get_parent().add_child(dome)
 	dome.global_position = Vector3(global_position.x, 0.0, global_position.z)
 	_domain = dome
@@ -2052,12 +2170,27 @@ func _update_skill_hud() -> void:
 	if _char_id == "kaho":
 		q_enabled = _kaho_robots.size() > 0
 		r_enabled = _kaho_robots.size() < kaho_robot_max
+	# John Ma's energy mode (v1.3): the slots dim when he can't afford them, and
+	# the energy bar itself is driven through SkillHud.update_energy (the HUD
+	# exposes it via ui-settings' task-28; guarded so older HUDs still work).
+	if _char_id == "john" and _john_use_energy:
+		q_enabled = q_enabled and _john_energy >= john_energy_q
+		r_enabled = r_enabled and _john_energy >= john_energy_r
 	_skill_hud.update_slots(
 		float(_skill_cd.get(qk, 0.0)), float(_skill_total.get(qk, 0.0)),
 		float(_skill_dur.get(qk, 0.0)), float(_skill_dur_total.get(qk, 0.0)), q_enabled,
 		float(_skill_cd.get(rk, 0.0)), float(_skill_total.get(rk, 0.0)),
 		float(_skill_dur.get(rk, 0.0)), float(_skill_dur_total.get(rk, 0.0)), r_enabled,
 	)
+	if _skill_hud.has_method("update_energy"):
+		_skill_hud.call(
+			"update_energy",
+			_char_id == "john" and _john_use_energy,
+			_john_energy if _char_id == "john" else 0.0,
+			john_energy_max,
+			john_energy_q,
+			john_energy_r,
+		)
 
 
 # --- Kaho: spider-bot summons ------------------------------------------------

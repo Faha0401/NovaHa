@@ -130,6 +130,14 @@ static func integer(key: String, fallback: int) -> int:
 		return int(round(float(v)))
 	return fallback
 
+## Boolean value at dotted `key`, or `fallback` when the key is missing or not
+## a bool. (Named `flag` because `bool` is a built-in GDScript function.)
+static func flag(key: String, fallback: bool = false) -> bool:
+	var v: Variant = _lookup(key)
+	if v is bool:
+		return bool(v)
+	return fallback
+
 # --- edits -------------------------------------------------------------------
 
 ## Sets a number at dotted `key` (in memory) and emits `changed` on the
