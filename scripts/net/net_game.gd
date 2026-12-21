@@ -742,11 +742,16 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 				_fx_track("missile", q_missile)
 				q_missile.call("launch", target)
 		"tank_shot":
-			# Tank cannon blast visual (caster broadcasts it itself).
+			# Tank cannon blast visual + loud boom + camera shake on every
+			# other client (the caster plays its own sound/shake in tank_fire).
 			var parent_ts := get_parent()
 			if parent_ts == null:
 				return
-			DustinMissileScript.spawn_explosion(parent_ts, _fx_vec3(a.get("p", null)), float(a.get("r", 2.5)))
+			var ts_pos: Vector3 = _fx_vec3(a.get("p", null))
+			DustinMissileScript.spawn_explosion(parent_ts, ts_pos, float(a.get("r", 2.5)))
+			Sfx.play_at("sfx_dustin_tank_shot", ts_pos + Vector3(0.0, 1.2, 0.0), 4.0, 1.0, 12.0, 60.0)
+			Sfx.play_at("sfx_fulk_slam_impact", ts_pos, 2.0, 1.0, 9.0, 40.0)
+			get_tree().call_group("playable", "add_camera_shake", 0.30, 0.6)
 		"tank_hp":
 			# Host: tank health for peer `id` (0 = tank gone / exited).
 			var tank_peer: int = int(a.get("id", from_id))

@@ -25,6 +25,12 @@ var _turret_rest_yaw: float = 0.0
 var _tank_scale: float = 2.8
 var _body_yaw: float = 0.0
 var _turret_yaw: float = 0.0
+var _recoil_tween: Tween = null
+## Recoil kick (metres back along the barrel axis, and hull pitch-up in rad).
+const RECOIL_BACK := 0.22
+const RECOIL_TILT := -0.022
+const RECOIL_KICK_TIME := 0.07
+const RECOIL_SETTLE_TIME := 0.34
 
 
 func build(scale_mult: float = 2.8) -> void:
@@ -78,6 +84,22 @@ func set_first_person_view(fp: bool) -> void:
 func set_body_yaw(yaw: float) -> void:
 	_body_yaw = yaw
 	rotation.y = yaw
+
+
+## Cannon recoil: the hull kicks back along the barrel axis and pitches up,
+## then settles. Kills a previous kick so rapid taps always restart cleanly.
+func recoil(strength: float = 1.0) -> void:
+	if _model == null:
+		return
+	if _recoil_tween != null and _recoil_tween.is_valid():
+		_recoil_tween.kill()
+	_recoil_tween = create_tween()
+	_recoil_tween.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_recoil_tween.tween_property(_model, "position:z", -RECOIL_BACK * strength, RECOIL_KICK_TIME)
+	_recoil_tween.parallel().tween_property(_model, "rotation:x", RECOIL_TILT * strength, RECOIL_KICK_TIME)
+	_recoil_tween.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+	_recoil_tween.tween_property(_model, "position:z", 0.0, RECOIL_SETTLE_TIME)
+	_recoil_tween.parallel().tween_property(_model, "rotation:x", 0.0, RECOIL_SETTLE_TIME)
 
 
 func get_body_yaw() -> float:

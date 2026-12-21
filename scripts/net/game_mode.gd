@@ -308,6 +308,15 @@ func _apply_balance() -> void:
 	_zone_from_radius = _zone_start_radius
 	_zone_to_radius = _zone_start_radius
 
+
+## Dev balance panel edit (live): re-read the tunables between matches only —
+## _apply_balance() resets the zone radius, so leave a running match alone.
+func _on_balance_changed(_key: String) -> void:
+	if _active:
+		return
+	_apply_balance()
+
+
 var _active := false
 var _mode := "br"
 var _state := "idle"
@@ -412,6 +421,9 @@ var _sd_from_radius := 0.0
 func _ready() -> void:
 	add_to_group("game_mode")
 	_apply_balance()
+	var balance: Node = get_node_or_null("/root/Balance")
+	if balance != null and balance.has_signal("changed") and not balance.is_connected("changed", _on_balance_changed):
+		balance.connect("changed", _on_balance_changed)
 	_audit_city_tables()
 	_rng.randomize()
 	_player = get_parent().get_node_or_null("Player") as Node3D

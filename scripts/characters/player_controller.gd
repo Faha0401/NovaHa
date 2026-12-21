@@ -550,13 +550,27 @@ const BALANCE_MAP := {
 }
 
 var _cola_radius_scale: float = 1.0
+## Values balance last wrote into our exports: a live dev-panel edit keeps
+## following them while the property still holds that value, so a value set by
+## a script/probe before add_child is never stomped on.
+var _balance_written: Dictionary = {}
 
 
 func _apply_balance() -> void:
 	for prop in BALANCE_MAP:
 		var key: String = BALANCE_MAP[prop]
-		if BalanceScript.has_value(key):
+		if not BalanceScript.has_value(key):
+			continue
+		var want: float = BalanceScript.num(key, float(get(prop)))
+		if _balance_written.has(prop):
+			if is_equal_approx(float(get(prop)), float(_balance_written[prop])):
+				set(prop, want)
+			else:
+				_balance_written.erase(prop)
+		else:
 			BalanceScript.apply_if_default(self, prop, key)
+		if is_equal_approx(float(get(prop)), want):
+			_balance_written[prop] = want
 	if BalanceScript.has_value("kaho.robot_max"):
 		if kaho_robot_max == 3:
 			kaho_robot_max = BalanceScript.integer("kaho.robot_max", kaho_robot_max)
@@ -567,13 +581,21 @@ func _apply_balance() -> void:
 	_john_use_energy = BalanceScript.flag("john.use_energy", false)
 	_char_walk_mult.clear()
 	_char_sprint_mult.clear()
-	for cid in ["john", "kaho", "yoga"]:
+	for cid in CHARACTER_ORDER:
 		_char_walk_mult[cid] = BalanceScript.num("%s.walk_speed_mult" % cid, 1.0)
 		_char_sprint_mult[cid] = BalanceScript.num("%s.sprint_speed_mult" % cid, 1.0)
 
 
+## Dev balance panel edit (live): re-read config/balance.json values.
+func _on_balance_changed(_key: String) -> void:
+	_apply_balance()
+
+
 func _ready() -> void:
 	_apply_balance()
+	var balance: Node = get_node_or_null("/root/Balance")
+	if balance != null and balance.has_signal("changed") and not balance.is_connected("changed", _on_balance_changed):
+		balance.connect("changed", _on_balance_changed)
 	add_to_group("playable")
 	# Loads user://settings.cfg (key bindings, mouse sensitivity) and installs
 	# the in-game cursor overlay. Must run before the HUDs are built so every
@@ -585,6 +607,16 @@ func _ready() -> void:
 
 	_pivot.position.y = camera_height
 	_spring.spring_length = camera_distance
+	# The invisible map-boundary walls (Level/MapBounds, v1.3) still stop the
+	# body, but the third-person camera arm must ignore them: the default
+	# spawn at z=30 sits 0.7 m in front of the south wall (z=30.7), so without
+	# this the spring arm collapses into the player's head at spawn.
+	var main_root := get_parent()
+	var bounds: CollisionObject3D = null
+	if main_root != null:
+		bounds = main_root.get_node_or_null("Level/MapBounds") as CollisionObject3D
+	if bounds != null and _spring != null:
+		_spring.add_excluded_object(bounds.get_rid())
 
 	_hud = CharacterHudScript.new()
 	add_child(_hud)
@@ -605,6 +637,10 @@ func _ready() -> void:
 	_hud.set_current(_char_id)
 	_refresh_character_select()
 	_skill_hud.set_current(_char_id)
+	# The Banana Man recast ring sits just above the R slot: hand the overlay
+	# the skill HUD so it can anchor itself to the real R slot rect.
+	if _banana_overlay != null and _banana_overlay.has_method("attach_hud"):
+		_banana_overlay.call("attach_hud", _skill_hud)
 	_update_skill_hud()
 
 	_apply_camera_rotation()
@@ -952,6 +988,7 @@ func _load_character(id: String) -> void:
 	_banana_recast_left = 0.0
 	if _banana_overlay != null:
 		_banana_overlay.call("set_active", false)
+		_banana_overlay.call("set_recast", false, 0.0, banana_ult_invis + banana_ult_recast_cd, false)
 	if _stain_node != null:
 		if is_instance_valid(_stain_node):
 			_stain_node.queue_free()
@@ -1299,8 +1336,10 @@ func _tank_tick(delta: float) -> void:
 	if delta > 0.0 and _tank_crush_cd <= 0.0 and Vector2(velocity.x, velocity.z).length() > TANK_CRUSH_MIN_SPEED:
 		_tank_crush_cd = TANK_CRUSH_INTERVAL
 		WorldDamage.hit(self, global_position + Vector3(0.0, 0.5, 0.0), TANK_CRUSH_RADIUS, 40.0, "")
-	# Hold attack to charge. Releasing only fires a full charge — letting go
-	# early just drops the bar back to 0 without a shot.
+	# Hold attack to charge; the cannon fires automatically the moment the bar
+	# reaches full. After a shot the player must RELEASE the button and press
+	# it again before the next charge starts (holding does not auto-loop).
+	# Letting go before the bar is full just drops it back to 0, no shot.
 	var held: bool = (
 		Input.is_action_pressed("attack")
 		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -1310,15 +1349,14 @@ func _tank_tick(delta: float) -> void:
 		and not _pvp_dead
 	)
 	if delta > 0.0:
-		if held:
-			_tank_charge = minf(1.0, _tank_charge + delta / maxf(0.05, dustin_tank_charge_time))
-			_tank_charge_held = true
-		elif _tank_charge_held:
+		if not held:
 			_tank_charge_held = false
-			var fired_charge: float = _tank_charge
 			_tank_charge = 0.0
-			if fired_charge >= 0.999:
-				tank_fire(1.0)
+		elif not _tank_charge_held:
+			_tank_charge = minf(1.0, _tank_charge + delta / maxf(0.05, dustin_tank_charge_time))
+			if _tank_charge >= 1.0 and tank_fire(1.0):
+				_tank_charge = 0.0
+				_tank_charge_held = true
 
 
 ## Fires the tank's charge shot at the cursor point. `charge` 0..1 blends
@@ -1332,7 +1370,15 @@ func tank_fire(charge: float = -1.0) -> bool:
 	var pve: float = lerpf(dustin_tank_pve_min, dustin_tank_pve_max, t)
 	var pvp: float = lerpf(dustin_tank_pvp_min, dustin_tank_pvp_max, t)
 	DustinMissileScript.spawn_explosion(get_parent(), center, radius)
-	Sfx.play_at("sfx_fulk_slam_impact", center, 0.0, 1.0, 7.0, 32.0)
+	# Loud cannon boom at the muzzle + the impact blast at the landing point
+	# (same loudness family as Fulk's ult slam), a full-map camera shake on
+	# every player and a hull recoil kick like a real cannon.
+	var muzzle: Vector3 = global_position + Vector3(0.0, 1.0, 0.0) + _facing() * 1.6
+	Sfx.play_at("sfx_dustin_tank_shot", muzzle, 4.0, 1.0, 12.0, 60.0)
+	Sfx.play_at("sfx_fulk_slam_impact", center, 2.0, 1.0, 9.0, 40.0)
+	get_tree().call_group("playable", "add_camera_shake", 0.30, 0.6)
+	if _dustin_tank != null and is_instance_valid(_dustin_tank):
+		_dustin_tank.call("recoil", 1.0)
 	# PvE destructibles: one routed world hit from us (host applies it in PvP).
 	WorldDamage.hit(self, center, radius, pve, "")
 	# PvP: the host validates and clamps the damage; every client applies.
@@ -1384,6 +1430,8 @@ func _spawn_dustin_q_missile(target: Vector3) -> void:
 func _banana_stealth_act() -> void:
 	_banana_stealth_left = maxf(_banana_stealth_left, banana_ult_invis)
 	_set_ghost(true)
+	if _banana_overlay != null:
+		_banana_overlay.call("set_active", true)
 	if not is_inside_tree():
 		return
 	var gm := get_tree().get_first_node_in_group("game_mode")
@@ -1398,8 +1446,6 @@ func _banana_tick(delta: float) -> void:
 		if _banana_ult_left <= 0.0:
 			if _banana != null and bool(_banana.call("is_in_ult")):
 				_banana.call("stop_ult")
-			if _banana_overlay != null:
-				_banana_overlay.call("set_active", false)
 			_banana_recast_left = 0.0
 			_net_fx("act", {"n": "banana_ult_end"})
 	if _banana_stealth_left > 0.0:
@@ -1411,6 +1457,14 @@ func _banana_tick(delta: float) -> void:
 				_banana_recast_left = maxf(_banana_recast_left, banana_ult_recast_cd)
 	elif _banana_recast_left > 0.0:
 		_banana_recast_left = maxf(0.0, _banana_recast_left - delta)
+	# Blue filter only while invisible; middle-of-screen R timer shows the
+	# recast wait (invis left + recast cooldown left) and READY when usable.
+	if _banana_overlay != null:
+		var in_ult: bool = _banana_ult_left > 0.0 or (_banana != null and bool(_banana.call("is_in_ult")))
+		_banana_overlay.call("set_active", _banana_stealth_left > 0.0)
+		var remain: float = _banana_stealth_left + _banana_recast_left
+		_banana_overlay.call("set_recast", in_ult, remain,
+			banana_ult_invis + banana_ult_recast_cd, in_ult and remain <= 0.0)
 
 
 ## Semi-transparent "ghost" of our own model while Banana Man is invisible:
@@ -2471,14 +2525,14 @@ func play_ult() -> void:
 			return
 		if _banana_ult_left > 0.0 or bool(_banana.call("is_in_ult")):
 			return
-		# Sassy stealth ult: 10 s window + x1.3 attack speed (banana_rig), a slim
-		# blue filter for the caster and 1.5 s of invisibility on activation
-		# (the host answers with fx "invis" {"id","t"} so other clients hide us).
+		# Sassy stealth ult: 10 s window + x1.3 attack speed (banana_rig) and
+		# 1.5 s of invisibility on activation (the host answers with
+		# fx "invis" {"id","t"} so other clients hide us). The blue filter
+		# only covers that invisibility window; the recast timer is shown at
+		# the middle of the screen by _banana_tick.
 		_banana.call("start_ult")
 		_begin_skill("r", banana_ult_cooldown, banana_ult_duration)
 		_banana_ult_left = banana_ult_duration
-		if _banana_overlay != null:
-			_banana_overlay.call("set_active", true)
 		_net_fx("act", {"n": "banana_ult"})
 		_banana_stealth_act()
 		return
@@ -3166,6 +3220,7 @@ func pvp_set_dead(dead: bool) -> void:
 				_banana.call("stop_ult")
 			if _banana_overlay != null:
 				_banana_overlay.call("set_active", false)
+				_banana_overlay.call("set_recast", false, 0.0, banana_ult_invis + banana_ult_recast_cd, false)
 			_set_ghost(false)
 
 

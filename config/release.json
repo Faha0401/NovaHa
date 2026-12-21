@@ -5,8 +5,8 @@
 		{
 			"title": "WHAT'S NEW IN V1.4",
 			"items": [
-				"New character: Dustin — his Q drops up to 3 auto-aimed missiles on enemies in front (or where you aim if none); his R calls a 150 HP tank that blocks and crushes street props — hold left click to fill the red charge bar and fire on a full charge, press V to peek out of the cupola in first person, and press R again to climb out",
-				"New character: Banana Man — Q tosses a banana peel at the cursor that slips and stuns whoever steps on it; R opens a 10 s stealth window (+30% throw speed) where recasting R turns you invisible for 1.5 s, with a 1 s cooldown before the next recast; banana hits stack bananas over the target's head (5 stacks burst)",
+				"New character: Dustin — his Q drops up to 3 auto-aimed missiles on enemies in front (or where you aim if none); his R calls a 180 HP tank that blocks and crushes street props — its cannon booms with recoil and a map shake, hold left click to fill the red charge bar (it fires by itself at full charge and needs a fresh hold for the next shot), press V to peek out of the cupola in first person, and press R again to climb out",
+				"New character: Banana Man — Q tosses a banana peel at the cursor that slips and stuns whoever steps on it; R opens a 10 s stealth window (+30% throw speed) where recasting R turns you invisible for 1.5 s, with a 1 s cooldown before the next recast (ring timer above the R icon; the blue filter only shows while invisible); banana hits stack bananas over the target's head (5 stacks burst)",
 				"Nine playable characters: switch with 1–9 in training, and both newcomers are in the lobby picker and online rooms"
 			]
 		},

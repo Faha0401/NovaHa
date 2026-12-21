@@ -58,6 +58,7 @@ const SFX_IDS := [
 	"sfx_fulk_punch", "sfx_fulk_transform", "sfx_fulk_slam_impact",
 	"sfx_fulk_ult_jump", "sfx_fulk_ult_slam",
 	"sfx_paksum_slap", "sfx_paksum_dash", "sfx_paksum_ult_dash", "sfx_paksum_zone",
+	"sfx_dustin_tank_shot",
 	"sfx_stun",
 ]
 
