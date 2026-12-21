@@ -23,6 +23,13 @@ var _time_left: float = 0.0
 var _landed: bool = false
 var _visual: Node3D = null
 var _trail: MeshInstance3D = null
+# Curved flight (Dustin's Q volley): quadratic Bezier from a launch point to
+# the target, landing exactly at `_flight` seconds.
+var _arc: bool = false
+var _p0: Vector3 = Vector3.ZERO
+var _p1: Vector3 = Vector3.ZERO
+var _p2: Vector3 = Vector3.ZERO
+var _flight: float = 0.8
 
 
 func _ready() -> void:
@@ -96,6 +103,7 @@ func _bounds_of(root: Node3D) -> AABB:
 ## Starts the fall at the impact point `target` (world). The missile node is
 ## moved to `target + (0, fall_height, 0)`.
 func launch(target: Vector3) -> void:
+	_arc = false
 	_target = target
 	_landed = false
 	global_position = target + Vector3(0.0, maxf(fall_height, 1.0), 0.0)
@@ -105,10 +113,58 @@ func launch(target: Vector3) -> void:
 	set_physics_process(true)
 
 
+## Q volley missile: leaves `from` (Dustin's launcher) and follows a quadratic
+## Bezier through `control` (the arc apex) to `target`, arriving at exactly
+## `flight_time` seconds. Same impact/damage/explosion as the sky drop.
+func launch_arc(from: Vector3, target: Vector3, control: Vector3, flight_time: float = 0.8) -> void:
+	_arc = true
+	_landed = false
+	_p0 = from
+	_p1 = control
+	_p2 = target
+	_target = target
+	_flight = maxf(0.05, flight_time)
+	_time_left = _flight
+	global_position = from
+	AttackAreaIndicatorScript.spawn_at(self, target, blast_radius, _time_left)
+	_orient_arc(_p1 - _p0)
+	set_physics_process(true)
+
+
+func _arc_point(u: float) -> Vector3:
+	var a: float = 1.0 - u
+	return _p0 * (a * a) + _p1 * (2.0 * a * u) + _p2 * (u * u)
+
+
+func _orient_arc(tangent: Vector3) -> void:
+	var dir: Vector3 = tangent
+	if dir.length() < 0.0001:
+		dir = _p2 - _p0
+	if dir.length() < 0.0001:
+		return
+	dir = dir.normalized()
+	if _visual != null:
+		# The rocket model points along +Y; turn its nose onto the flight tangent.
+		_visual.basis = Basis(Quaternion(Vector3.UP, dir)).scaled(Vector3.ONE * VISUAL_SCALE)
+	if _trail != null:
+		# Smoke cone trails behind the missile rather than hanging above it.
+		var back: Vector3 = -dir
+		_trail.basis = Basis(Quaternion(Vector3.UP, back))
+		_trail.position = back * 2.4
+
+
 func _physics_process(delta: float) -> void:
 	if _landed:
 		return
 	_time_left -= delta
+	if _arc:
+		var u: float = clampf(1.0 - _time_left / _flight, 0.0, 1.0)
+		global_position = _arc_point(u)
+		var a: float = 1.0 - u
+		_orient_arc((_p1 - _p0) * (2.0 * a) + (_p2 - _p1) * (2.0 * u))
+		if _time_left <= 0.0:
+			_impact()
+		return
 	global_position.y -= fall_speed * delta
 	if _time_left <= 0.0 or global_position.y <= _target.y:
 		_impact()

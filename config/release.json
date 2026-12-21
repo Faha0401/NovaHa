@@ -1,7 +1,13 @@
 {
-	"version": "1.4.1",
+	"version": "1.4.2",
 	"date": "2026-12-21",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.4.2",
+			"items": [
+				"Dustin's Q revamped — his 3 auto-aimed missiles now launch from his shoulder, fan out on Bezier curves and dive onto the nearest enemies in front (or your cursor when none are there), landing 0.8 s after the cast"
+			]
+		},
 		{
 			"title": "FIXES IN V1.4.1",
 			"items": [

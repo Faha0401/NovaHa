@@ -76,7 +76,7 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | 5 | **Fulk** | Heavy ground slam | 5 s Hulk — turns green, huge jumps, cursor-targeted flying body slam |
 | 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s (beer hits ×1.5) | 4 s drunk stagger — each attack lobs two long-range beer globs aimed at the cursor (up to 20 m) that splash on contact (3 m radius, 2.5 s stun) |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
-| 8 | **Dustin** | Missile rain — raises a hand to the sky and drops up to 3 auto-aimed missiles on enemies in front of him | Calls a tank (180 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar — it fires on its own when the bar is full, then release and hold again for the next shot; `R` again to climb out |
+| 8 | **Dustin** | Missile salvo — fires up to 3 curved, auto-aimed missiles from his launcher; they arc out on Bezier paths and dive onto enemies in front of him (0.8 s after cast) or onto your cursor if none are in range | Calls a tank (180 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar — it fires on its own when the bar is full, then release and hold again for the next shot; `R` again to climb out |
 | 9 | **Banana Man** | Tosses a banana peel at the cursor — whoever steps on it slips and is stunned | 10 s sassy stealth — press `R` again during the window to turn invisible for 1.5 s (1 s cooldown between casts, shown as a ring timer above the `R` slot; the blue filter only lasts while you are invisible), +30% attack speed; every banana hit stacks a banana over the target's head (5 stacks burst) |
 
 John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short. Dustin's tank reuses the same bar with the tank's HP.
@@ -100,8 +100,14 @@ Each character also has a normal attack tied to left click — the classics: whe
 
 ## Release notes
 
+**v1.4.2 — 2026-12-21**
+- **Dustin's `Q` revamped**: the 3 auto-aimed missiles now really leave his launcher — each one fans out from his shoulder on a Bezier arc, dives onto the nearest enemies in front (or your cursor if none), and lands 0.8 s after the cast. You can now see the volley fly in and curve down, both for you and for everyone else in the room.
+
+**v1.4.1 — 2026-12-21**
+- Fixed: Dustin's sky missile and tank cannon shots now deal damage at long range in online matches — a client hit used to be rejected unless the blast landed within 4 m of the shooter.
+
 **v1.4 — 2026-12-21**
-- **Dustin** joins the roster: his special (`Q`) raises a hand to the sky and drops up to 3 auto-aimed missiles on enemies in front of him (or at your cursor if none are in range). His ultimate (`R`) calls a 180 HP tank that blocks and crushes street props and drives slowly — its cannon booms with recoil, a map shake and a red charge bar; hold left click to charge, it fires by itself at full charge, and you must release and hold again for the next shot. Press `V` to peek out of the cupola in first person; `R` again climbs out and a destroyed tank ejects him.
+- **Dustin** joins the roster: his special (`Q`) fires 3 curved, auto-aimed missiles that arc from his launcher onto enemies in front (or your cursor if none are in range), landing 0.8 s after the cast. His ultimate (`R`) calls a 180 HP tank that blocks and crushes street props and drives slowly — its cannon booms with recoil, a map shake and a red charge bar; hold left click to charge, it fires by itself at full charge, and you must release and hold again for the next shot. Press `V` to peek out of the cupola in first person; `R` again climbs out and a destroyed tank ejects him.
 - **Banana Man** joins the roster: `Q` tosses a banana peel at the cursor that trips and stuns whoever steps on it. His ultimate (`R`) opens a 10 s sassy stealth window (30% faster throws): press `R` again to turn invisible for 1.5 s, with a 1 s cooldown before the next recast — a ring timer sits above the `R` icon and the blue filter shows only while invisible. Each banana hit stacks a banana above the target's head and the 5th stack bursts.
 - Both newcomers are in the training character switch (`1`–`9`), the lobby picker and online rooms, and both have new 3D-model ability icons. Dustin's and Banana Man's walk/sprint speed multipliers can be tuned in the balance config like the other characters.
 

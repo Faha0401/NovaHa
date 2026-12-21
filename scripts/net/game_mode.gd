@@ -81,7 +81,7 @@ const PACK_PICK_RADIUS := 1.5
 const DUSTIN_Q_RANGE := 20.0
 const DUSTIN_Q_CONE_DEG := 25.0
 const DUSTIN_Q_COUNT := 3
-const DUSTIN_Q_DELAY := 0.7
+const DUSTIN_Q_DELAY := 0.8
 const DUSTIN_Q_RADIUS := 1.7
 const DUSTIN_Q_PVP := 9.0
 const DUSTIN_TANK_HP := 150.0
@@ -2228,10 +2228,29 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 	while _dustin_pending.size() >= 64:
 		_dustin_pending.pop_front()
 	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "radius": _dq_radius, "damage": _dq_pvp})
+	# v1.4.2 Q revamp: the volley really leaves Dustin. Each missile starts at
+	# his shoulder, fans out on a quadratic Bezier (apex above the midpoint,
+	# side offset for the fan) and dives onto its target at q_delay (0.8 s).
 	var ts: Array = []
-	for pt in points:
-		ts.append(_v14_arr(pt))
-	_v14_fx("dustin_q_missiles", {"ts": ts, "id": caster})
+	var froms: Array = []
+	var ctrls: Array = []
+	var flat_aim := Vector3(aim_dir.x, 0.0, aim_dir.z)
+	if flat_aim.length() < 0.001:
+		flat_aim = Vector3.FORWARD
+	flat_aim = flat_aim.normalized()
+	var right := Vector3(-flat_aim.z, 0.0, flat_aim.x)
+	var count: int = points.size()
+	for i in range(count):
+		var tg: Vector3 = points[i]
+		var side: float = float(i) - float(count - 1) * 0.5
+		var from: Vector3 = origin + Vector3(0.0, 1.15, 0.0) + right * (side * 0.28)
+		var flat_t: Vector3 = Vector3(tg.x - from.x, 0.0, tg.z - from.z)
+		var d: float = flat_t.length()
+		var ctrl: Vector3 = (from + tg) * 0.5 + Vector3.UP * (1.3 + d * 0.16) + right * (side * (1.0 + d * 0.08))
+		ts.append(_v14_arr(tg))
+		froms.append(_v14_arr(from))
+		ctrls.append(_v14_arr(ctrl))
+	_v14_fx("dustin_q_missiles", {"ts": ts, "froms": froms, "ctrls": ctrls, "dur": _dq_delay, "r": _dq_radius, "id": caster})
 
 
 ## Host: apply the missile strikes that are due this tick.

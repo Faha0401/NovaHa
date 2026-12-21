@@ -84,7 +84,7 @@
 		"q_cone_deg": 25.0,
 		"q_cooldown": 7.0,
 		"q_count": 3.0,
-		"q_delay": 0.7,
+		"q_delay": 0.8,
 		"q_pve": 70.0,
 		"q_pvp": 9.0,
 		"q_radius": 1.7,
