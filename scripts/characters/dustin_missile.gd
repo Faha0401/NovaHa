@@ -30,6 +30,15 @@ var _p0: Vector3 = Vector3.ZERO
 var _p1: Vector3 = Vector3.ZERO
 var _p2: Vector3 = Vector3.ZERO
 var _flight: float = 0.8
+# Composite Bezier volley (Dustin's Q): three cubic segments joined with
+# matching tangents (C1) - launch pop -> banked turn -> steep dive. Each
+# missile holds at the shoulder for `_delay` seconds first (salvo stagger)
+# and all of them still land at exactly `_total` seconds after the cast.
+var _composite: bool = false
+var _segs: Array = []
+var _side: float = 0.0
+var _delay: float = 0.0
+var _total: float = 0.8
 
 
 func _ready() -> void:
@@ -104,6 +113,7 @@ func _bounds_of(root: Node3D) -> AABB:
 ## moved to `target + (0, fall_height, 0)`.
 func launch(target: Vector3) -> void:
 	_arc = false
+	_composite = false
 	_target = target
 	_landed = false
 	global_position = target + Vector3(0.0, maxf(fall_height, 1.0), 0.0)
@@ -118,12 +128,15 @@ func launch(target: Vector3) -> void:
 ## `flight_time` seconds. Same impact/damage/explosion as the sky drop.
 func launch_arc(from: Vector3, target: Vector3, control: Vector3, flight_time: float = 0.8) -> void:
 	_arc = true
+	_composite = false
 	_landed = false
 	_p0 = from
 	_p1 = control
 	_p2 = target
 	_target = target
 	_flight = maxf(0.05, flight_time)
+	_total = _flight
+	_delay = 0.0
 	_time_left = _flight
 	global_position = from
 	AttackAreaIndicatorScript.spawn_at(self, target, blast_radius, _time_left)
@@ -131,9 +144,100 @@ func launch_arc(from: Vector3, target: Vector3, control: Vector3, flight_time: f
 	set_physics_process(true)
 
 
+## Q volley missile (v1.4.3): leaves Dustin's shoulder after `delay` seconds
+## (salvo stagger), follows a composite cubic Bezier (launch pop -> banked
+## turn -> steep dive), and lands at exactly `flight_time` seconds after the
+## cast. `side` fans the three missiles left/right in the order -1, 0, +1.
+func launch_composite(from: Vector3, target: Vector3, side: float, flight_time: float = 0.8, delay: float = 0.0) -> void:
+	_arc = true
+	_composite = true
+	_landed = false
+	_p0 = from
+	_p2 = target
+	_target = target
+	_side = side
+	_total = maxf(0.08, flight_time)
+	_delay = clampf(delay, 0.0, _total - 0.05)
+	_flight = _total - _delay
+	_time_left = _total
+	global_position = from
+	_build_composite()
+	AttackAreaIndicatorScript.spawn_at(self, target, blast_radius, _total)
+	_orient_arc(_composite_tangent(0.0))
+	set_physics_process(true)
+
+
 func _arc_point(u: float) -> Vector3:
+	if _composite:
+		return _composite_point(u)
 	var a: float = 1.0 - u
 	return _p0 * (a * a) + _p1 * (2.0 * a * u) + _p2 * (u * u)
+
+
+func _build_composite() -> void:
+	var flat := Vector3(_p2.x - _p0.x, 0.0, _p2.z - _p0.z)
+	var d: float = maxf(flat.length(), 0.6)
+	var f: Vector3 = flat / d
+	var r := Vector3(-f.z, 0.0, f.x)
+	var up := Vector3.UP
+	var side: float = _side
+	# Waypoints: w1 = high apex ahead of the launch, w2 = above & behind the target.
+	var w1: Vector3 = _p0 + f * (d * 0.42) + up * (2.3 + d * 0.10) + r * (side * 1.25)
+	var w2: Vector3 = _p2 + up * (1.9 + d * 0.04) - f * 1.8 + r * (side * 0.65)
+	# Segment A: launch pop - fast off the shoulder, slowing into the apex.
+	var a1: Vector3 = _p0 + f * (d * 0.16) + up * 1.2 + r * (side * 0.45)
+	var a2: Vector3 = w1 - f * (d * 0.14) - up * 0.45
+	# Segment B: turn toward the target; starts with w1 - a2 so the tangent
+	# matches segment A (C1) and ends heading forward+down over the target.
+	var b1: Vector3 = w1 + (w1 - a2)
+	var b2: Vector3 = w2 - f * 1.1 + up * 0.85
+	# Segment C: dive - starts with w2 - b2 (C1) and steepens into the target.
+	var c1: Vector3 = w2 + (w2 - b2)
+	var c2: Vector3 = _p2 + up * 1.0 - f * 0.2
+	_segs = [
+		{"a": _p0, "b": a1, "c": a2, "d": w1, "t0": 0.0, "t1": 0.26},
+		{"a": w1, "b": b1, "c": b2, "d": w2, "t0": 0.26, "t1": 0.72},
+		{"a": w2, "b": c1, "c": c2, "d": _p2, "t0": 0.72, "t1": 1.0},
+	]
+
+
+func _composite_seg(u: float) -> Array:
+	var n: int = _segs.size()
+	for i in range(n):
+		var s: Dictionary = _segs[i]
+		var t0: float = float(s["t0"])
+		var t1: float = float(s["t1"])
+		if u <= t1 or i == n - 1:
+			return [s, clampf((u - t0) / maxf(0.0001, t1 - t0), 0.0, 1.0)]
+	return [_segs[n - 1], 1.0]
+
+
+func _cubic(a: Vector3, b: Vector3, c: Vector3, d: Vector3, t: float) -> Vector3:
+	var k: float = 1.0 - t
+	return a * (k * k * k) + b * (3.0 * k * k * t) + c * (3.0 * k * t * t) + d * (t * t * t)
+
+
+func _cubic_tan(a: Vector3, b: Vector3, c: Vector3, d: Vector3, t: float) -> Vector3:
+	var k: float = 1.0 - t
+	return (b - a) * (k * k) + (c - b) * (2.0 * k * t) + (d - c) * (t * t)
+
+
+func _composite_point(u: float) -> Vector3:
+	if _segs.is_empty():
+		return _p2
+	var st: Array = _composite_seg(u)
+	var s: Dictionary = st[0]
+	var t: float = float(st[1])
+	return _cubic(s["a"], s["b"], s["c"], s["d"], t)
+
+
+func _composite_tangent(u: float) -> Vector3:
+	if _segs.is_empty():
+		return _p2 - _p0
+	var st: Array = _composite_seg(u)
+	var s: Dictionary = st[0]
+	var t: float = float(st[1])
+	return _cubic_tan(s["a"], s["b"], s["c"], s["d"], t)
 
 
 func _orient_arc(tangent: Vector3) -> void:
@@ -158,10 +262,15 @@ func _physics_process(delta: float) -> void:
 		return
 	_time_left -= delta
 	if _arc:
-		var u: float = clampf(1.0 - _time_left / _flight, 0.0, 1.0)
-		global_position = _arc_point(u)
-		var a: float = 1.0 - u
-		_orient_arc((_p1 - _p0) * (2.0 * a) + (_p2 - _p1) * (2.0 * u))
+		var elapsed: float = _total - _time_left
+		var u: float = clampf((elapsed - _delay) / _flight, 0.0, 1.0)
+		if _composite:
+			global_position = _composite_point(u)
+			_orient_arc(_composite_tangent(u))
+		else:
+			global_position = _arc_point(u)
+			var a: float = 1.0 - u
+			_orient_arc((_p1 - _p0) * (2.0 * a) + (_p2 - _p1) * (2.0 * u))
 		if _time_left <= 0.0:
 			_impact()
 		return

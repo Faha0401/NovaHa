@@ -214,6 +214,7 @@ extends CharacterBody3D
 @export var dustin_q_pve: float = 70.0
 ## Seconds a Q missile spends flying its Bezier arc before it lands.
 @export var dustin_q_delay: float = 0.8
+@export var dustin_q_stagger: float = 0.04
 @export var dustin_tank_hp: float = 150.0
 @export var dustin_tank_speed: float = 1.3
 @export var dustin_tank_cooldown: float = 40.0
@@ -529,6 +530,7 @@ const BALANCE_MAP := {
 	"dustin_q_radius": "dustin.q_radius",
 	"dustin_q_pve": "dustin.q_pve",
 	"dustin_q_delay": "dustin.q_delay",
+	"dustin_q_stagger": "dustin.q_stagger",
 	"dustin_tank_hp": "dustin.tank_hp",
 	"dustin_tank_speed": "dustin.tank_speed",
 	"dustin_tank_cooldown": "dustin.tank_cooldown",
@@ -1405,9 +1407,10 @@ func _dustin_tank_act(on: bool) -> void:
 
 
 ## Dustin's Q without a running match (single player / training): three
-## curved missiles leave his shoulder on Bezier arcs and land on the cursor
-## point and a small ring around it after `dustin_q_delay`, same PvE numbers
-## as the host's online missile volley.
+## curved missiles leave his shoulder on composite Bezier arcs (launch pop ->
+## banked turn -> dive), staggered slightly and landing together on the
+## cursor point and a small ring around it after `dustin_q_delay`, same PvE
+## numbers as the host's online missile volley.
 func _dustin_q_offline(aim_pos: Vector3) -> void:
 	var count: int = clampi(dustin_q_count, 1, 6)
 	var dir: Vector3 = aim_flat_direction(global_position)
@@ -1416,16 +1419,13 @@ func _dustin_q_offline(aim_pos: Vector3) -> void:
 		var side: float = float(i) - float(count - 1) * 0.5
 		var target: Vector3 = aim_pos
 		if i > 0:
-			var ang: float = TAU * float(i) / float(count)
-			target = aim_pos + Vector3(cos(ang), 0.0, sin(ang)) * dustin_q_radius
+			var ang: float = TAU * float(i) / float(count) + 0.6
+			target = aim_pos + Vector3(cos(ang), 0.0, sin(ang)) * 0.9
 		var from: Vector3 = global_position + Vector3(0.0, 1.15, 0.0) + right * (side * 0.28)
-		var flat_t: Vector3 = Vector3(target.x - from.x, 0.0, target.z - from.z)
-		var d: float = flat_t.length()
-		var ctrl: Vector3 = (from + target) * 0.5 + Vector3.UP * (1.3 + d * 0.16) + right * (side * (1.0 + d * 0.08))
-		_spawn_dustin_q_missile(target, from, ctrl, dustin_q_delay)
+		_spawn_dustin_q_missile(target, from, side, dustin_q_delay, dustin_q_stagger * float(i))
 
 
-func _spawn_dustin_q_missile(target: Vector3, from: Vector3, ctrl: Vector3, flight_time: float) -> void:
+func _spawn_dustin_q_missile(target: Vector3, from: Vector3, side: float, flight_time: float, delay: float = 0.0) -> void:
 	var missile: Node3D = DustinMissileScript.new()
 	if missile == null:
 		return
@@ -1433,7 +1433,7 @@ func _spawn_dustin_q_missile(target: Vector3, from: Vector3, ctrl: Vector3, flig
 	missile.global_position = from
 	missile.set("damage", dustin_q_pve)
 	missile.set("blast_radius", dustin_q_radius)
-	missile.call("launch_arc", from, target, ctrl, flight_time)
+	missile.call("launch_composite", from, target, side, flight_time, delay)
 
 
 ## Banana Man's stealth trigger: 1.5 s ghost on our own model + an "act

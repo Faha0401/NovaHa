@@ -85,6 +85,7 @@
 		"q_cooldown": 7.0,
 		"q_count": 3.0,
 		"q_delay": 0.8,
+		"q_stagger": 0.04,
 		"q_pve": 70.0,
 		"q_pvp": 9.0,
 		"q_radius": 1.7,

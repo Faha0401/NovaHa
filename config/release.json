@@ -1,7 +1,14 @@
 {
-	"version": "1.4.2",
-	"date": "2026-12-21",
+	"version": "1.4.3",
+	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.4.3",
+			"items": [
+				"Dustin's Q — real curves: each of the 3 missiles now follows a composite Bezier (launch pop from his shoulder, banked turn, steep dive into the target) and leaves 0.04 s apart like a salvo, all landing together 0.8 s after the cast",
+				"Dustin's Q — 1v1 pressure: when fewer than 3 enemies are in front, the spare missiles now land around the last auto-aimed enemy instead of your cursor, so a single target takes the whole volley"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.4.2",
 			"items": [

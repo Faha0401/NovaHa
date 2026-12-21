@@ -82,6 +82,7 @@ const DUSTIN_Q_RANGE := 20.0
 const DUSTIN_Q_CONE_DEG := 25.0
 const DUSTIN_Q_COUNT := 3
 const DUSTIN_Q_DELAY := 0.8
+const DUSTIN_Q_STAGGER := 0.04
 const DUSTIN_Q_RADIUS := 1.7
 const DUSTIN_Q_PVP := 9.0
 const DUSTIN_TANK_HP := 150.0
@@ -244,6 +245,7 @@ var _dq_range: float = DUSTIN_Q_RANGE
 var _dq_cone_deg: float = DUSTIN_Q_CONE_DEG
 var _dq_count: int = DUSTIN_Q_COUNT
 var _dq_delay: float = DUSTIN_Q_DELAY
+var _dq_stagger: float = DUSTIN_Q_STAGGER
 var _dq_radius: float = DUSTIN_Q_RADIUS
 var _dq_pvp: float = DUSTIN_Q_PVP
 var _dt_tank_hp: float = DUSTIN_TANK_HP
@@ -295,6 +297,7 @@ func _apply_balance() -> void:
 	_dq_cone_deg = clampf(BalanceScript.num("dustin.q_cone_deg", DUSTIN_Q_CONE_DEG), 1.0, 90.0)
 	_dq_count = clampi(BalanceScript.integer("dustin.q_count", DUSTIN_Q_COUNT), 1, 12)
 	_dq_delay = clampf(BalanceScript.num("dustin.q_delay", DUSTIN_Q_DELAY), 0.0, 5.0)
+	_dq_stagger = clampf(BalanceScript.num("dustin.q_stagger", DUSTIN_Q_STAGGER), 0.0, 1.0)
 	_dq_radius = clampf(BalanceScript.num("dustin.q_radius", DUSTIN_Q_RADIUS), 0.2, 6.0)
 	_dq_pvp = maxf(0.0, BalanceScript.num("dustin.q_pvp", DUSTIN_Q_PVP))
 	_dt_tank_hp = maxf(1.0, BalanceScript.num("dustin.tank_hp", DUSTIN_TANK_HP))
@@ -2218,22 +2221,33 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 	for i in range(take):
 		points.append(cands[i]["p"])
 	for k in range(take, _dq_count):
-		# Stream fallback: ring around the aim point (dust on the ground).
-		var ang: float = TAU * float(k) / float(maxi(1, _dq_count)) + 0.5
-		var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9
-		var cl2: Vector2 = _clamp_to_walk(aim_point.x + off.x, aim_point.z + off.z)
-		points.append(Vector3(cl2.x, aim_point.y, cl2.y))
+		if take > 0:
+			# v1.4.3: fewer enemies than missiles - the spare missiles stay on
+			# the last auto-aimed enemy with a small scatter, so a 1v1 volley
+			# still lands all three around the target.
+			var base_p: Vector3 = cands[take - 1]["p"]
+			var ang_b: float = TAU * float(k - take + 1) / float(maxi(1, _dq_count - take)) + 0.6
+			var off_b := Vector3(cos(ang_b), 0.0, sin(ang_b)) * 0.45
+			var cl_b: Vector2 = _clamp_to_walk(base_p.x + off_b.x, base_p.z + off_b.z)
+			points.append(Vector3(cl_b.x, base_p.y, cl_b.y))
+		else:
+			# No enemies in reach: ring around the cursor aim point (dust on the ground).
+			var ang: float = TAU * float(k) / float(maxi(1, _dq_count)) + 0.5
+			var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9
+			var cl2: Vector2 = _clamp_to_walk(aim_point.x + off.x, aim_point.z + off.z)
+			points.append(Vector3(cl2.x, aim_point.y, cl2.y))
 	if points.is_empty():
 		return
 	while _dustin_pending.size() >= 64:
 		_dustin_pending.pop_front()
 	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "radius": _dq_radius, "damage": _dq_pvp})
-	# v1.4.2 Q revamp: the volley really leaves Dustin. Each missile starts at
-	# his shoulder, fans out on a quadratic Bezier (apex above the midpoint,
-	# side offset for the fan) and dives onto its target at q_delay (0.8 s).
+	# v1.4.3 Q revamp: the volley really leaves Dustin. Each missile starts at
+	# his shoulder (staggered ~0.04 s apart), follows a composite cubic Bezier
+	# (launch pop -> banked turn -> steep dive) and lands on its target at
+	# q_delay (0.8 s) - the client rebuilds the same curve from from/target/side.
 	var ts: Array = []
 	var froms: Array = []
-	var ctrls: Array = []
+	var sides: Array = []
 	var flat_aim := Vector3(aim_dir.x, 0.0, aim_dir.z)
 	if flat_aim.length() < 0.001:
 		flat_aim = Vector3.FORWARD
@@ -2244,13 +2258,10 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 		var tg: Vector3 = points[i]
 		var side: float = float(i) - float(count - 1) * 0.5
 		var from: Vector3 = origin + Vector3(0.0, 1.15, 0.0) + right * (side * 0.28)
-		var flat_t: Vector3 = Vector3(tg.x - from.x, 0.0, tg.z - from.z)
-		var d: float = flat_t.length()
-		var ctrl: Vector3 = (from + tg) * 0.5 + Vector3.UP * (1.3 + d * 0.16) + right * (side * (1.0 + d * 0.08))
 		ts.append(_v14_arr(tg))
 		froms.append(_v14_arr(from))
-		ctrls.append(_v14_arr(ctrl))
-	_v14_fx("dustin_q_missiles", {"ts": ts, "froms": froms, "ctrls": ctrls, "dur": _dq_delay, "r": _dq_radius, "id": caster})
+		sides.append(side)
+	_v14_fx("dustin_q_missiles", {"ts": ts, "froms": froms, "sides": sides, "stagger": _dq_stagger, "dur": _dq_delay, "r": _dq_radius, "id": caster})
 
 
 ## Host: apply the missile strikes that are due this tick.

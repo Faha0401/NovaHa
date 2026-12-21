@@ -723,16 +723,18 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			_fx_track("missile", missile)
 			missile.call("launch", _fx_vec3(a.get("p", null)))
 		"dustin_q_missiles":
-			# Dustin's Q (v1.4.2): the host answers a cast with the target
-			# points plus the launch points (Dustin's shoulder) and Bezier
-			# control points. Every client flies one curved missile per target
-			# and lands it at `dur` (0.8 s); the caster's own client keeps PvE
+			# Dustin's Q (v1.4.3): the host answers a cast with the target
+			# points, launch points (Dustin's shoulder) and fan sides. Every
+			# client flies one composite-Bezier missile per target (launch pop
+			# -> banked turn -> steep dive), staggered by `stagger` seconds
+			# and landing at `dur` (0.8 s); the caster's own client keeps PvE
 			# damage on (PvP is host-side).
 			var caster_id: int = int(a.get("id", from_id))
 			var q_targets: Array = a.get("ts", []) if a.get("ts", []) is Array else []
 			var q_froms: Array = a.get("froms", []) if a.get("froms", []) is Array else []
-			var q_ctrls: Array = a.get("ctrls", []) if a.get("ctrls", []) is Array else []
-			var q_dur: float = maxf(0.05, float(a.get("dur", 0.8)))
+			var q_sides: Array = a.get("sides", []) if a.get("sides", []) is Array else []
+			var q_dur: float = maxf(0.08, float(a.get("dur", 0.8)))
+			var q_stagger: float = clampf(float(a.get("stagger", 0.0)), 0.0, 0.3)
 			var q_idx: int = 0
 			for tgt in q_targets:
 				var target: Vector3 = _fx_vec3(tgt, Vector3.ZERO)
@@ -744,13 +746,13 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 					break
 				q_missile.set("cosmetic", caster_id != _my_id)
 				q_missile.set("blast_radius", maxf(0.2, float(a.get("r", 1.7))))
-				if q_idx < q_froms.size() and q_idx < q_ctrls.size():
+				if q_idx < q_froms.size():
 					var q_from: Vector3 = _fx_vec3(q_froms[q_idx], target + Vector3(0.0, 1.15, 0.0))
-					var q_ctrl: Vector3 = _fx_vec3(q_ctrls[q_idx], (q_from + target) * 0.5 + Vector3(0.0, 2.5, 0.0))
+					var q_side: float = float(q_sides[q_idx]) if q_idx < q_sides.size() else 0.0
 					if not _add_fx_node(q_missile, q_from):
 						break
 					_fx_track("missile", q_missile)
-					q_missile.call("launch_arc", q_from, target, q_ctrl, q_dur)
+					q_missile.call("launch_composite", q_from, target, q_side, q_dur, q_stagger * float(q_idx))
 				else:
 					if not _add_fx_node(q_missile, target):
 						break
