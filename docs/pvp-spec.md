@@ -375,14 +375,16 @@ the Web build has no dev surface). `GameMode.pvp_damage()` reads
 `pvp.damage.<weapon>` with the old constant as fallback, so the PvP table can
 be retuned without touching code.
 
-- **PvP damage table (current balance):** `john_cross` 12, `yoga_beer` 7,
+- **PvP damage table (current balance):** `john_cross` **15.6**, `yoga_beer` 7,
   `boatship_comb` 7, `boatship_comb_spin` 21, `fulk_punch` 7, `fulk_slam` 15,
   `fulk_ult_slam` 33, `kaho_laser` 4, `kaho_robot_boom` 25, `paksum_envelope`
   15, `cyt_slam` 12, `police_car` 30. `kaho_robot_dash` still deals no damage.
 - **John Ma energy:** `john.use_energy` swaps his cooldowns for an energy
   meter — 1–100, starts full, **Q costs 50**, **R costs 100**, regenerates
-  **7/s**; casts are refused when energy is short, do not lock actions, and
-  both skills are gated only by energy. HUD: `skill_hud.update_energy(...)`
+  **2/s** (v1.3.1: was 7/s); casts are refused when energy is short, do not
+  lock actions, and both skills are gated only by energy. His thrown cross is
+  **+30%**: `john.cross.damage` 78 (PvE) / PvP 15.6 and `john.cross.speed`
+  16.9 m/s. HUD: `skill_hud.update_energy(...)`
   (slim bar above Q/R + cost hints; Q/R dim while unaffordable).
 - **Ranged characters are slower:** John Ma, Kaho (wong gau) and Yoga get
   `walk_speed_mult` / `sprint_speed_mult` **0.85** → walk 2.72 m/s, sprint
@@ -390,13 +392,17 @@ be retuned without touching code.
 - **Yoga ult:** duration is `yoga.ult_duration` (**4 s**) — the rig now ends at
   the controller's timer instead of a hard-coded 10 s; drunk + ult pose stop
   together (`stop_ult()`), and `yoga_ult_end` is mirrored to remote clients.
-  **Vomit rework:** pressing attack in ult lobs **2 globs per press**
-  (`yoga_vomit_glob.gd`): near/far 1.8 / 4.2 m, flight 0.65 s, gravity 16,
-  ±30° fan. A glob splashes on its first contact with the ground, a wall or a
-  character: radius 2.0 m (0.75 s), PvE 200, PvP **one-shot stun 2 s** via
-  `local_splash_stun` (`sreq{once:true}`), no lingering puddle. Numbers in
-  `yoga.vomit_glob_*`; cosmetic splash is a short-lived puddle; `FX_CAPS`
-  `glob` = 16.
+  **Vomit rework:** pressing attack in ult fires **2 aimed globs per press**
+  (`yoga_vomit_glob.gd`): near/far **7.2 / 16.8 m** (v1.3.1: ×4 range),
+  flight **0.54 s** (20% faster than 0.65 s → near 13.3 m/s, far 31.1 m/s,
+  flat bullet-like arc), gravity 16, **straight aim — no random fan or size
+  spread** (`vomit_glob_fan_deg` 0, size mult fixed 1.0). Glob radius
+  **0.34** and splash radius **2.4 m** (0.75 s), PvE 200, PvP **one-shot
+  stun 2 s** via `local_splash_stun` (`sreq{once:true}`), no lingering
+  puddle. A glob splashes on its first contact with the ground, a wall or a
+  character. Numbers in `yoga.vomit_glob_*`; cosmetic splash is a short-lived
+  puddle; `FX_CAPS` `glob` = 16. **Cyt's police car** `cyt.police_car.speed`
+  is **46 m/s** (was 40).
 - **Cyt domain blocks attacks both ways:** the host hit pipeline
   (`_host_apply_hit` / `_host_apply_sweep` / `_host_apply_laser`) rejects a
   hit when attacker and victim are on opposite sides of an active domain wall

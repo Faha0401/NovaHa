@@ -961,10 +961,12 @@ func _yoga_vomit_attack() -> void:
 	var flight: float = maxf(0.05, yoga_vomit_glob_flight_time)
 	var grav: float = yoga_vomit_glob_gravity
 	for i in 2:
-		var yaw_off: float = randf_range(-fan, fan)
+		# Aimed "bullet" lanes: deterministic (no random yaw/distance mult); the
+		# two globs fly along the aim direction in a near and far lane.
+		var yaw_off: float = -fan if i == 0 else fan
 		var dist: float = yoga_vomit_glob_near_distance if i == 0 else yoga_vomit_glob_far_distance
 		var dir: Vector3 = base_dir.rotated(Vector3.UP, yaw_off)
-		var mult: float = randf_range(0.85, 1.15) if i == 0 else randf_range(0.7, 0.95)
+		var mult: float = 1.0
 		var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
 		var target: Vector3 = global_position + dir * dist
 		target.y = 0.02
