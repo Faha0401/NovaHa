@@ -79,6 +79,8 @@ var _throw_dir: Vector3 = Vector3.ZERO
 var _first_side: String = "Right"
 var _released_a: bool = false
 var _released_b: bool = false
+## Q peel toss (single underhand/overhand toss, no banana spawn signal).
+var _peel_time: float = -1.0
 
 
 func setup(skeleton: Skeleton3D, model_container: Node3D, visual: Node3D) -> void:
@@ -136,7 +138,7 @@ func set_speed(speed: float) -> void:
 ## Starts the double banana throw toward `direction` (world). `first_side` is
 ## the hand that throws first ("Right" or "Left"); the other hand follows.
 func start_throw(direction: Vector3 = Vector3.ZERO, first_side: String = "Right") -> bool:
-	if _throw_time >= 0.0:
+	if _throw_time >= 0.0 or _peel_time >= 0.0:
 		return false
 	_throw_time = 0.0
 	_released_a = false
@@ -146,8 +148,31 @@ func start_throw(direction: Vector3 = Vector3.ZERO, first_side: String = "Right"
 	return true
 
 
+## Q: toss a single banana peel toward `direction` (world). No banana is
+## spawned by this gesture - the controller handles the peel itself.
+func start_peel(direction: Vector3 = Vector3.ZERO) -> bool:
+	if _throw_time >= 0.0 or _peel_time >= 0.0:
+		return false
+	_peel_time = 0.0
+	_throw_dir = direction
+	return true
+
+
+## R: ultra-sassy mode (attack speed multiplier applied to the throw timer).
+func start_ult() -> void:
+	in_ult = true
+
+
+func stop_ult() -> void:
+	in_ult = false
+
+
+func is_in_ult() -> bool:
+	return in_ult
+
+
 func is_throwing() -> bool:
-	return _throw_time >= 0.0
+	return _throw_time >= 0.0 or _peel_time >= 0.0
 
 
 # --- timers -----------------------------------------------------------------
@@ -156,7 +181,8 @@ func _advance(delta: float) -> void:
 	_time += delta
 
 	if _throw_time >= 0.0:
-		_throw_time += delta
+		var rate: float = BalanceScript.num("banana.ult_as_mult", 1.3) if in_ult else 1.0
+		_throw_time += delta * maxf(0.1, rate)
 		if not _released_a and _throw_time >= RELEASE_A:
 			_released_a = true
 			_release_banana(_first_side)
@@ -167,6 +193,11 @@ func _advance(delta: float) -> void:
 			_throw_time = -1.0
 			_released_a = false
 			_released_b = false
+
+	if _peel_time >= 0.0:
+		_peel_time += delta
+		if _peel_time >= maxf(0.1, BalanceScript.num("banana.peel_throw_time", 0.45)):
+			_peel_time = -1.0
 
 	var moving: bool = _speed > 0.15
 	if moving:
@@ -185,7 +216,7 @@ func _pose() -> void:
 	_skel.reset_bone_poses()
 	if _hips_idx >= 0:
 		_skel.set_bone_pose_position(_hips_idx, _hips_rest_pos)
-	if _throw_time >= 0.0:
+	if _throw_time >= 0.0 or _peel_time >= 0.0:
 		_pose_throw()
 		return
 	if _speed > 0.15:
@@ -297,11 +328,15 @@ func _arm_throw_at(side: String, t: float, start: float, wind_end: float, fling_
 ## (the other hand) follows while arm A settles back. Legs keep the catwalk
 ## going while moving, or take the popped-hip planted stance otherwise.
 func _pose_throw() -> void:
-	var t: float = _throw_time
-	var side_a: String = _first_side
-	var side_b: String = _other(_first_side)
+	var peel: bool = _peel_time >= 0.0
+	var t: float = _peel_time if peel else _throw_time
+	var side_a: String = "Right" if peel else _first_side
+	var side_b: String = _other(side_a)
 	var pa: Dictionary = _arm_throw_at(side_a, t, 0.0, WINDUP_A_END, FLING_A_END, RECOVER_A_END)
 	var pb: Dictionary = _arm_throw_at(side_b, t, WINDUP_B_START, WINDUP_B_END, FLING_B_END, ATTACK_TIME)
+	if peel:
+		# Single-hand toss: the off hand hangs at its idle position.
+		pb = _arm_throw_at(side_b, -1.0, WINDUP_B_START, WINDUP_B_END, FLING_B_END, ATTACK_TIME)
 
 	if _speed > 0.15:
 		_pose_catwalk_legs(sin(_phase))

@@ -32,8 +32,13 @@ const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 const DustinRig := preload("res://scripts/characters/dustin_rig.gd")
 const BananaRig := preload("res://scripts/characters/banana_rig.gd")
 const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
+const DustinTankScript := preload("res://scripts/characters/dustin_tank.gd")
+const BananaStainScript := preload("res://scripts/characters/banana_stain.gd")
+const BalanceScript := preload("res://autoload/balance.gd")
 
 const MODEL_SCALE := 1.75
+## Dustin's head-centre height inside the Visual node (model scaled 1.75).
+const HEAD_CENTER_LOCAL_Y := 1.58
 const IDLE_CLIP := "generated/Idle"
 const RUN_CLIP := "generated/Run"
 const ATTACK_CLIP := "generated/AttackWheel"
@@ -54,6 +59,13 @@ var _has_idle: bool = false
 ## Cyt only: one-shot generated action clip started by a remote "act" fx.
 var _action_clip: String = ""
 var _action_left: float = 0.0
+## Dustin's tank (v1.4): hull + turret under the avatar, head at the cupola.
+var _tank: Node3D = null
+var _tank_hp: float = 0.0
+## Banana Man's R stealth: avatar hidden on other clients while > 0.
+var _invis_left: float = 0.0
+## Banana Man's stain stacks over the head.
+var _stain_node: Node3D = null
 
 ## Render remote avatar INTERP_DELAY behind the newest snapshot so 20 Hz host
 ## snapshots still produce smooth 60 fps motion. A jump longer than
@@ -88,6 +100,12 @@ func _build_model() -> void:
 	_has_idle = false
 	_action_clip = ""
 	_action_left = 0.0
+	if _tank != null:
+		_tank.queue_free()
+		_tank = null
+	_tank_hp = 0.0
+	_invis_left = 0.0
+	_stain_node = null
 
 	_visual = Node3D.new()
 	_visual.name = "Visual"
@@ -229,6 +247,13 @@ func _interpolate() -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	_interpolate()
+	if _invis_left > 0.0:
+		_invis_left -= delta
+		if _invis_left <= 0.0:
+			_invis_left = 0.0
+			_apply_remote_visibility()
+	if _tank != null and is_instance_valid(_tank):
+		_update_tank_head()
 	if _rig != null:
 		if _rig.has_method("set_speed"):
 			_rig.call("set_speed", _speed)
@@ -347,10 +372,95 @@ func play_action(a: Dictionary) -> void:
 				# No target in the fx: point straight ahead so the cast still reads.
 				dustin_target = global_position + (-_visual.global_basis.z) * 8.0
 			_rig.call("start_point", dustin_target)
+		"dustin_q":
+			_rig.call("start_signal")
 		"banana_throw":
 			_rig.call("start_throw", _action_vec(a.get("d", null)), str(a.get("s", "Right")))
+		"banana_peel":
+			_rig.call("start_peel", _action_vec(a.get("d", null)))
+		"banana_ult":
+			_rig.call("start_ult")
+		"banana_ult_end":
+			_rig.call("stop_ult")
+		"peel_slip":
+			Sfx.play_at("sfx_land", global_position + Vector3(0.0, 0.2, 0.0), 2.0, 1.15, 6.0, 24.0)
 		_:
 			pass
+
+
+## Dustin's tank (v1.4): host broadcasts "tank_hp" {"id","hp"}; hp <= 0
+## clears the tank. The hull and turret live under the avatar root; Dustin's
+## head is positioned at the turret cupola while the tank is up.
+func set_tank_hp(hp: float) -> void:
+	_tank_hp = maxf(hp, 0.0)
+	if char_id != "dustin":
+		return
+	if _tank_hp <= 0.0:
+		_drop_tank()
+		return
+	if _tank == null or not is_instance_valid(_tank):
+		_tank = DustinTankScript.new()
+		if _tank == null:
+			return
+		add_child(_tank)
+		_tank.call("build", BalanceScript.num("dustin.tank_scale", 2.8))
+		# Tank model forward is +Z while the avatar faces -Z: flip the hull so
+		# the barrel lines up with the avatar's facing.
+		_tank.call("set_body_yaw", PI)
+		_tank.call("set_turret_yaw", 0.0)
+	_apply_remote_visibility()
+	_update_tank_head()
+
+
+func on_tank_destroy() -> void:
+	_drop_tank()
+
+
+func _drop_tank() -> void:
+	if _tank != null:
+		if is_instance_valid(_tank):
+			_tank.queue_free()
+		_tank = null
+	_tank_hp = 0.0
+	if _visual != null and is_instance_valid(_visual):
+		_visual.position = Vector3.ZERO
+	_apply_remote_visibility()
+
+
+func _apply_remote_visibility() -> void:
+	var shown: bool = _invis_left <= 0.0
+	if _visual != null and is_instance_valid(_visual):
+		_visual.visible = shown
+	if _tank != null and is_instance_valid(_tank):
+		_tank.visible = shown
+
+
+func _update_tank_head() -> void:
+	if _visual == null or _tank == null:
+		return
+	var cup: Vector3 = _tank.call("cupola_world")
+	var head_local: Vector3 = global_transform.affine_inverse() * (cup + Vector3(0.0, 0.06, 0.0))
+	_visual.position = head_local - Vector3(0.0, HEAD_CENTER_LOCAL_Y, 0.0)
+
+
+## Banana Man's stain stacks: 1..5 little bananas over the head (0 clears).
+func set_stain(n: int) -> void:
+	if _visual == null or not is_instance_valid(_visual):
+		return
+	if _stain_node == null or not is_instance_valid(_stain_node):
+		_stain_node = BananaStainScript.new()
+		_stain_node.position = Vector3(0.0, 2.05, 0.0)
+		_visual.add_child(_stain_node)
+	_stain_node.call("set_stacks", n)
+
+
+## Banana Man's R stealth: hide this avatar for `t` seconds (0 = show now).
+func set_invisible(t: float) -> void:
+	if t <= 0.0:
+		_invis_left = 0.0
+	else:
+		_invis_left = maxf(_invis_left, t)
+	_apply_remote_visibility()
 
 
 func _action_vec(v: Variant) -> Vector3:

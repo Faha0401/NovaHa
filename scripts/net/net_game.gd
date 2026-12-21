@@ -43,6 +43,7 @@ const YogaVomitScript := preload("res://scripts/characters/yoga_vomit.gd")
 const YogaVomitGlobScript := preload("res://scripts/characters/yoga_vomit_glob.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const BananaProjectileScript := preload("res://scripts/characters/banana_projectile.gd")
+const BananaPeelScript := preload("res://scripts/characters/banana_peel.gd")
 const DustinMissileScript := preload("res://scripts/characters/dustin_missile.gd")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const FxWarmupScript := preload("res://scripts/characters/fx_warmup.gd")
@@ -69,6 +70,7 @@ const FX_CAPS := {
 	"glob": 16,
 	"cola": 12,
 	"banana": 16,
+	"peel": 12,
 	"missile": 6,
 	"domain": 1,
 }
@@ -663,7 +665,7 @@ func broadcast_fx(fx_kind: String, fx_data: Dictionary = {}) -> void:
 
 func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 	match fx_kind:
-		"cross", "can", "comb", "laser", "car", "puddle", "glob", "cola", "banana", "missile":
+		"cross", "can", "comb", "laser", "car", "puddle", "glob", "cola", "banana", "peel", "missile":
 			# Remote cosmetic cap: drop the new mirror once too many of this
 			# kind are alive (puddles instead retire the oldest remote one so
 			# the freshest puddle stays visible).
@@ -720,6 +722,106 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 				return
 			_fx_track("missile", missile)
 			missile.call("launch", _fx_vec3(a.get("p", null)))
+		"dustin_q_missiles":
+			# Dustin's Q (v1.4): the host answers a cast with the up-to-3
+			# target points. Every client spawns one sky missile per target;
+			# the caster's own client keeps PvE damage on (PvP is host-side).
+			var caster_id: int = int(a.get("id", from_id))
+			var targets: Array = a.get("ts", []) if a.get("ts", []) is Array else []
+			for tgt in targets:
+				var target: Vector3 = _fx_vec3(tgt, Vector3.ZERO)
+				if not _fx_room("missile", false):
+					_fx_dropped += 1
+					break
+				var q_missile: Node3D = DustinMissileScript.new()
+				if q_missile == null:
+					break
+				q_missile.set("cosmetic", caster_id != _my_id)
+				if not _add_fx_node(q_missile, target):
+					break
+				_fx_track("missile", q_missile)
+				q_missile.call("launch", target)
+		"tank_shot":
+			# Tank cannon blast visual (caster broadcasts it itself).
+			var parent_ts := get_parent()
+			if parent_ts == null:
+				return
+			DustinMissileScript.spawn_explosion(parent_ts, _fx_vec3(a.get("p", null)), float(a.get("r", 2.5)))
+		"tank_hp":
+			# Host: tank health for peer `id` (0 = tank gone / exited).
+			var tank_peer: int = int(a.get("id", from_id))
+			var tank_hp_now: float = float(a.get("hp", 0.0))
+			if tank_peer == _my_id:
+				if _player != null and is_instance_valid(_player) and _player.has_method("on_tank_hp"):
+					_player.call("on_tank_hp", tank_hp_now)
+			else:
+				var tank_av: Node3D = get_avatar(tank_peer)
+				if tank_av != null and tank_av.has_method("set_tank_hp"):
+					tank_av.call("set_tank_hp", tank_hp_now)
+		"tank_destroy":
+			# Host: tank was destroyed (eject + explosion). Damage/stun are
+			# host-applied; clients only mirror the visuals.
+			var td_peer: int = int(a.get("id", from_id))
+			var td_pos: Vector3 = _fx_vec3(a.get("p", null))
+			var parent_td := get_parent()
+			if parent_td != null:
+				DustinMissileScript.spawn_explosion(parent_td, td_pos, 3.0)
+			Sfx.play_at("sfx_fulk_slam_impact", td_pos + Vector3(0.0, 0.3, 0.0), 0.0, 1.0, 10.0, 48.0)
+			if td_peer == _my_id:
+				if _player != null and is_instance_valid(_player) and _player.has_method("on_tank_destroy"):
+					_player.call("on_tank_destroy")
+			else:
+				var td_av: Node3D = get_avatar(td_peer)
+				if td_av != null and td_av.has_method("on_tank_destroy"):
+					td_av.call("on_tank_destroy")
+		"peel":
+			# Banana Man's Q peel (host broadcasts after accepting the act).
+			var parent_peel := get_parent()
+			if parent_peel == null:
+				return
+			var peel: Node3D = BananaPeelScript.new()
+			if peel == null:
+				return
+			var peel_owner: int = int(a.get("id", from_id))
+			peel.call("place", peel_owner, float(a.get("t", 8.0)))
+			if not _add_fx_node(peel, _fx_vec3(a.get("p", null))):
+				return
+			_fx_track("peel", peel)
+		"peel_remove":
+			_remove_peel_at(_fx_vec3(a.get("p", null)), int(a.get("id", from_id)))
+		"peel_slip":
+			var slip_pos: Vector3 = _fx_vec3(a.get("p", null))
+			var slip_peer: int = int(a.get("id", from_id))
+			_remove_peel_at(slip_pos, 0)
+			Sfx.play_at("sfx_land", slip_pos + Vector3(0.0, 0.2, 0.0), 2.0, 1.15, 6.0, 24.0)
+			if slip_peer == _my_id:
+				if _player != null and is_instance_valid(_player) and _player.has_method("on_peel_slip"):
+					_player.call("on_peel_slip")
+			else:
+				var slip_av: Node3D = get_avatar(slip_peer)
+				if slip_av != null and slip_av.has_method("play_action"):
+					slip_av.call("play_action", {"n": "peel_slip"})
+		"banana_stain":
+			# Banana Man's stain stacks: 1..5 little bananas over the target's
+			# head (0 clears).
+			var stain_peer: int = int(a.get("id", from_id))
+			var stain_n: int = int(a.get("n", 0))
+			if stain_peer == _my_id:
+				if _player != null and is_instance_valid(_player) and _player.has_method("set_stain"):
+					_player.call("set_stain", stain_n)
+			else:
+				var stain_av: Node3D = get_avatar(stain_peer)
+				if stain_av != null and stain_av.has_method("set_stain"):
+					stain_av.call("set_stain", stain_n)
+		"invis":
+			# Banana Man's R stealth: hide the caster's avatar for `t` seconds
+			# on every OTHER client (the caster has its own ghost/blue filter).
+			var inv_peer: int = int(a.get("id", from_id))
+			if inv_peer == _my_id:
+				return
+			var inv_av: Node3D = get_avatar(inv_peer)
+			if inv_av != null and inv_av.has_method("set_invisible"):
+				inv_av.call("set_invisible", float(a.get("t", 1.5)))
 		"laser":
 			var laser := KahoLaserScene.instantiate() as Node3D
 			if laser == null:
@@ -882,6 +984,21 @@ func _fx_live_prune(list: Array) -> void:
 			list.remove_at(i)
 		else:
 			i += 1
+
+
+## Removes the peel mirror at `pos` (owner filter 0 = any owner).
+func _remove_peel_at(pos: Vector3, owner_filter: int) -> void:
+	if not is_inside_tree():
+		return
+	for nd in get_tree().get_nodes_in_group("banana_peel"):
+		var n3 := nd as Node3D
+		if n3 == null or n3.is_queued_for_deletion():
+			continue
+		if owner_filter > 0 and int(n3.get("owner_id")) != owner_filter:
+			continue
+		if Vector2(n3.global_position.x - pos.x, n3.global_position.z - pos.z).length() <= 0.8:
+			n3.call("remove_now")
+			return
 
 
 func _add_fx_node(node: Node3D, pos: Vector3) -> bool:

@@ -26,6 +26,10 @@ const ENERGY_H := 26.0
 const ENERGY_GAP := 8.0
 const ENERGY_BLOCK := ENERGY_H + ENERGY_GAP
 const ENERGY_INSET := 2.0
+# Thin red charge bar reserved above the energy bar (Dustin's tank cannon).
+const CHARGE_H := 10.0
+const CHARGE_GAP := 4.0
+const CHARGE_BLOCK := CHARGE_H + CHARGE_GAP
 
 
 class SkillSlot extends Control:
@@ -185,6 +189,14 @@ var _energy_lbl: Label
 var _energy_fill_shown: float = -1.0
 var _energy_text_shown: String = ""
 var _energy_color_shown: Color = Color(0.0, 0.0, 0.0, 0.0)
+# Tank cannon charge bar (red): state fed by update_charge().
+var _charge_enabled: bool = false
+var _charge_ratio: float = 0.0
+var _charge_root: Control
+var _charge_fill: Panel
+var _charge_fill_style: StyleBoxFlat
+var _charge_fill_shown: float = -1.0
+var _charge_color_shown: Color = Color(0.0, 0.0, 0.0, 0.0)
 
 
 func _ready() -> void:
@@ -199,19 +211,22 @@ func _ready() -> void:
 	var total_w: float = SLOT_SIZE * 2.0 + SLOT_GAP
 	_root.offset_left = -total_w - MARGIN
 	_root.offset_right = -MARGIN
-	# Always reserve the energy-bar block above the slots so the HUD does not
-	# jump when a John Ma player toggles energy mode on/off.
-	_root.offset_top = -(SLOT_SIZE + ENERGY_BLOCK) - MARGIN
+	# Always reserve the energy-bar + charge-bar block above the slots so the
+	# HUD does not jump when a John Ma player toggles energy mode on/off or
+	# when Dustin enters his tank.
+	_root.offset_top = -(SLOT_SIZE + ENERGY_BLOCK + CHARGE_BLOCK) - MARGIN
 	_root.offset_bottom = -MARGIN
+	_build_charge_ui(total_w)
 	_build_energy_ui(total_w)
+	_energy_root.position = Vector2(0.0, CHARGE_BLOCK)
 	_q = SkillSlot.new()
 	_q.letter = _key_text("special")
-	_q.position = Vector2(0.0, ENERGY_BLOCK)
+	_q.position = Vector2(0.0, CHARGE_BLOCK + ENERGY_BLOCK)
 	_q.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_q)
 	_r = SkillSlot.new()
 	_r.letter = _key_text("ultimate")
-	_r.position = Vector2(SLOT_SIZE + SLOT_GAP, ENERGY_BLOCK)
+	_r.position = Vector2(SLOT_SIZE + SLOT_GAP, CHARGE_BLOCK + ENERGY_BLOCK)
 	_r.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 	_root.add_child(_r)
 	set_current(_current)
@@ -265,6 +280,73 @@ func _build_energy_ui(total_w: float) -> void:
 	_energy_root.add_child(_energy_lbl)
 
 
+## Builds the slim red charge bar (hidden until update_charge(true, ...) is
+## called): dark rounded track + red fill that fills while the tank cannon is
+## being charged.
+func _build_charge_ui(total_w: float) -> void:
+	_charge_root = Control.new()
+	_charge_root.name = "ChargeBar"
+	_charge_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_charge_root.position = Vector2.ZERO
+	_charge_root.size = Vector2(total_w, CHARGE_H)
+	_charge_root.visible = false
+	_root.add_child(_charge_root)
+
+	var bg := Panel.new()
+	bg.name = "Bg"
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.position = Vector2.ZERO
+	bg.size = Vector2(total_w, CHARGE_H)
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color(0.07, 0.08, 0.11, 0.86)
+	bg_style.set_corner_radius_all(5)
+	bg_style.set_border_width_all(1)
+	bg_style.border_color = Color(1.0, 1.0, 1.0, 0.18)
+	bg.add_theme_stylebox_override("panel", bg_style)
+	_charge_root.add_child(bg)
+
+	_charge_fill = Panel.new()
+	_charge_fill.name = "Fill"
+	_charge_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_charge_fill_style = StyleBoxFlat.new()
+	_charge_fill_style.bg_color = Color(0.93, 0.22, 0.18, 1.0)
+	_charge_fill_style.set_corner_radius_all(4)
+	_charge_fill.add_theme_stylebox_override("panel", _charge_fill_style)
+	_charge_fill.position = Vector2(ENERGY_INSET, ENERGY_INSET)
+	_charge_fill.size = Vector2(0.0, CHARGE_H - ENERGY_INSET * 2.0)
+	_charge_fill.visible = false
+	_charge_root.add_child(_charge_fill)
+
+
+## Tank cannon charge (Dustin's R): `ratio` 0..1 is the hold-charge progress.
+## The fill is red while charging and flashes orange-red at full charge; the
+## bar disappears when not in the tank.
+func update_charge(enabled: bool, ratio: float) -> void:
+	_charge_enabled = enabled
+	_charge_ratio = clampf(ratio, 0.0, 1.0)
+	if _charge_root == null:
+		return
+	_charge_root.visible = enabled
+	if not enabled:
+		if _charge_fill_shown != 0.0:
+			_charge_fill_shown = 0.0
+			_charge_fill.visible = false
+		return
+	var inner_w: float = _charge_root.size.x - ENERGY_INSET * 2.0
+	var fill_w: float = roundf(inner_w * _charge_ratio)
+	if fill_w != _charge_fill_shown:
+		_charge_fill_shown = fill_w
+		_charge_fill.size = Vector2(fill_w, CHARGE_H - ENERGY_INSET * 2.0)
+		_charge_fill.visible = fill_w > 0.5
+	var col := Color(0.93, 0.22, 0.18, 1.0)
+	if _charge_ratio >= 0.999:
+		col = Color(1.0, 0.42, 0.22, 1.0)
+	if col != _charge_color_shown:
+		_charge_color_shown = col
+		_charge_fill_style.bg_color = col
+		_charge_fill.queue_redraw()
+
+
 ## John Ma energy mode. Called every frame by player_controller (via
 ## has_method) while the active character uses an energy resource:
 ##   enabled=true  -> the slim energy bar appears above the Q/R slots showing
@@ -286,8 +368,9 @@ func update_energy(enabled: bool, value: float, max_value: float, q_cost: float,
 	if _energy_root == null or _q == null or _r == null:
 		return
 	_energy_root.visible = enabled
-	var q_hint: String = _format_cost(_q_cost) if enabled else ""
-	var r_hint: String = _format_cost(_r_cost) if enabled else ""
+	# A zero cost means "no cost hint" (e.g. Dustin's tank HP reuses this bar).
+	var q_hint: String = _format_cost(_q_cost) if enabled and _q_cost > 0.0 else ""
+	var r_hint: String = _format_cost(_r_cost) if enabled and _r_cost > 0.0 else ""
 	_q.set_energy_mode(enabled, q_hint)
 	_r.set_energy_mode(enabled, r_hint)
 	if not enabled:

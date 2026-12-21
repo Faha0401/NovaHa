@@ -204,6 +204,40 @@ extends CharacterBody3D
 @export var boatship_spin_damage: float = 70.0
 @export var boatship_spin_cooldown: float = 0.55
 @export var boatship_comb_damage: float = 40.0
+## Dustin v1.4: Q calls a volley of targeted missiles (host picks the targets),
+## R turns him into a tank (hp / speed / charge-shot numbers, 40 s cooldown
+## starts when he leaves the tank, eject stun when the host destroys it).
+@export var dustin_q_cooldown: float = 7.0
+@export var dustin_q_range: float = 20.0
+@export var dustin_q_count: int = 3
+@export var dustin_q_radius: float = 1.7
+@export var dustin_q_pve: float = 70.0
+@export var dustin_tank_hp: float = 150.0
+@export var dustin_tank_speed: float = 1.3
+@export var dustin_tank_cooldown: float = 40.0
+@export var dustin_tank_radius_min: float = 2.5
+@export var dustin_tank_radius_max: float = 4.5
+@export var dustin_tank_pve_min: float = 200.0
+@export var dustin_tank_pve_max: float = 300.0
+@export var dustin_tank_pvp_min: float = 22.0
+@export var dustin_tank_pvp_max: float = 35.0
+@export var dustin_tank_charge_time: float = 1.5
+@export var dustin_tank_shot_cooldown: float = 1.2
+@export var dustin_tank_eject_stun: float = 1.0
+@export var dustin_tank_scale: float = 2.8
+## Banana Man v1.4: Q throws a banana peel (host tracks peels, slips and the
+## lifetime), R is the 10 s sassy-stealth ultimate: x1.3 attack speed and a
+## slim blue screen filter. Inside the window R can be recast — each recast
+## gives `banana_ult_invis` (1.5 s) of invisibility, followed by
+## `banana_ult_recast_cd` (1 s) before the next recast.
+@export var banana_peel_cooldown: float = 5.0
+@export var banana_peel_lifetime: float = 8.0
+@export var banana_peel_range: float = 10.0
+@export var banana_peel_throw_time: float = 0.45
+@export var banana_ult_duration: float = 10.0
+@export var banana_ult_cooldown: float = 25.0
+@export var banana_ult_invis: float = 1.5
+@export var banana_ult_recast_cd: float = 1.0
 
 # --- internals --------------------------------------------------------------
 
@@ -229,6 +263,21 @@ var _shake_clock: float = 0.0
 var _yaw: float = 0.0
 var _pitch: float = deg_to_rad(-12.0)
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
+
+## Height of the head centre above the feet in unscaled character space (the
+## same anchor remote_player.gd uses to seat Dustin's head in the tank cupola).
+const HEAD_CENTER_LOCAL_Y := 1.58
+## Extra lift so Dustin's whole head shows above the tank hatch (v1.4 tune).
+const DUSTIN_TANK_HEAD_LIFT := 0.26
+## Tank body collider while riding (local to the rotated tank body): the normal
+## capsule is swapped for a hull-sized box so the tank physically blocks.
+const TANK_COLLIDER_SIZE := Vector3(1.15, 0.80, 1.72)
+const TANK_COLLIDER_CENTER := Vector3(0.0, 0.42, 0.0)
+## Crush aura: destructibles within this radius of the hull centre shatter
+## while the tank is actually driving.
+const TANK_CRUSH_RADIUS := 1.45
+const TANK_CRUSH_INTERVAL := 0.10
+const TANK_CRUSH_MIN_SPEED := 0.25
 
 const IDLE_CLIP := "generated/Idle"
 const ATTACK_CLIP := "generated/AttackWheel"
@@ -273,10 +322,12 @@ const DrunkOverlayScript := preload("res://scripts/ui/drunk_overlay.gd")
 const BoatshipRig := preload("res://scripts/characters/boatship_rig.gd")
 const DustinRig := preload("res://scripts/characters/dustin_rig.gd")
 const DustinMissileScript := preload("res://scripts/characters/dustin_missile.gd")
-const TankWholeScene := preload("res://assets/models/characters/Dustice/Tank_whole.glb")
-const TANK_MODEL_SCALE := 4.0
+const DustinTankScript := preload("res://scripts/characters/dustin_tank.gd")
 const BananaRig := preload("res://scripts/characters/banana_rig.gd")
 const BananaProjectileScript := preload("res://scripts/characters/banana_projectile.gd")
+const BananaPeelScript := preload("res://scripts/characters/banana_peel.gd")
+const BananaStainScript := preload("res://scripts/characters/banana_stain.gd")
+const BananaStealthOverlayScript := preload("res://scripts/ui/banana_stealth_overlay.gd")
 const CombProjectileScene := preload("res://scenes/characters/comb_projectile.tscn")
 const ColaSpillScript := preload("res://scripts/characters/cola_spill.gd")
 const ColaOverlayScript := preload("res://scripts/ui/cola_overlay.gd")
@@ -308,9 +359,27 @@ var _char_walk_mult: Dictionary = {}
 var _char_sprint_mult: Dictionary = {}
 var _boatship: Node3D = null
 var _dustin: Node3D = null
+## Dustin's tank (a split Tank.glb visual, see dustin_tank.gd) while R is on.
 var _dustin_tank: Node3D = null
+var _tank_on: bool = false
+var _tank_hp: float = 0.0
+var _tank_charge: float = 0.0
+var _tank_charge_held: bool = false
+var _tank_shot_cd: float = 0.0
+var _tank_body_yaw: float = 0.0
+var _tank_col: Node3D = null
+var _tank_crush_cd: float = 0.0
 var _banana: Node3D = null
 var _banana_next_side: String = "Right"
+var _banana_ult_left: float = 0.0
+var _banana_stealth_left: float = 0.0
+## Recast gate for Banana Man's R inside the 10 s ult: starts at 1 s after the
+## 1.5 s invisibility window ends (recast = stealth again).
+var _banana_recast_left: float = 0.0
+var _banana_ghost_on: bool = false
+var _banana_ghost_mats: Array = []
+var _banana_overlay: CanvasLayer = null
+var _stain_node: Node3D = null
 var _cola_overlay: CanvasLayer = null
 var _boat_ult_left: float = 0.0
 var _boat_spin_cd: float = 0.0
@@ -453,6 +522,31 @@ const BALANCE_MAP := {
 	"boatship_spin_damage": "boatship.spin_damage",
 	"boatship_spin_cooldown": "boatship.spin_cooldown",
 	"boatship_comb_damage": "boatship.comb_damage",
+	"dustin_q_cooldown": "dustin.q_cooldown",
+	"dustin_q_range": "dustin.q_range",
+	"dustin_q_radius": "dustin.q_radius",
+	"dustin_q_pve": "dustin.q_pve",
+	"dustin_tank_hp": "dustin.tank_hp",
+	"dustin_tank_speed": "dustin.tank_speed",
+	"dustin_tank_cooldown": "dustin.tank_cooldown",
+	"dustin_tank_radius_min": "dustin.tank_radius_min",
+	"dustin_tank_radius_max": "dustin.tank_radius_max",
+	"dustin_tank_pve_min": "dustin.tank_pve_min",
+	"dustin_tank_pve_max": "dustin.tank_pve_max",
+	"dustin_tank_pvp_min": "dustin.tank_pvp_min",
+	"dustin_tank_pvp_max": "dustin.tank_pvp_max",
+	"dustin_tank_charge_time": "dustin.tank_charge_time",
+	"dustin_tank_shot_cooldown": "dustin.tank_shot_cooldown",
+	"dustin_tank_eject_stun": "dustin.tank_eject_stun",
+	"dustin_tank_scale": "dustin.tank_scale",
+	"banana_peel_cooldown": "banana.peel_cooldown",
+	"banana_peel_lifetime": "banana.peel_lifetime",
+	"banana_peel_range": "banana.peel_range",
+	"banana_peel_throw_time": "banana.peel_throw_time",
+	"banana_ult_duration": "banana.ult_duration",
+	"banana_ult_cooldown": "banana.ult_cooldown",
+	"banana_ult_invis": "banana.ult_invis",
+	"banana_ult_recast_cd": "banana.ult_recast_cd",
 }
 
 var _cola_radius_scale: float = 1.0
@@ -466,6 +560,9 @@ func _apply_balance() -> void:
 	if BalanceScript.has_value("kaho.robot_max"):
 		if kaho_robot_max == 3:
 			kaho_robot_max = BalanceScript.integer("kaho.robot_max", kaho_robot_max)
+	if BalanceScript.has_value("dustin.q_count"):
+		if dustin_q_count == 3:
+			dustin_q_count = clampi(BalanceScript.integer("dustin.q_count", dustin_q_count), 1, 6)
 	_cola_radius_scale = BalanceScript.num("boatship.cola_radius_scale", 1.0)
 	_john_use_energy = BalanceScript.flag("john.use_energy", false)
 	_char_walk_mult.clear()
@@ -499,6 +596,8 @@ func _ready() -> void:
 	add_child(_drunk_overlay)
 	_cola_overlay = ColaOverlayScript.new()
 	add_child(_cola_overlay)
+	_banana_overlay = BananaStealthOverlayScript.new()
+	add_child(_banana_overlay)
 	_build_crosshair()
 
 	_char_id = start_character if CHARACTER_MODELS.has(start_character) else "cyt"
@@ -753,12 +852,14 @@ func set_first_person(enabled: bool) -> void:
 	_first_person = enabled
 	if _first_person:
 		_pivot.position.y = first_person_eye_height
+		# First person in the tank sits at Dustin's head in the turret: no
+		# camera boom (the turret/barrel is hidden for the local view).
 		_spring.spring_length = 0.0
 		var limits := _pitch_limits()
 		_pitch = clampf(_pitch, limits.x, limits.y)
 	else:
 		_pivot.position.y = camera_height
-		_spring.spring_length = camera_distance
+		_spring.spring_length = camera_distance + (2.0 if _tank_on else 0.0)
 	if _model != null:
 		# Keep the model visible so the arms and attacks can be seen; the head
 		# triangles are removed from the mesh copy in first person.
@@ -770,6 +871,10 @@ func set_first_person(enabled: bool) -> void:
 	if _crosshair != null:
 		_crosshair.visible = _first_person
 	_apply_camera_rotation()
+	if _tank_on and _dustin_tank != null and is_instance_valid(_dustin_tank):
+		# Toggling V inside the tank: re-seat the first-person pivot at the
+		# cupola and show/hide the turret for the new view.
+		_tank_tick(0.0)
 
 
 func _pitch_limits() -> Vector2:
@@ -837,11 +942,22 @@ func _load_character(id: String) -> void:
 	if _dustin_tank != null:
 		_dustin_tank.queue_free()
 		_dustin_tank = null
-		_visual.visible = true
+	_tank_reset()
 	if _banana != null:
 		_banana.queue_free()
 		_banana = null
 	_banana_next_side = "Right"
+	_banana_ult_left = 0.0
+	_banana_stealth_left = 0.0
+	_banana_recast_left = 0.0
+	if _banana_overlay != null:
+		_banana_overlay.call("set_active", false)
+	if _stain_node != null:
+		if is_instance_valid(_stain_node):
+			_stain_node.queue_free()
+		_stain_node = null
+	_banana_ghost_on = false
+	_banana_ghost_mats.clear()
 	for child in _model.get_children():
 		_model.remove_child(child)
 		child.queue_free()
@@ -984,24 +1100,381 @@ func _on_dustin_missile(target: Vector3) -> void:
 	_net_fx("missile", {"p": _fx_vec(target)})
 
 
-## Dustin's ultimate, model preview only: spawns/removes the whole Panzer model
-## (not split; the turret will not rotate yet) at Dustin's position and hides
-## the character while he "rides" it.
-func _dustin_toggle_tank() -> void:
-	if _dustin_tank != null and is_instance_valid(_dustin_tank):
+## Dustin's tank (v1.4 R): split Tank.glb under the player, body faces the way
+## he drives, turret + Dustin's head aim at the cursor. The full character stays
+## visible: only his head peeks out of the cupola hatch.
+func _dustin_enter_tank() -> bool:
+	if _tank_on or _dustin == null or _dustin_tank != null:
+		return false
+	var tank: Node3D = DustinTankScript.new()
+	if tank == null:
+		return false
+	add_child(tank)
+	tank.call("build", dustin_tank_scale)
+	_tank_body_yaw = _visual.rotation.y + PI
+	tank.call("set_body_yaw", _tank_body_yaw)
+	tank.call("set_turret_yaw", 0.0)
+	_dustin_tank = tank
+	_tank_on = true
+	_tank_hp = maxf(1.0, dustin_tank_hp)
+	_tank_charge = 0.0
+	_tank_charge_held = false
+	_tank_shot_cd = 0.0
+	_tank_crush_cd = 0.0
+	velocity = Vector3.ZERO
+	# Hull-sized box collider (under the body yaw) so the tank physically
+	# blocks; the normal player capsule stays on as well.
+	_remove_tank_collider()
+	_tank_col = Node3D.new()
+	_tank_col.name = "TankCollider"
+	_tank_col.rotation.y = _tank_body_yaw
+	var tank_shape := CollisionShape3D.new()
+	var tank_box := BoxShape3D.new()
+	tank_box.size = TANK_COLLIDER_SIZE
+	tank_shape.shape = tank_box
+	tank_shape.position = TANK_COLLIDER_CENTER
+	_tank_col.add_child(tank_shape)
+	add_child(_tank_col)
+	# Camera: pull the boom out so the third-person view is not stuck inside
+	# the hull (first person sits at Dustin's head in the cupola).
+	_apply_tank_camera(true)
+	_tank_tick(0.0)
+	return true
+
+
+## Leaves the tank. `start_cooldown` starts the 40 s R cooldown (normal exit
+## and host-forced destruction both do).
+func _dustin_exit_tank(start_cooldown: bool = true) -> void:
+	_tank_on = false
+	if _dustin_tank != null:
 		_dustin_tank.queue_free()
 		_dustin_tank = null
-		_visual.visible = true
+	_remove_tank_collider()
+	_tank_charge = 0.0
+	_tank_charge_held = false
+	_tank_shot_cd = 0.0
+	_tank_crush_cd = 0.0
+	_tank_hp = 0.0
+	_visual.position = Vector3.ZERO
+	_apply_tank_camera(false)
+	_restore_pivot_for_view()
+	_visual.visible = not (_pvp_dead or _pvp_spawn_pending)
+	if start_cooldown and _char_id == "dustin":
+		_begin_skill("r", dustin_tank_cooldown, 0.0)
+
+
+## Clears any tank state without touching the skill cooldowns (used when the
+## character is reloaded/switched).
+func _tank_reset() -> void:
+	_tank_on = false
+	if _dustin_tank != null and is_instance_valid(_dustin_tank):
+		_dustin_tank.queue_free()
+	_dustin_tank = null
+	_remove_tank_collider()
+	_tank_charge = 0.0
+	_tank_charge_held = false
+	_tank_shot_cd = 0.0
+	_tank_crush_cd = 0.0
+	_tank_hp = 0.0
+	_visual.position = Vector3.ZERO
+	_apply_tank_camera(false)
+	_restore_pivot_for_view()
+	_visual.visible = not (_pvp_dead or _pvp_spawn_pending)
+
+
+func _remove_tank_collider() -> void:
+	if _tank_col != null:
+		if is_instance_valid(_tank_col):
+			_tank_col.queue_free()
+		_tank_col = null
+
+
+## Puts the camera pivot back at the normal eye / third-person height after the
+## tank's head-level first-person pivot.
+func _restore_pivot_for_view() -> void:
+	if _pivot == null:
 		return
-	var tank: Node3D = TankWholeScene.instantiate() as Node3D
-	if tank == null:
+	_pivot.position = Vector3(0.0, first_person_eye_height if _first_person else camera_height, 0.0)
+
+
+## Pulls the camera boom out while in the tank so it never sits inside the hull.
+## First person sits at Dustin's head in the turret (pivot moved by _tank_tick).
+func _apply_tank_camera(boost: bool) -> void:
+	if _spring == null:
 		return
-	get_parent().add_child(tank)
-	tank.global_position = global_position
-	tank.rotation.y = _visual.rotation.y
-	tank.scale = Vector3(TANK_MODEL_SCALE, TANK_MODEL_SCALE, TANK_MODEL_SCALE)
-	_dustin_tank = tank
-	_visual.visible = false
+	if _first_person:
+		_spring.spring_length = 0.0
+	else:
+		_spring.spring_length = camera_distance + (2.0 if boost else 0.0)
+
+
+func in_tank() -> bool:
+	return _tank_on
+
+
+func tank_charge_ratio() -> float:
+	return _tank_charge
+
+
+func tank_max_hp() -> float:
+	return dustin_tank_hp
+
+
+## Host-authoritative tank HP (fx "tank_hp"); hp <= 0 means the tank is gone.
+func on_tank_hp(hp: float) -> void:
+	if _char_id != "dustin" or not _tank_on:
+		return
+	_tank_hp = maxf(0.0, hp)
+	if _tank_hp <= 0.0:
+		_dustin_exit_tank(true)
+
+
+## The host destroyed the tank (fx "tank_destroy"): eject Dustin, start the R
+## cooldown and stun him for `tank_eject_stun` s (the host applies the damage).
+func on_tank_destroy() -> void:
+	if _char_id != "dustin":
+		return
+	if _tank_on:
+		_dustin_exit_tank(true)
+	_stun_left = maxf(_stun_left, dustin_tank_eject_stun)
+
+
+## The host tracked a peel slip on us (fx "peel_slip"): stun + tiny camera kick.
+func on_peel_slip() -> void:
+	_stun_left = maxf(_stun_left, BalanceScript.num("banana.peel_slip", 1.0))
+	add_camera_shake(0.3, 0.3)
+
+
+## Banana Man's stain stacks (fx "banana_stain"): 0 clears, 1..5 show that many
+## little bananas hovering over the head.
+func set_stain(n: int) -> void:
+	if n <= 0:
+		if _stain_node != null and is_instance_valid(_stain_node):
+			_stain_node.call("set_stacks", 0)
+		return
+	if _stain_node == null or not is_instance_valid(_stain_node):
+		_stain_node = BananaStainScript.new()
+		if _stain_node == null:
+			return
+		_visual.add_child(_stain_node)
+		_stain_node.position = Vector3(0.0, 2.05, 0.0)
+	_stain_node.call("set_stacks", n)
+
+
+## Per-frame tank logic: turret aim, Dustin's head at the cupola, charge/fire.
+func _tank_tick(delta: float) -> void:
+	if not _tank_on or _dustin_tank == null or not is_instance_valid(_dustin_tank):
+		return
+	if _tank_shot_cd > 0.0:
+		_tank_shot_cd = maxf(0.0, _tank_shot_cd - delta)
+	if _tank_crush_cd > 0.0:
+		_tank_crush_cd = maxf(0.0, _tank_crush_cd - delta)
+	# Turret (model +Z) and Dustin's head (-Z) both face the cursor point.
+	var from: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
+	var aim_dir: Vector3 = aim_point() - from
+	aim_dir.y = 0.0
+	if aim_dir.length() < 0.05:
+		aim_dir = _facing()
+	aim_dir = aim_dir.normalized()
+	var turret_world_yaw: float = DustinTankScript.yaw_for_dir(aim_dir)
+	var body_yaw: float = float(_dustin_tank.call("get_body_yaw"))
+	_dustin_tank.call("set_turret_yaw", wrapf(turret_world_yaw - body_yaw, -PI, PI))
+	if _tank_col != null and is_instance_valid(_tank_col):
+		_tank_col.rotation.y = body_yaw
+	_visual.rotation.y = atan2(-aim_dir.x, -aim_dir.z)
+	if _dustin != null:
+		_dustin.set_speed(0.0)
+	# Head pokes fully out of the cupola hatch (head centre is
+	# HEAD_CENTER_LOCAL_Y above the feet in character space).
+	var cupola_world: Vector3 = _dustin_tank.call("cupola_world")
+	var head_world: Vector3 = cupola_world + Vector3(0.0, DUSTIN_TANK_HEAD_LIFT, 0.0)
+	var want: Vector3 = head_world - global_position - Vector3(0.0, HEAD_CENTER_LOCAL_Y, 0.0)
+	_visual.position = want
+	# First person inside the tank starts at Dustin's head; the turret (with
+	# its barrel) is hidden for the local view so nothing blocks the screen.
+	if _first_person:
+		_pivot.position = head_world - global_position
+	_dustin_tank.call("set_first_person_view", _first_person)
+	# Crush: while the tank is actually rolling, shatter destructibles in reach.
+	if delta > 0.0 and _tank_crush_cd <= 0.0 and Vector2(velocity.x, velocity.z).length() > TANK_CRUSH_MIN_SPEED:
+		_tank_crush_cd = TANK_CRUSH_INTERVAL
+		WorldDamage.hit(self, global_position + Vector3(0.0, 0.5, 0.0), TANK_CRUSH_RADIUS, 40.0, "")
+	# Hold attack to charge. Releasing only fires a full charge — letting go
+	# early just drops the bar back to 0 without a shot.
+	var held: bool = (
+		Input.is_action_pressed("attack")
+		and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		and _stun_left <= 0.0
+		and not _ui_blocked
+		and not _pvp_locked
+		and not _pvp_dead
+	)
+	if delta > 0.0:
+		if held:
+			_tank_charge = minf(1.0, _tank_charge + delta / maxf(0.05, dustin_tank_charge_time))
+			_tank_charge_held = true
+		elif _tank_charge_held:
+			_tank_charge_held = false
+			var fired_charge: float = _tank_charge
+			_tank_charge = 0.0
+			if fired_charge >= 0.999:
+				tank_fire(1.0)
+
+
+## Fires the tank's charge shot at the cursor point. `charge` 0..1 blends
+## radius / PvE / PvP damage between the min and max balance values.
+func tank_fire(charge: float = -1.0) -> bool:
+	if not _tank_on or _tank_shot_cd > 0.0:
+		return false
+	var t: float = clampf(charge if charge >= 0.0 else _tank_charge, 0.0, 1.0)
+	var center: Vector3 = aim_point()
+	var radius: float = lerpf(dustin_tank_radius_min, dustin_tank_radius_max, t)
+	var pve: float = lerpf(dustin_tank_pve_min, dustin_tank_pve_max, t)
+	var pvp: float = lerpf(dustin_tank_pvp_min, dustin_tank_pvp_max, t)
+	DustinMissileScript.spawn_explosion(get_parent(), center, radius)
+	Sfx.play_at("sfx_fulk_slam_impact", center, 0.0, 1.0, 7.0, 32.0)
+	# PvE destructibles: one routed world hit from us (host applies it in PvP).
+	WorldDamage.hit(self, center, radius, pve, "")
+	# PvP: the host validates and clamps the damage; every client applies.
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_attack_hit") and bool(gm.call("is_active")):
+		gm.call("local_attack_hit", center, radius, pvp, "dustin_tank_shot")
+	_net_fx("tank_shot", {"p": _fx_vec(center), "r": radius})
+	_tank_shot_cd = dustin_tank_shot_cooldown
+	return true
+
+
+## Tells the host / other clients about the tank toggle. Uses the room rules
+## (`act dustin_tank`) when a match is running; the host mirrors the result as
+## fx "tank_hp" / "tank_destroy" to every client.
+func _dustin_tank_act(on: bool) -> void:
+	if not is_inside_tree():
+		return
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_dustin_tank") and bool(gm.call("is_active")):
+		gm.call("local_dustin_tank", on)
+
+
+## Dustin's Q without a running match (single player / training): three sky
+## missiles land on the cursor point and in a small ring around it, same
+## PvE numbers as the host's online missile volley.
+func _dustin_q_offline(aim_pos: Vector3) -> void:
+	var count: int = clampi(dustin_q_count, 1, 6)
+	for i in range(count):
+		var target: Vector3 = aim_pos
+		if i > 0:
+			var ang: float = TAU * float(i) / float(count)
+			target = aim_pos + Vector3(cos(ang), 0.0, sin(ang)) * dustin_q_radius
+		_spawn_dustin_q_missile(target)
+
+
+func _spawn_dustin_q_missile(target: Vector3) -> void:
+	var missile: Node3D = DustinMissileScript.new()
+	if missile == null:
+		return
+	get_parent().add_child(missile)
+	missile.global_position = target
+	missile.set("damage", dustin_q_pve)
+	missile.set("blast_radius", dustin_q_radius)
+	missile.call("launch", target)
+
+
+## Banana Man's stealth trigger: 1.5 s ghost on our own model + an "act
+## banana_stealth" rule request so the host broadcasts fx "invis" to others.
+func _banana_stealth_act() -> void:
+	_banana_stealth_left = maxf(_banana_stealth_left, banana_ult_invis)
+	_set_ghost(true)
+	if not is_inside_tree():
+		return
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("local_banana_stealth") and bool(gm.call("is_active")):
+		gm.call("local_banana_stealth")
+
+
+func _banana_tick(delta: float) -> void:
+	var ult_was_on: bool = _banana_ult_left > 0.0 or (_banana != null and bool(_banana.call("is_in_ult")))
+	if _banana_ult_left > 0.0:
+		_banana_ult_left = maxf(0.0, _banana_ult_left - delta)
+		if _banana_ult_left <= 0.0:
+			if _banana != null and bool(_banana.call("is_in_ult")):
+				_banana.call("stop_ult")
+			if _banana_overlay != null:
+				_banana_overlay.call("set_active", false)
+			_banana_recast_left = 0.0
+			_net_fx("act", {"n": "banana_ult_end"})
+	if _banana_stealth_left > 0.0:
+		_banana_stealth_left = maxf(0.0, _banana_stealth_left - delta)
+		if _banana_stealth_left <= 0.0:
+			_set_ghost(false)
+			# 1 s recast cooldown starts once the 1.5 s invisibility ends.
+			if ult_was_on and _banana_ult_left > 0.0:
+				_banana_recast_left = maxf(_banana_recast_left, banana_ult_recast_cd)
+	elif _banana_recast_left > 0.0:
+		_banana_recast_left = maxf(0.0, _banana_recast_left - delta)
+
+
+## Semi-transparent "ghost" of our own model while Banana Man is invisible:
+## duplicates each surface material as an alpha-blended override and restores
+## the originals when the 1.5 s window ends.
+const GHOST_ALPHA := 0.28
+
+
+func _set_ghost(on: bool) -> void:
+	if on == _banana_ghost_on:
+		return
+	_banana_ghost_on = on
+	if not on:
+		for entry in _banana_ghost_mats:
+			if entry is Array and entry.size() >= 2:
+				var mi0 = entry[0]
+				if is_instance_valid(mi0):
+					mi0.set_surface_override_material(int(entry[1]), null)
+		_banana_ghost_mats.clear()
+		return
+	_banana_ghost_mats.clear()
+	if _model == null:
+		return
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s in range(mi.mesh.get_surface_count()):
+			var base: Material = mi.get_active_material(s)
+			if base == null:
+				continue
+			var mat := base.duplicate() as BaseMaterial3D
+			if mat == null:
+				continue
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color = Color(mat.albedo_color.r, mat.albedo_color.g, mat.albedo_color.b, minf(mat.albedo_color.a, GHOST_ALPHA))
+			mi.set_surface_override_material(s, mat)
+			_banana_ghost_mats.append([mi, s])
+
+
+func _local_peer_id() -> int:
+	if not is_inside_tree():
+		return 0
+	var ng := get_tree().get_first_node_in_group("net_game")
+	if ng != null:
+		# Probes / stubs may sit in the group without the NetGame `_my_id`.
+		var id_var: Variant = ng.get("_my_id")
+		if id_var != null:
+			return int(id_var)
+	return 0
+
+
+## Local peel visual for single player (matches the host's fx "peel" spawn).
+func _spawn_peel_visual(pos: Vector3, owner_id: int, lifetime: float) -> Node3D:
+	if not is_inside_tree():
+		return null
+	var peel: Node3D = BananaPeelScript.new()
+	if peel == null:
+		return null
+	get_parent().add_child(peel)
+	peel.global_position = pos
+	if peel.has_method("place"):
+		peel.call("place", owner_id, lifetime)
+	return peel
 
 
 ## Banana Man's thrown banana (one per hand, emitted by the rig's release).
@@ -1281,6 +1754,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_skills(delta)
+	# Dustin's tank: turret/head aim + hold-to-charge cannon, every frame.
+	if _char_id == "dustin" and _tank_on:
+		_tank_tick(delta)
+	# Banana Man's ult window + stealth ghost timer.
+	if _char_id == "banana":
+		_banana_tick(delta)
 	# John Ma's energy (v1.3): regenerates every frame while he is active.
 	if _char_id == "john" and _john_use_energy:
 		_john_energy = minf(john_energy_max, _john_energy + john_energy_regen * delta)
@@ -1340,7 +1819,7 @@ func _physics_process(delta: float) -> void:
 	# below brings him to a stop within ~0.1 s. Action clips started with
 	# root=false keep playing while the body stays free to move.
 	var rooted := (_acting and _action_rooted) or _pvp_locked or _pvp_dead or _ui_blocked
-	if Input.is_action_just_pressed("jump") and is_on_floor() and not rooted and not flying and _stun_left <= 0.0:
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not rooted and not flying and _stun_left <= 0.0 and not _tank_on:
 		var jump_v: float = jump_velocity
 		if _fulk != null and bool(_fulk.in_ult):
 			jump_v *= fulk_ult_jump_mult
@@ -1376,6 +1855,9 @@ func _physics_process(delta: float) -> void:
 	# Cyt walks/sprints faster while his own domain ult is active.
 	if _char_id == "cyt" and _domain_active():
 		speed *= cyt_ult_speed_mult
+	# Dustin's tank drives at a fixed speed (no sprint while riding it).
+	if _char_id == "dustin" and _tank_on:
+		speed = dustin_tank_speed
 	var has_input := wish.length_squared() > 0.01
 	# Yoga's special leaves him drunk for a while: when he walks, the direction
 	# wanders inside a 90-degree cone in front of where he is facing.
@@ -1571,6 +2053,14 @@ func _try_step_up(delta: float) -> bool:
 
 
 func _face_movement(wish: Vector3, delta: float) -> void:
+	if _tank_on and _dustin_tank != null and is_instance_valid(_dustin_tank):
+		# Tank: the hull turns toward the drive direction; the turret + Dustin's
+		# head aim at the cursor in _tank_tick and must not be rotated here.
+		if wish.length_squared() >= 0.01:
+			var want_yaw: float = DustinTankScript.yaw_for_dir(wish)
+			_tank_body_yaw = lerp_angle(_tank_body_yaw, want_yaw, 1.0 - exp(-maxf(turn_speed, 0.5) * delta))
+			_dustin_tank.call("set_body_yaw", _tank_body_yaw)
+		return
 	if wish.length_squared() < 0.01:
 		return
 	# While a throw animation owns the body, keep the aimed facing locked so
@@ -1608,7 +2098,7 @@ func _drive_animation(speed: float) -> void:
 		_kaho.set_speed(speed)
 		return
 	if _dustin != null:
-		_dustin.set_speed(speed)
+		_dustin.set_speed(0.0 if _tank_on else speed)
 		return
 	if _banana != null:
 		_banana.set_speed(speed)
@@ -1702,7 +2192,9 @@ func play_attack() -> void:
 			_net_fx("act", {"n": "boatship_throw", "d": _fx_vec(aim)})
 		return
 	if _char_id == "dustin":
-		if _dustin == null:
+		if _dustin == null or _tank_on:
+			# In the tank, holding the attack button charges the cannon shot
+			# (see _tank_tick) instead of casting the sky missile.
 			return
 		# Caster: point at a spot (cursor ray must hit something solid, same
 		# rule as Fulk's super dash) and call a missile down on that spot.
@@ -1718,7 +2210,9 @@ func play_attack() -> void:
 		if _banana == null:
 			return
 		# Throws two bananas at the cursor: one from each hand, alternating
-		# which hand leads the wind-up.
+		# which hand leads the wind-up. Stealth is NOT tied to throwing —
+		# inside the ult window R is recast manually (1.5 s invis, then 1 s
+		# cooldown before the next recast).
 		var throw_from: Vector3 = global_position + Vector3(0.0, 1.05, 0.0)
 		var aim: Vector3 = aim_direction(throw_from)
 		var side: String = _banana_next_side
@@ -1833,6 +2327,54 @@ func play_special() -> void:
 			_root_for(float(BoatshipRig.SPILL_TIME))
 			_net_fx("act", {"n": "boatship_spill"})
 		return
+	if _char_id == "dustin":
+		# Q: raise the hand toward the sky and request a missile volley on the
+		# cursor point. In a match the host picks the targets and answers with
+		# fx "dustin_q_missiles"; offline we spawn the ring ourselves.
+		if _dustin == null or _tank_on:
+			return
+		var aim_pos: Vector3 = aim_point()
+		var origin: Vector3 = global_position
+		var dir: Vector3 = aim_flat_direction(origin)
+		if not bool(_dustin.call("start_signal")):
+			return
+		_turn_visual_to(dir)
+		_begin_skill("q", dustin_q_cooldown, 0.0)
+		_net_fx("act", {"n": "dustin_q"})
+		var gm_d := get_tree().get_first_node_in_group("game_mode")
+		if gm_d != null and gm_d.has_method("local_dustin_q") and bool(gm_d.call("is_active")):
+			gm_d.call("local_dustin_q", origin, dir, aim_pos)
+		else:
+			_dustin_q_offline(aim_pos)
+		return
+	if _char_id == "banana":
+		# Q: toss a banana peel toward the cursor (clamped to peel_range). In a
+		# match the host owns the peel (fx "peel" / "peel_remove" / "peel_slip").
+		if _banana == null:
+			return
+		var from: Vector3 = global_position
+		var target_pos: Vector3 = aim_point()
+		var flat: Vector3 = target_pos - from
+		flat.y = 0.0
+		if flat.length() < 0.25:
+			flat = _facing() * 0.25
+		var dist: float = flat.length()
+		if dist > banana_peel_range:
+			flat = flat / dist * banana_peel_range
+		var land: Vector3 = from + flat
+		land.y = 0.0
+		var peel_dir: Vector3 = flat.normalized()
+		if not bool(_banana.call("start_peel", peel_dir)):
+			return
+		_turn_visual_to(peel_dir)
+		_begin_skill("q", banana_peel_cooldown, 0.0)
+		_net_fx("act", {"n": "banana_peel", "d": _fx_vec(peel_dir)})
+		var gm_b := get_tree().get_first_node_in_group("game_mode")
+		if gm_b != null and gm_b.has_method("local_banana_peel") and bool(gm_b.call("is_active")):
+			gm_b.call("local_banana_peel", land)
+		else:
+			_spawn_peel_visual(land, _local_peer_id(), banana_peel_lifetime)
+		return
 	if _char_id != "cyt":
 		return
 	var aim: Vector3 = aim_flat_direction(global_position)
@@ -1849,12 +2391,28 @@ func play_special() -> void:
 func play_ult() -> void:
 	if _pvp_locked or _pvp_dead:
 		return
-	if not _skill_ready("r"):
-		return
 	if _char_id == "dustin":
-		# Local preview for now: R toggles the whole tank model at Dustin's
-		# position (no vehicle stats, movement or firing yet).
-		_dustin_toggle_tank()
+		# R toggles the tank. Leaving works even while the R timers still hold
+		# a value (the 40 s cooldown only starts once he is out).
+		if _tank_on:
+			_dustin_exit_tank(true)
+			_dustin_tank_act(false)
+			return
+		if not _skill_ready("r"):
+			return
+		if _dustin_enter_tank():
+			_dustin_tank_act(true)
+		return
+	if _char_id == "banana":
+		# Inside the 10 s ult window R is a recast button instead of going
+		# through the normal skill gate. Each recast gives banana_ult_invis
+		# (1.5 s) of invisibility; after that ends, banana_ult_recast_cd
+		# (1 s) must pass before the next recast.
+		if _banana_ult_left > 0.0 or (_banana != null and bool(_banana.call("is_in_ult"))):
+			if _banana_recast_left <= 0.0 and _banana_stealth_left <= 0.0:
+				_banana_stealth_act()
+			return
+	if not _skill_ready("r"):
 		return
 	if _char_id == "john":
 		# Energy mode (v1.3): R costs `john_energy_r` instead of its cooldown.
@@ -1907,6 +2465,22 @@ func play_ult() -> void:
 			_boat_ult_left = boatship_ult_duration
 			_boat_spin_cd = 0.0
 			_net_fx("act", {"n": "boatship_ult"})
+		return
+	if _char_id == "banana":
+		if _banana == null:
+			return
+		if _banana_ult_left > 0.0 or bool(_banana.call("is_in_ult")):
+			return
+		# Sassy stealth ult: 10 s window + x1.3 attack speed (banana_rig), a slim
+		# blue filter for the caster and 1.5 s of invisibility on activation
+		# (the host answers with fx "invis" {"id","t"} so other clients hide us).
+		_banana.call("start_ult")
+		_begin_skill("r", banana_ult_cooldown, banana_ult_duration)
+		_banana_ult_left = banana_ult_duration
+		if _banana_overlay != null:
+			_banana_overlay.call("set_active", true)
+		_net_fx("act", {"n": "banana_ult"})
+		_banana_stealth_act()
 		return
 	if _char_id != "cyt":
 		return
@@ -2321,6 +2895,14 @@ func _update_skill_hud() -> void:
 	if _char_id == "john" and _john_use_energy:
 		q_enabled = q_enabled and _john_energy >= john_energy_q
 		r_enabled = r_enabled and _john_energy >= john_energy_r
+	if _char_id == "dustin" and _tank_on:
+		# In the tank Q is disabled (charge/fire instead) and R (eject) is ready.
+		q_enabled = false
+		r_enabled = true
+	if _char_id == "banana" and (_banana_ult_left > 0.0 or (_banana != null and bool(_banana.call("is_in_ult")))):
+		# Inside the ult window R is the recast button: dim it until the
+		# invisibility window and the 1 s recast cooldown have passed.
+		r_enabled = _banana_recast_left <= 0.0 and _banana_stealth_left <= 0.0
 	_skill_hud.update_slots(
 		float(_skill_cd.get(qk, 0.0)), float(_skill_total.get(qk, 0.0)),
 		float(_skill_dur.get(qk, 0.0)), float(_skill_dur_total.get(qk, 0.0)), q_enabled,
@@ -2328,14 +2910,22 @@ func _update_skill_hud() -> void:
 		float(_skill_dur.get(rk, 0.0)), float(_skill_dur_total.get(rk, 0.0)), r_enabled,
 	)
 	if _skill_hud.has_method("update_energy"):
-		_skill_hud.call(
-			"update_energy",
-			_char_id == "john" and _john_use_energy,
-			_john_energy if _char_id == "john" else 0.0,
-			john_energy_max,
-			john_energy_q,
-			john_energy_r,
-		)
+		var energy_enabled: bool = _char_id == "john" and _john_use_energy
+		var energy_value: float = _john_energy if _char_id == "john" else 0.0
+		var energy_max: float = john_energy_max
+		var q_cost: float = john_energy_q
+		var r_cost: float = john_energy_r
+		if _char_id == "dustin" and _tank_on:
+			# Reuse the bar as the tank's health while riding it (v1.4).
+			energy_enabled = true
+			energy_value = _tank_hp
+			energy_max = dustin_tank_hp
+			q_cost = 0.0
+			r_cost = 0.0
+		_skill_hud.call("update_energy", energy_enabled, energy_value, energy_max, q_cost, r_cost)
+	if _skill_hud.has_method("update_charge"):
+		var charge_on: bool = _char_id == "dustin" and _tank_on
+		_skill_hud.call("update_charge", charge_on, _tank_charge)
 
 
 # --- Kaho: spider-bot summons ------------------------------------------------
@@ -2566,6 +3156,17 @@ func pvp_set_dead(dead: bool) -> void:
 	if dead:
 		velocity = Vector3.ZERO
 		_end_pvp_follow()
+		if _tank_on:
+			_tank_reset()
+		if _banana_ult_left > 0.0 or _banana_stealth_left > 0.0:
+			_banana_ult_left = 0.0
+			_banana_stealth_left = 0.0
+			_banana_recast_left = 0.0
+			if _banana != null and bool(_banana.call("is_in_ult")):
+				_banana.call("stop_ult")
+			if _banana_overlay != null:
+				_banana_overlay.call("set_active", false)
+			_set_ghost(false)
 
 
 ## Respawn at `pos` with a clean state. Also ends the spawn-pending hold: the

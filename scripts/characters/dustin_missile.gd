@@ -141,6 +141,15 @@ func _impact() -> void:
 
 
 func _spawn_explosion() -> void:
+	spawn_explosion(self, _target, blast_radius)
+
+
+## One-shot orange blast visual (also used by the tank cannon and the synced
+## "tank_shot" fx). Frees itself after IMPACT_FX_TIME.
+static func spawn_explosion(parent: Node, world_pos: Vector3, radius: float) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var r: float = maxf(0.2, radius)
 	var mesh := SphereMesh.new()
 	mesh.radius = 1.0
 	mesh.height = 2.0
@@ -153,12 +162,14 @@ func _spawn_explosion() -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh.material = mat
 	var fx := MeshInstance3D.new()
-	fx.name = "Explosion"
+	fx.name = "TankExplosion"
 	fx.mesh = mesh
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fx)
-	fx.position = Vector3(0.0, 0.4, 0.0)
-	fx.scale = Vector3.ONE * 0.35 * blast_radius
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(fx, "scale", Vector3.ONE * blast_radius * 1.15, IMPACT_FX_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	parent.add_child(fx)
+	fx.global_position = world_pos + Vector3(0.0, 0.4, 0.0)
+	fx.scale = Vector3.ONE * 0.35 * r
+	var tween := fx.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(fx, "scale", Vector3.ONE * r * 1.15, IMPACT_FX_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(mat, "albedo_color:a", 0.0, IMPACT_FX_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(fx.queue_free)

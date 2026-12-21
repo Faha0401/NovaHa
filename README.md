@@ -13,7 +13,7 @@
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
 
-*Seven playable characters · buildings · every car, crate and streetlight can be smashed*
+*Nine playable characters · buildings · every car, crate and streetlight can be smashed*
 
 </div>
 
@@ -35,18 +35,18 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | **Look** | Mouse |
 | **Attack** | Left click (aimed at the cursor for thrown / targeted attacks) |
 | **Special / Ultimate** | `Q` · `R` |
-| **Switch character** | `1` – `7` (Training only) |
+| **Switch character** | `1` – `9` (Training only) |
 | **First-person view** | `V` |
 | **Scoreboard / Pause** | `Tab` · `Esc` |
 
-**TRAINING** is a solo playground — every character is available with `1`–`7`. **CREATE ROOM / JOIN ROOM** starts an online match: **Battle Royale** (shrinking zone, last one standing) or **Brawl** (first to 15 eliminations). Every match starts at 100 HP; health packs restore +30 HP and respawn every 40 s.
+**TRAINING** is a solo playground — every character is available with `1`–`9`. **CREATE ROOM / JOIN ROOM** starts an online match: **Battle Royale** (shrinking zone, last one standing) or **Brawl** (first to 15 eliminations). Every match starts at 100 HP; health packs restore +30 HP and respawn every 40 s.
 
 ---
 
 ## Features
 
 - 💥 **A city block you can actually level.** Buildings A–H are pre-fractured into chunky shards with solid concrete cut faces and interior floor slabs. Hit a wall and the pieces break loose as debris while the slabs above come tumbling down. Cars, crates, benches, fences, trees, lamps and traffic lights break too — and you can walk *through* the holes you make. Invisible boundary walls keep the fight inside the block.
-- 🎭 **Seven playable characters, each with a special and an ultimate.** From a face-covered domain expansion and a cross shield to spider-bots, a giant comb spin, cola puddles and a Hulk that jumps 13 m into the air.
+- 🎭 **Nine playable characters, each with a special and an ultimate.** From a face-covered domain expansion and a cross shield to spider-bots, a giant comb spin, cola puddles, a Hulk that jumps 13 m into the air, a monster truck of a tank and a slippery banana-man duelist.
 - 🌐 **Online multiplayer.** Create a room, pick your character, ready up, and the host starts the match. The same city block also runs natively on desktop with local-room play for two players on one network.
 - 🕹️ **Built to feel good.** Custom in-game cursor, rebindable keys, mouse sensitivity, volume sliders, fullscreen, third- and first-person cameras, scoreboard, kill feed, hit markers, red damage vignette, automatic pause if the browser steals the pointer, 3 illustrated loading backgrounds with tips, and patch notes built into the title screen.
 - 🌍 **Runs where you are.** Playable in the browser and as a native desktop game (Windows, macOS, Linux).
@@ -76,10 +76,12 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | 5 | **Fulk** | Heavy ground slam | 5 s Hulk — turns green, huge jumps, cursor-targeted flying body slam |
 | 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s (beer hits ×1.5) | 4 s drunk stagger — each attack lobs two long-range beer globs aimed at the cursor (up to 20 m) that splash on contact (3 m radius, 2.5 s stun) |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
+| 8 | **Dustin** | Missile rain — raises a hand to the sky and drops up to 3 auto-aimed missiles on enemies in front of him | Calls a tank (150 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar, and only a full charge fires a cannon shot (let go early to cancel); `R` again to climb out |
+| 9 | **Banana Man** | Tosses a banana peel at the cursor — whoever steps on it slips and is stunned | 10 s sassy stealth — press `R` again during the window to turn invisible for 1.5 s (1 s cooldown between casts), +30% attack speed; every banana hit stacks a banana over the target's head (5 stacks burst) |
 
-John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short.
+John Ma is the exception: both skills run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short. Dustin's tank reuses the same bar with the tank's HP.
 
-Each character also has a normal attack tied to left click — the classics: wheel-slam, cross throw, envelope swing, spider-bot laser command, Hulk punch, beer-can hurl and comb throw.
+Each character also has a normal attack tied to left click — the classics: wheel-slam, cross throw, envelope swing, spider-bot laser command, Hulk punch, beer-can hurl and comb throw — plus a sky missile aimed at the cursor (Dustin) and a pair of alternating-hand banana throws (Banana Man).
 
 ---
 
@@ -87,7 +89,7 @@ Each character also has a normal attack tied to left click — the classics: whe
 
 | Mode | What it is |
 |---|---|
-| **Training** | Offline solo practice in the same city block. Switch characters freely (`1`–`7`), no score, no pressure. Character select appears only here. |
+| **Training** | Offline solo practice in the same city block. Switch characters freely (`1`–`9`), no score, no pressure. Character select appears only here. |
 | **Battle Royale** | Online last-man-standing. After a short grace period a shrinking ring closes in; the zone hurts outside it until one player remains (sudden death close). |
 | **Brawl** | Online deathmatch — first to 15 eliminations or highest score at 5:00. Quick respawns with brief protection. |
 
@@ -97,6 +99,11 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v1.4 — 2026-12-21**
+- **Dustin** joins the roster: his special (`Q`) raises a hand to the sky and drops up to 3 auto-aimed missiles on enemies in front of him (or at your cursor if none are in range). His ultimate (`R`) calls a 150 HP tank that blocks and crushes street props and drives slowly — hold left click to fill the red charge bar and fire only on a full charge, and press `V` to peek out of the cupola in first person; `R` again climbs out and a destroyed tank ejects him.
+- **Banana Man** joins the roster: `Q` tosses a banana peel at the cursor that trips and stuns whoever steps on it. His ultimate (`R`) opens a 10 s sassy stealth window (30% faster throws) where pressing `R` again turns him invisible for 1.5 s, with a 1 s cooldown before the next recast; each banana hit stacks a banana above the target's head and the 5th stack bursts.
+- Both newcomers are in the training character switch (`1`–`9`), the lobby picker and online rooms.
 
 **v1.3.2 — 2026-12-21**
 - Yoga: thrown beer globs now aim at your cursor (up to 20 m) instead of firing in two fixed lanes; they are bigger (0.6 m) with a 3 m splash. After drinking (`Q`), the next thrown beer hits 1.5× harder — 7.5 PvP damage instead of 5.

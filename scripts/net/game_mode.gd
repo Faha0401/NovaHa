@@ -29,6 +29,10 @@ signal local_hit_confirmed(victim_id: int, damage: float, weapon: String, killed
 signal local_damaged(amount: float, hp: float, max_hp: float)
 ## Local player's cross shield absorbed an attack.
 signal shield_blocked()
+## v1.4 Dustin tank (host): the tank's shield HP changed (hp 0 = tank gone).
+signal tank_hp_changed(peer_id: int, hp: float)
+## v1.4 Dustin tank (host): the tank was destroyed at `position` (eject + blast).
+signal tank_destroyed(peer_id: int, position: Vector3)
 
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const BalanceScript := preload("res://autoload/balance.gd")
@@ -71,6 +75,31 @@ const PROTECT_TIME := 2.0
 const PACK_HEAL := 30.0
 const PACK_RESPAWN := 20.0
 const PACK_PICK_RADIUS := 1.5
+
+# --- v1.4 abilities (Dustin Q / tank, Banana Man peel / stain / stealth) -----
+# Compiled fallbacks; _apply_balance() overrides them from dustin.* / banana.*.
+const DUSTIN_Q_RANGE := 20.0
+const DUSTIN_Q_CONE_DEG := 25.0
+const DUSTIN_Q_COUNT := 3
+const DUSTIN_Q_DELAY := 0.7
+const DUSTIN_Q_RADIUS := 1.7
+const DUSTIN_Q_PVP := 9.0
+const DUSTIN_TANK_HP := 150.0
+const DUSTIN_TANK_EJECT_DAMAGE := 18.0
+const DUSTIN_TANK_EJECT_STUN := 1.0
+const DUSTIN_TANK_EXPLODE_RADIUS := 3.0
+const DUSTIN_TANK_EXPLODE_PVP := 15.0
+const DUSTIN_TANK_PVP_MIN := 22.0
+const DUSTIN_TANK_PVP_MAX := 35.0
+const BANANA_STAIN_MAX := 5
+const BANANA_STAIN_PVP := 12.0
+const BANANA_STAIN_DECAY := 5.0
+const BANANA_PEEL_LIFETIME := 8.0
+const BANANA_PEEL_MAX := 2
+const BANANA_PEEL_RADIUS := 0.9
+const BANANA_PEEL_DAMAGE_PVP := 4.0
+const BANANA_PEEL_SLIP := 1.0
+const BANANA_ULT_INVIS := 1.5
 
 const HIT_COOLDOWN := 0.45
 
@@ -201,6 +230,40 @@ var _pack_heal: float = PACK_HEAL
 var _pack_respawn_time: float = PACK_RESPAWN
 var _hit_cooldown: float = HIT_COOLDOWN
 
+# v1.4 ability rules (host-authoritative; read in _apply_balance()).
+var _dq_range: float = DUSTIN_Q_RANGE
+var _dq_cone_deg: float = DUSTIN_Q_CONE_DEG
+var _dq_count: int = DUSTIN_Q_COUNT
+var _dq_delay: float = DUSTIN_Q_DELAY
+var _dq_radius: float = DUSTIN_Q_RADIUS
+var _dq_pvp: float = DUSTIN_Q_PVP
+var _dt_tank_hp: float = DUSTIN_TANK_HP
+var _dt_tank_eject_damage: float = DUSTIN_TANK_EJECT_DAMAGE
+var _dt_tank_eject_stun: float = DUSTIN_TANK_EJECT_STUN
+var _dt_tank_explode_radius: float = DUSTIN_TANK_EXPLODE_RADIUS
+var _dt_tank_explode_pvp: float = DUSTIN_TANK_EXPLODE_PVP
+var _dt_tank_pvp_min: float = DUSTIN_TANK_PVP_MIN
+var _dt_tank_pvp_max: float = DUSTIN_TANK_PVP_MAX
+var _bn_stain_max: int = BANANA_STAIN_MAX
+var _bn_stain_pvp: float = BANANA_STAIN_PVP
+var _bn_stain_decay: float = BANANA_STAIN_DECAY
+var _bn_peel_lifetime: float = BANANA_PEEL_LIFETIME
+var _bn_peel_max: int = BANANA_PEEL_MAX
+var _bn_peel_radius: float = BANANA_PEEL_RADIUS
+var _bn_peel_damage_pvp: float = BANANA_PEEL_DAMAGE_PVP
+var _bn_peel_slip: float = BANANA_PEEL_SLIP
+var _bn_ult_invis: float = BANANA_ULT_INVIS
+
+# v1.4 host state: pending Dustin Q missile strikes, active tanks, Banana Man
+# stain stacks (keyed by attacker) and peels.
+var _dustin_pending: Array = []
+var _tank_active := {}
+var _tank_hp := {}
+var _stain_victim := {}
+var _stain_stacks := {}
+var _stain_last := {}
+var _peels: Array = []
+
 ## Reads the tunable match rules from res://config/balance.json (falling back
 ## to the constants above). Called once in _ready().
 func _apply_balance() -> void:
@@ -218,6 +281,29 @@ func _apply_balance() -> void:
 	_pack_heal = maxf(0.0, BalanceScript.num("pvp.pack_heal", PACK_HEAL))
 	_pack_respawn_time = maxf(0.0, BalanceScript.num("pvp.pack_respawn", PACK_RESPAWN))
 	_hit_cooldown = clampf(BalanceScript.num("pvp.hit_cooldown", HIT_COOLDOWN), 0.0, 5.0)
+	# v1.4 abilities (Dustin + Banana Man); defaults match the constants above.
+	_dq_range = clampf(BalanceScript.num("dustin.q_range", DUSTIN_Q_RANGE), 1.0, 60.0)
+	_dq_cone_deg = clampf(BalanceScript.num("dustin.q_cone_deg", DUSTIN_Q_CONE_DEG), 1.0, 90.0)
+	_dq_count = clampi(BalanceScript.integer("dustin.q_count", DUSTIN_Q_COUNT), 1, 12)
+	_dq_delay = clampf(BalanceScript.num("dustin.q_delay", DUSTIN_Q_DELAY), 0.0, 5.0)
+	_dq_radius = clampf(BalanceScript.num("dustin.q_radius", DUSTIN_Q_RADIUS), 0.2, 6.0)
+	_dq_pvp = maxf(0.0, BalanceScript.num("dustin.q_pvp", DUSTIN_Q_PVP))
+	_dt_tank_hp = maxf(1.0, BalanceScript.num("dustin.tank_hp", DUSTIN_TANK_HP))
+	_dt_tank_eject_damage = maxf(0.0, BalanceScript.num("dustin.tank_eject_damage", DUSTIN_TANK_EJECT_DAMAGE))
+	_dt_tank_eject_stun = clampf(BalanceScript.num("dustin.tank_eject_stun", DUSTIN_TANK_EJECT_STUN), 0.0, 10.0)
+	_dt_tank_explode_radius = clampf(BalanceScript.num("dustin.tank_explode_radius", DUSTIN_TANK_EXPLODE_RADIUS), 0.5, 12.0)
+	_dt_tank_explode_pvp = maxf(0.0, BalanceScript.num("dustin.tank_explode_pvp", DUSTIN_TANK_EXPLODE_PVP))
+	_dt_tank_pvp_min = maxf(0.0, BalanceScript.num("dustin.tank_pvp_min", DUSTIN_TANK_PVP_MIN))
+	_dt_tank_pvp_max = maxf(_dt_tank_pvp_min, BalanceScript.num("dustin.tank_pvp_max", DUSTIN_TANK_PVP_MAX))
+	_bn_stain_max = clampi(BalanceScript.integer("banana.stain_max", BANANA_STAIN_MAX), 1, 20)
+	_bn_stain_pvp = maxf(0.0, BalanceScript.num("banana.stain_pvp", BANANA_STAIN_PVP))
+	_bn_stain_decay = clampf(BalanceScript.num("banana.stain_decay", BANANA_STAIN_DECAY), 0.2, 60.0)
+	_bn_peel_lifetime = clampf(BalanceScript.num("banana.peel_lifetime", BANANA_PEEL_LIFETIME), 0.5, 60.0)
+	_bn_peel_max = clampi(BalanceScript.integer("banana.peel_max", BANANA_PEEL_MAX), 1, 12)
+	_bn_peel_radius = clampf(BalanceScript.num("banana.peel_radius", BANANA_PEEL_RADIUS), 0.2, 5.0)
+	_bn_peel_damage_pvp = maxf(0.0, BalanceScript.num("banana.peel_damage_pvp", BANANA_PEEL_DAMAGE_PVP))
+	_bn_peel_slip = clampf(BalanceScript.num("banana.peel_slip", BANANA_PEEL_SLIP), 0.0, 10.0)
+	_bn_ult_invis = clampf(BalanceScript.num("banana.ult_invis", BANANA_ULT_INVIS), 0.0, 10.0)
 	_zone_radius = _zone_start_radius
 	_zone_from_radius = _zone_start_radius
 	_zone_to_radius = _zone_start_radius
@@ -522,14 +608,83 @@ func return_to_menu() -> void:
 	_go_title()
 
 
+# ------------------------------------------------- v1.4 ability actions
+# Public contract (ability code calls these; host-authoritative):
+#   act({"n": "dustin_q", "p": origin, "d": aim_dir, "a": aim_point})
+#   act({"n": "dustin_tank", "on": true | false})
+#   act({"n": "banana_peel", "p": land_point})
+#   act({"n": "banana_stealth", "t": optional_seconds})
+# The host applies the rule locally; clients forward the same payload to the
+# host as a "game" message with k = "act".
+func act(payload: Dictionary) -> void:
+	if not _active or _state != "active":
+		return
+	var action_name := str(payload.get("n", ""))
+	if action_name == "":
+		return
+	var data: Dictionary = payload.duplicate(true)
+	data.erase("k")
+	for key in ["p", "d", "a"]:
+		if data.has(key) and data[key] is Vector3:
+			var v: Vector3 = data[key]
+			data[key] = [v.x, v.y, v.z]
+	data["n"] = action_name
+	if _is_host:
+		_host_handle_act(_local_id, data)
+		return
+	data["k"] = "act"
+	NetSession.send_game(data)
+
+
+func local_action(payload: Dictionary) -> void:
+	act(payload)
+
+
+## Dustin Q: launch up to dustin.q_count missiles at enemies inside the aim
+## cone, then the stream fires the rest at the aim point. `origin` is the
+## caster's position, `aim_dir` the flat throw direction, `aim_point` the
+## landing spot of the stream.
+func local_dustin_q(origin: Vector3, aim_dir: Vector3, aim_point: Vector3) -> void:
+	act({"n": "dustin_q", "p": origin, "d": aim_dir, "a": aim_point})
+
+
+## Dustin tank: activate (true) / eject early (false).
+func local_dustin_tank(on: bool) -> void:
+	act({"n": "dustin_tank", "on": on})
+
+
+## Banana Man: leave a peel where the tossed banana lands.
+func local_banana_peel(land_point: Vector3) -> void:
+	act({"n": "banana_peel", "p": land_point})
+
+
+## Banana Man ult: stealth window broadcast (t < 0 = use banana.ult_invis).
+func local_banana_stealth(t: float = -1.0) -> void:
+	var data := {"n": "banana_stealth"}
+	if t >= 0.0:
+		data["t"] = t
+	act(data)
+
+
 # ------------------------------------------------- hit/stun/shield requests
+
+## v1.4: PvP damage for one weapon. "dustin_tank_shot" is the one weapon whose
+## client-sent damage scales with the tank cannon charge; it is clamped to the
+## balance min..max. Every other weapon uses the pvp.damage table.
+func _v14_damage_for(weapon: String, sent: float) -> float:
+	if weapon == "dustin_tank_shot":
+		if sent <= 0.0:
+			sent = _dt_tank_pvp_min
+		return clampf(sent, _dt_tank_pvp_min, _dt_tank_pvp_max)
+	return pvp_damage(weapon, sent)
+
 
 ## Called by local attack scripts through WorldDamage (see world_damage.gd).
 ## `center`/`radius` are the world-space hit sphere, `damage` the PvP damage.
 func local_attack_hit(center: Vector3, radius: float, damage: float, weapon: String) -> void:
 	if not _active or _state != "active" or not is_alive(_local_id):
 		return
-	var dmg: float = pvp_damage(weapon, damage)
+	var dmg: float = _v14_damage_for(weapon, damage)
 	if dmg <= 0.0:
 		return
 	if _is_host:
@@ -554,7 +709,7 @@ func local_attack_hit(center: Vector3, radius: float, damage: float, weapon: Str
 func local_laser_hit(origin: Vector3, direction: Vector3, length: float, damage: float, weapon: String, action_id: int = 0) -> void:
 	if not _active or _state != "active" or not is_alive(_local_id):
 		return
-	var dmg: float = pvp_damage(weapon, damage)
+	var dmg: float = _v14_damage_for(weapon, damage)
 	if dmg <= 0.0:
 		return
 	if action_id <= 0:
@@ -592,7 +747,7 @@ func next_action_id() -> int:
 func local_sweep_hit(from: Vector3, to: Vector3, radius: float, damage: float, weapon: String, action_id: int = 0, damage_mult: float = 1.0) -> void:
 	if not _active or _state != "active" or not is_alive(_local_id):
 		return
-	var dmg: float = pvp_damage(weapon, damage) * maxf(0.0, damage_mult)
+	var dmg: float = _v14_damage_for(weapon, damage) * maxf(0.0, damage_mult)
 	if dmg <= 0.0:
 		return
 	if action_id <= 0:
@@ -861,6 +1016,22 @@ func _remove_player(id: int) -> void:
 	_stun_seen = kept_seen
 	if _spectate_id == id:
 		_spectate_id = 0
+	# v1.4 abilities owned by / targeting the leaver.
+	var kept_pending: Array = []
+	for e in _dustin_pending:
+		if int(e.get("owner", 0)) != id:
+			kept_pending.append(e)
+	_dustin_pending = kept_pending
+	_tank_active.erase(id)
+	_tank_hp.erase(id)
+	var kept_peels: Array = []
+	for pe in _peels:
+		if int(pe.get("owner", 0)) == id:
+			_v14_fx("peel_remove", {"p": _v14_arr(pe.get("p", Vector3.ZERO)), "id": id})
+			continue
+		kept_peels.append(pe)
+	_peels = kept_peels
+	_v14_on_player_killed(id)
 
 
 func _go_title() -> void:
@@ -927,6 +1098,14 @@ func _host_begin_match() -> void:
 	_pos_hist.clear()
 	_stun_seen.clear()
 	_puddles.clear()
+	# v1.4 ability state is per match.
+	_dustin_pending.clear()
+	_tank_active.clear()
+	_tank_hp.clear()
+	_stain_victim.clear()
+	_stain_stacks.clear()
+	_stain_last.clear()
+	_peels.clear()
 	_pack_active.clear()
 	_pack_respawn.clear()
 	for i in range(PACK_POINTS.size()):
@@ -1054,6 +1233,7 @@ func _host_update(delta: float) -> void:
 		_host_update_timers(delta)
 		_host_update_puddles()
 		_host_update_packs(delta)
+		_host_update_v14()
 		_host_check_end()
 	_tick_accum += delta
 	if _tick_accum >= TICK_INTERVAL:
@@ -1733,6 +1913,12 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 				# on_local_shield_blocked() already emits shield_blocked once.
 				on_local_shield_blocked()
 			return
+	# v1.4 Dustin tank soaks incoming player damage instead of the pilot's HP
+	# (zone and self-inflicted damage still hit HP). The tank's own eject/blast
+	# goes through attacker 0 after the tank is already gone.
+	if attacker_id != victim and attacker_id != 0 and weapon != "zone" and bool(_tank_active.get(victim, false)):
+		_host_tank_absorb(victim, damage)
+		return
 	var hp: float = maxf(0.0, float(_hp.get(victim, _max_hp)) - damage)
 	_set_hp(victim, hp)
 	var killed: bool = hp <= 0.0
@@ -1746,6 +1932,9 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 		_broadcast({"k": "hc", "a": attacker_id, "v": victim, "d": damage, "w": weapon, "kl": 1 if killed else 0})
 	if killed:
 		_host_kill(victim, attacker_id, weapon)
+		_v14_on_player_killed(victim)
+	else:
+		_v14_on_player_damaged(victim, attacker_id, weapon)
 
 
 func shield_blocked_emit() -> void:
@@ -1778,6 +1967,7 @@ func _host_kill(victim: int, attacker_id: int, weapon: String) -> void:
 
 func _host_respawn(id: int) -> void:
 	_alive[id] = true
+	_v14_on_player_killed(id)
 	_hp[id] = _max_hp
 	_prot_left[id] = _protect_time
 	_respawn_left[id] = 0.0
@@ -1914,6 +2104,339 @@ func _host_update_puddles() -> void:
 
 func _host_set_stun(id: int, seconds: float) -> void:
 	_set_stun(id, maxf(0.0, seconds))
+
+
+# ---------------------------------------------------- v1.4 host ability rules
+
+## Host: apply one ability action payload from `caster`.
+func _host_handle_act(caster: int, data: Dictionary) -> void:
+	if not is_alive(caster):
+		return
+	match str(data.get("n", "")):
+		"dustin_q":
+			_host_act_dustin_q(caster, data)
+		"dustin_tank":
+			_host_act_dustin_tank(caster, bool(data.get("on", false)))
+		"banana_peel":
+			_host_act_banana_peel(caster, data)
+		"banana_stealth":
+			_host_act_banana_stealth(caster, data)
+
+
+## Vector3 from a Vector3 or [x, y, z] payload field (null when malformed).
+func _v14_vec3(v: Variant) -> Variant:
+	if v is Vector3:
+		return v
+	if v is Array and (v as Array).size() >= 3:
+		var a: Array = v
+		return Vector3(float(a[0]), float(a[1]), float(a[2]))
+	return null
+
+
+func _v14_arr(v: Variant) -> Array:
+	if v is Vector3:
+		var p: Vector3 = v
+		return [p.x, p.y, p.z]
+	return [0.0, 0.0, 0.0]
+
+
+## Host: broadcast an ability fx to the room and echo it to the host's own
+## client the same way a remote client receives it (NetGame._apply_fx).
+func _v14_fx(kind: String, data: Dictionary) -> void:
+	if not _is_host:
+		return
+	_broadcast({"k": "fx", "f": kind, "a": data})
+	if _net_game != null and is_instance_valid(_net_game) and _net_game.has_method("_apply_fx"):
+		_net_game.call("_apply_fx", _local_id, kind, data)
+
+
+## Host: Dustin Q — pick up to dustin.q_count enemies inside the aim cone (in
+## range, nearest first); remaining missiles fall on the aim point (or a ring
+## around it). Missiles land dustin.q_delay seconds later.
+func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
+	var pv: Variant = _v14_vec3(data.get("p", null))
+	if not (pv is Vector3):
+		return
+	var origin: Vector3 = pv
+	if not _request_origin_ok(caster, origin):
+		return
+	var aim_dir := Vector3.ZERO
+	var dv: Variant = _v14_vec3(data.get("d", null))
+	if dv is Vector3:
+		aim_dir = Vector3((dv as Vector3).x, 0.0, (dv as Vector3).z)
+	var av: Variant = _v14_vec3(data.get("a", null))
+	if aim_dir.length() < 0.001 and av is Vector3:
+		aim_dir = Vector3((av as Vector3).x - origin.x, 0.0, (av as Vector3).z - origin.z)
+	if aim_dir.length() < 0.001:
+		aim_dir = Vector3.FORWARD
+	aim_dir = aim_dir.normalized()
+	var aim_point := origin + aim_dir * minf(_dq_range * 0.5, 10.0)
+	if av is Vector3:
+		var ap: Vector3 = av
+		var cl: Vector2 = _clamp_to_walk(ap.x, ap.z)
+		aim_point = Vector3(cl.x, clampf(ap.y, 0.0, 3.0), cl.y)
+	var cos_cone: float = cos(deg_to_rad(_dq_cone_deg))
+	var cands: Array = []
+	for id in _all_ids():
+		if id == caster or not is_alive(id):
+			continue
+		var posv: Variant = _peer_position(id)
+		if not (posv is Vector3):
+			continue
+		var v: Vector3 = posv
+		var flat := Vector3(v.x - origin.x, 0.0, v.z - origin.z)
+		var dist: float = flat.length()
+		if dist > _dq_range:
+			continue
+		if dist > 0.05 and flat.normalized().dot(aim_dir) < cos_cone:
+			continue
+		cands.append({"d": dist, "p": v})
+	cands.sort_custom(func(x, y): return float(x["d"]) < float(y["d"]))
+	var points: Array = []
+	var take: int = mini(_dq_count, cands.size())
+	for i in range(take):
+		points.append(cands[i]["p"])
+	for k in range(take, _dq_count):
+		# Stream fallback: ring around the aim point (dust on the ground).
+		var ang: float = TAU * float(k) / float(maxi(1, _dq_count)) + 0.5
+		var off := Vector3(cos(ang), 0.0, sin(ang)) * 0.9
+		var cl2: Vector2 = _clamp_to_walk(aim_point.x + off.x, aim_point.z + off.z)
+		points.append(Vector3(cl2.x, aim_point.y, cl2.y))
+	if points.is_empty():
+		return
+	while _dustin_pending.size() >= 64:
+		_dustin_pending.pop_front()
+	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "radius": _dq_radius, "damage": _dq_pvp})
+	var ts: Array = []
+	for pt in points:
+		ts.append(_v14_arr(pt))
+	_v14_fx("dustin_q_missiles", {"ts": ts, "id": caster})
+
+
+## Host: apply the missile strikes that are due this tick.
+func _host_q_land(entry: Dictionary) -> void:
+	var owner_id: int = int(entry.get("owner", 0))
+	var radius: float = float(entry.get("radius", 1.0))
+	var damage: float = float(entry.get("damage", 0.0))
+	if damage <= 0.0:
+		return
+	for pt in entry.get("pts", []):
+		if _state != "active":
+			return
+		var p: Vector3 = pt
+		for id in _all_ids():
+			if id == owner_id or not is_alive(id):
+				continue
+			if not _point_hits_player(id, p, radius):
+				continue
+			_host_player_damage(id, damage, owner_id, "dustin_q")
+
+
+## Host: Dustin tank on/off. Turning the tank on fills its shield HP; turning
+## it off is the pilot's early eject (no eject damage, no stun, no blast).
+func _host_act_dustin_tank(caster: int, on: bool) -> void:
+	if on:
+		_tank_active[caster] = true
+		_tank_hp[caster] = _dt_tank_hp
+		_v14_tank_fx(caster, _dt_tank_hp)
+	else:
+		if _tank_active.has(caster) or _tank_hp.has(caster):
+			_tank_active.erase(caster)
+			_tank_hp.erase(caster)
+			_v14_tank_fx(caster, 0.0)
+
+
+func _v14_tank_fx(id: int, hp: float) -> void:
+	_v14_fx("tank_hp", {"id": id, "hp": hp})
+	tank_hp_changed.emit(id, hp)
+
+
+## Host: player damage is absorbed by the victim's active Dustin tank.
+func _host_tank_absorb(victim: int, damage: float) -> void:
+	var hp: float = maxf(0.0, float(_tank_hp.get(victim, 0.0)) - damage)
+	if hp > 0.0:
+		_tank_hp[victim] = hp
+		_v14_tank_fx(victim, hp)
+		return
+	_host_destroy_tank(victim)
+
+
+## Host: the tank breaks — the pilot is ejected (own damage + stun) and the
+## explosion hurts the other players around the tank.
+func _host_destroy_tank(id: int) -> void:
+	_tank_active.erase(id)
+	_tank_hp.erase(id)
+	var pos := Vector3.ZERO
+	var pv: Variant = _peer_position(id)
+	if pv is Vector3:
+		pos = pv
+	_v14_tank_fx(id, 0.0)
+	_v14_fx("tank_destroy", {"id": id, "p": _v14_arr(pos)})
+	tank_destroyed.emit(id, pos)
+	_host_set_stun(id, maxf(float(_stun_left.get(id, 0.0)), _dt_tank_eject_stun))
+	if _dt_tank_eject_damage > 0.0:
+		_host_player_damage(id, _dt_tank_eject_damage, 0, "dustin_tank_eject")
+	for other in _all_ids():
+		if other == id or not is_alive(other):
+			continue
+		var opv: Variant = _peer_position(other)
+		if not (opv is Vector3):
+			continue
+		var op: Vector3 = opv
+		var dx: float = op.x - pos.x
+		var dz: float = op.z - pos.z
+		if dx * dx + dz * dz <= _dt_tank_explode_radius * _dt_tank_explode_radius and absf(op.y - pos.y) <= 2.0:
+			_host_player_damage(other, _dt_tank_explode_pvp, id, "dustin_tank_explode")
+
+
+## Host: Banana Man peel — up to banana.peel_max per owner (oldest is replaced
+## and removed from every client through "peel_remove").
+func _host_act_banana_peel(caster: int, data: Dictionary) -> void:
+	var pv: Variant = _v14_vec3(data.get("p", null))
+	if not (pv is Vector3):
+		return
+	var p: Vector3 = pv
+	if not is_finite(p.x) or not is_finite(p.z):
+		return
+	var cl: Vector2 = _clamp_to_walk(p.x, p.z)
+	var py: float = clampf(p.y, 0.0, 5.0) if is_finite(p.y) else 0.0
+	var pos := Vector3(cl.x, py, cl.y)
+	# Per-owner cap: drop the owner's oldest peel first.
+	var owner_count := 0
+	for pe in _peels:
+		if int(pe.get("owner", 0)) == caster:
+			owner_count += 1
+	while owner_count >= _bn_peel_max:
+		var first_idx := -1
+		for i in range(_peels.size()):
+			if int(_peels[i].get("owner", 0)) == caster:
+				first_idx = i
+				break
+		if first_idx < 0:
+			break
+		var old_peel: Dictionary = _peels[first_idx]
+		_peels.remove_at(first_idx)
+		owner_count -= 1
+		_v14_fx("peel_remove", {"p": _v14_arr(old_peel.get("p", Vector3.ZERO)), "id": caster})
+	_peels.append({"p": pos, "owner": caster, "expire": _match_time + _bn_peel_lifetime})
+	_v14_fx("peel", {"p": _v14_arr(pos), "id": caster, "t": _bn_peel_lifetime})
+
+
+## Host: Banana Man stealth — rebroadcast to every client ("invis"; t = 0 ends).
+func _host_act_banana_stealth(caster: int, data: Dictionary) -> void:
+	var t: float = _bn_ult_invis
+	if data.has("t"):
+		t = clampf(float(data.get("t", 0.0)), 0.0, 10.0)
+	_v14_fx("invis", {"id": caster, "t": t})
+
+
+## Host: one stain stack on `victim` for `attacker_id` (weapon banana_throw).
+## Switching targets clears the previous target's stacks; the max-th stack
+## bursts for banana.stain_pvp bonus damage and resets the stacks.
+func _v14_on_player_damaged(victim: int, attacker_id: int, weapon: String) -> void:
+	if not _is_host or weapon != "banana_throw" or attacker_id == 0 or attacker_id == victim:
+		return
+	if not is_alive(victim):
+		return
+	var old_victim: int = int(_stain_victim.get(attacker_id, 0))
+	var old_stacks: int = int(_stain_stacks.get(attacker_id, 0))
+	if old_victim != victim:
+		if old_victim != 0 and old_stacks > 0:
+			_v14_fx("banana_stain", {"id": old_victim, "n": 0})
+		old_stacks = 0
+	var stacks: int = old_stacks + 1
+	_stain_victim[attacker_id] = victim
+	_stain_stacks[attacker_id] = stacks
+	_stain_last[attacker_id] = _match_time
+	_v14_fx("banana_stain", {"id": victim, "n": stacks})
+	if stacks >= _bn_stain_max:
+		# Burst: bonus damage once and reset the stacks.
+		_stain_victim.erase(attacker_id)
+		_stain_stacks.erase(attacker_id)
+		_stain_last.erase(attacker_id)
+		if _bn_stain_pvp > 0.0:
+			_host_player_damage(victim, _bn_stain_pvp, attacker_id, "banana_stain_burst")
+		_v14_fx("banana_stain", {"id": victim, "n": 0})
+
+
+func _v14_clear_stain_attacker(attacker: int) -> void:
+	var v: int = int(_stain_victim.get(attacker, 0))
+	var n: int = int(_stain_stacks.get(attacker, 0))
+	_stain_victim.erase(attacker)
+	_stain_stacks.erase(attacker)
+	_stain_last.erase(attacker)
+	if n > 0 and v != 0:
+		_v14_fx("banana_stain", {"id": v, "n": 0})
+
+
+## Host: drop every stain stack where `victim` is the victim or the attacker
+## (death, respawn, leaving the room).
+func _v14_on_player_killed(victim: int) -> void:
+	if not _is_host:
+		return
+	for attacker in _stain_stacks.keys():
+		if int(attacker) == victim or int(_stain_victim.get(attacker, 0)) == victim:
+			_v14_clear_stain_attacker(int(attacker))
+
+
+## Host: per-tick v1.4 processing — due Dustin Q missile strikes, stain decay,
+## peel slips / peel expiry.
+func _host_update_v14() -> void:
+	# Dustin Q: missiles that reached their impact time land now.
+	if not _dustin_pending.is_empty():
+		var due: Array = []
+		var keep: Array = []
+		for e in _dustin_pending:
+			if _match_time >= float(e.get("at", 0.0)):
+				due.append(e)
+			else:
+				keep.append(e)
+		_dustin_pending = keep
+		for e in due:
+			if _state != "active":
+				break
+			_host_q_land(e)
+	# Banana stain stacks decay after banana.stain_decay seconds.
+	if not _stain_stacks.is_empty():
+		for attacker in _stain_stacks.keys():
+			if int(_stain_stacks.get(attacker, 0)) <= 0:
+				continue
+			if _match_time - float(_stain_last.get(attacker, 0.0)) >= _bn_stain_decay:
+				_v14_clear_stain_attacker(int(attacker))
+	# Banana peels: slip the first non-owner alive player in range, or expire.
+	if not _peels.is_empty():
+		var alive_peels: Array = []
+		for pe in _peels:
+			if _state != "active":
+				alive_peels.append(pe)
+				continue
+			var pe_d: Dictionary = pe
+			if _match_time > float(pe_d.get("expire", 0.0)):
+				continue
+			var pos: Vector3 = pe_d.get("p", Vector3.ZERO)
+			var owner_id: int = int(pe_d.get("owner", 0))
+			var slipped := false
+			for id in _all_ids():
+				if id == owner_id or not is_alive(id):
+					continue
+				var pv: Variant = _peer_position(id)
+				if not (pv is Vector3):
+					continue
+				var pp: Vector3 = pv
+				var dx: float = pp.x - pos.x
+				var dz: float = pp.z - pos.z
+				if dx * dx + dz * dz > _bn_peel_radius * _bn_peel_radius or absf(pp.y - pos.y) > 2.0:
+					continue
+				_host_set_stun(id, maxf(float(_stun_left.get(id, 0.0)), _bn_peel_slip))
+				if _bn_peel_damage_pvp > 0.0:
+					_host_player_damage(id, _bn_peel_damage_pvp, owner_id, "banana_peel")
+				_v14_fx("peel_slip", {"p": _v14_arr(pos), "id": id})
+				_host_broadcast_tick()
+				slipped = true
+				break
+			if not slipped:
+				alive_peels.append(pe_d)
+		_peels = alive_peels
 
 
 # --------------------------------------------------------------- match end
@@ -2139,6 +2662,10 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				_broadcast({"k": "end", "res": _result})
 			else:
 				_host_broadcast_tick()
+				# v1.4: re-send tank HP so a (re)loading client has the HUD state.
+				for tid in _tank_active.keys():
+					if is_alive(int(tid)):
+						_v14_fx("tank_hp", {"id": int(tid), "hp": float(_tank_hp.get(tid, 0.0))})
 			return
 		# Loading barrier: clients report when their scene is ready. Accepted
 		# during the countdown (before "active").
@@ -2163,7 +2690,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				var radius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
 				var dmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
 				var wname := str(data.get("w", ""))
-				_queue_hit({"kind": "hit", "from": from_id, "c": center, "r": radius, "d": pvp_damage(wname, dmg), "w": wname})
+				_queue_hit({"kind": "hit", "from": from_id, "c": center, "r": radius, "d": _v14_damage_for(wname, dmg), "w": wname})
 			"hsw":
 				# Swept hit report (local_sweep_hit): segment f -> t, radius r,
 				# action id a (dedupe: attacker, action, target), lag-comp echo
@@ -2181,7 +2708,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				var sradius: float = clampf(float(data.get("r", 1.0)), 0.1, 8.0)
 				var sdmg: float = clampf(float(data.get("d", 0.0)), 0.0, 500.0)
 				var sw := str(data.get("w", ""))
-				var sdmg2: float = pvp_damage(sw, sdmg)
+				var sdmg2: float = _v14_damage_for(sw, sdmg)
 				if sdmg2 <= 0.0:
 					return
 				_queue_hit({"kind": "sweep", "from": from_id, "a": int(data.get("a", 0)), "f": from_pt, "t": to_pt, "r": sradius, "d": sdmg2, "w": sw, "rew": _rewind_for(data)})
@@ -2199,7 +2726,7 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				var length: float = clampf(float(data.get("l", 60.0)), 1.0, 120.0)
 				var ldam: float = clampf(float(data.get("dam", 0.0)), 0.0, 500.0)
 				var lw := str(data.get("w", "kaho_laser"))
-				var ldmg: float = pvp_damage(lw, ldam)
+				var ldmg: float = _v14_damage_for(lw, ldam)
 				if ldmg <= 0.0:
 					return
 				_queue_hit({"kind": "laser", "from": from_id, "a": int(data.get("a", 0)), "o": origin, "dir": dir, "l": length, "d": ldmg, "w": lw, "rew": _rewind_for(data)})
@@ -2222,6 +2749,11 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 							_host_apply_splash_stun(from_id, sc, srad, ssec, suid)
 						else:
 							_host_apply_puddle(from_id, sc, srad, ssec, suid)
+			"act":
+				# v1.4 abilities (Dustin Q / tank, Banana Man peel / stealth):
+				# validated and applied by the host.
+				if is_alive(from_id):
+					_host_handle_act(from_id, data)
 		return
 	# Clients: only the host is authoritative for match state and events.
 	if from_id != _host_id:

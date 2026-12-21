@@ -19,6 +19,10 @@ const ATTACK_TIME := 0.60
 const CAST_RAISE_END := 0.14
 const CAST_RELEASE := 0.22
 const CAST_HOLD_END := 0.34
+## Q signal gesture: raises the right hand 45 degrees toward the sky.
+const SIGNAL_TIME := 0.50
+const SIGNAL_RAISE_END := 0.12
+const SIGNAL_HOLD_END := 0.30
 
 const BONE_SUFFIXES: Array = [
 	"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
@@ -64,6 +68,7 @@ var _phase: float = 0.0
 var _cast_time: float = -1.0
 var _cast_released: bool = false
 var _cast_target: Vector3 = Vector3.ZERO
+var _signal_time: float = -1.0
 ## Direction from the shoulder to the aim point, expressed in character space
 ## (x right, y up, -z front).
 var _cast_dir: Vector3 = Vector3(0.0, 0.0, -1.0)
@@ -134,7 +139,7 @@ func set_speed(speed: float) -> void:
 ## Start the pointing cast toward `target_world` (the ground spot the cursor
 ## picked). Returns false while a cast is still playing.
 func start_point(target_world: Vector3) -> bool:
-	if _cast_time >= 0.0:
+	if _cast_time >= 0.0 or _signal_time >= 0.0:
 		return false
 	_cast_time = 0.0
 	_cast_released = false
@@ -148,8 +153,17 @@ func start_point(target_world: Vector3) -> bool:
 	return true
 
 
+## Q: raise the right hand 45 degrees toward the sky (calls the missile strike).
+## Returns false while another gesture is still playing.
+func start_signal() -> bool:
+	if _cast_time >= 0.0 or _signal_time >= 0.0:
+		return false
+	_signal_time = 0.0
+	return true
+
+
 func is_casting() -> bool:
-	return _cast_time >= 0.0
+	return _cast_time >= 0.0 or _signal_time >= 0.0
 
 
 # --- timers -----------------------------------------------------------------
@@ -166,6 +180,11 @@ func _advance(delta: float) -> void:
 			_cast_time = -1.0
 			_cast_released = false
 
+	if _signal_time >= 0.0:
+		_signal_time += delta
+		if _signal_time >= SIGNAL_TIME:
+			_signal_time = -1.0
+
 	var moving: bool = _speed > 0.15
 	if moving:
 		_phase += delta * TAU * clampf(_speed / 2.0, 1.2, 3.6)
@@ -179,6 +198,9 @@ func _pose() -> void:
 	_skel.reset_bone_poses()
 	if _hips_idx >= 0:
 		_skel.set_bone_pose_position(_hips_idx, _hips_rest_pos)
+	if _signal_time >= 0.0:
+		_pose_signal()
+		return
 	if _cast_time >= 0.0:
 		_pose_cast()
 		return
@@ -279,6 +301,41 @@ func _pose_cast() -> void:
 	dir = dir.normalized()
 	var point_target: Vector3 = _sh_r_char + dir * (_arm_len * 0.97)
 	_pose_arm("Right", IDLE_HAND_R.lerp(point_target, w), IDLE_ELBOW_R.lerp(POINT_ELBOW_R, w))
+	_pose_arm("Left", IDLE_HAND_L.lerp(HIP_HAND_L, w), IDLE_ELBOW_L.lerp(HIP_ELBOW_L, w))
+
+
+## Q signal: right arm raised 45 degrees toward the sky, chest puffed, left
+## hand on the hip; settles back over SIGNAL_TIME.
+func _pose_signal() -> void:
+	var t: float = _signal_time
+	var w: float = 0.0
+	if t < SIGNAL_RAISE_END:
+		w = _smooth(clampf(t / SIGNAL_RAISE_END, 0.0, 1.0))
+	elif t < SIGNAL_HOLD_END:
+		w = 1.0
+	else:
+		w = 1.0 - _smooth(clampf((t - SIGNAL_HOLD_END) / maxf(0.01, SIGNAL_TIME - SIGNAL_HOLD_END), 0.0, 1.0))
+
+	if _speed > 0.15:
+		_pose_march_legs(sin(_phase))
+	else:
+		_set_rot("LeftUpLeg", PB.axis_delta(4.0, -7.0, 0.0))
+		_set_rot("RightUpLeg", PB.axis_delta(-4.0, 7.0, 0.0))
+		_set_rot("LeftLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+		_set_rot("RightLeg", PB.axis_delta(-6.0, 0.0, 0.0))
+
+	# Chest pushed out, slight backward lean, head tilted up at the sky.
+	var lean: float = -5.0 * w
+	_set_rot("Spine", PB.axis_delta(lean * 0.5, -3.0 * w, 0.0))
+	_set_rot("Spine1", PB.axis_delta(lean * 0.3, -2.0 * w, 0.0))
+	_set_rot("Spine2", PB.axis_delta(lean * 0.2, 0.0, 0.0))
+	_set_rot("Neck", PB.axis_delta(lean * 0.35 + 4.0 * w, 0.0, 0.0))
+	_set_rot("Head", PB.axis_delta(lean * 0.35 + 8.0 * w, 0.0, 0.0))
+
+	# Right arm up at 45 degrees toward the sky (a little forward + outward).
+	var up_dir: Vector3 = Vector3(0.42, 0.78, -0.32).normalized()
+	var up_target: Vector3 = _sh_r_char + up_dir * (_arm_len * 0.97)
+	_pose_arm("Right", IDLE_HAND_R.lerp(up_target, w), IDLE_ELBOW_R.lerp(POINT_ELBOW_R, w))
 	_pose_arm("Left", IDLE_HAND_L.lerp(HIP_HAND_L, w), IDLE_ELBOW_L.lerp(HIP_ELBOW_L, w))
 
 

@@ -35,6 +35,10 @@ void fragment() {
 var _gm: Node = null
 var _gm_connected := false
 var _player: Node = null
+## Dustin's tank (v1.4): while the local player rides a tank the HP bar shows
+## the tank's health instead of the pilot's (fx "tank_hp" → tank_hp_changed).
+var _tank_hp: float = 0.0
+var _tank_peer: int = -1
 
 var _root: Control = null
 var _red_rect: ColorRect = null
@@ -818,7 +822,25 @@ func _ensure_gm() -> bool:
 			_gm.connect("local_hit_confirmed", Callable(self, "_on_local_hit_confirmed"))
 		if _gm.has_signal("shield_blocked"):
 			_gm.connect("shield_blocked", Callable(self, "_on_shield_blocked"))
+		if _gm.has_signal("tank_hp_changed"):
+			_gm.connect("tank_hp_changed", Callable(self, "_on_tank_hp_changed"))
+		if _gm.has_signal("tank_destroyed"):
+			_gm.connect("tank_destroyed", Callable(self, "_on_tank_destroyed"))
 	return true
+
+
+## Tank health feed (host-authoritative): remember the latest value for the
+## tracked pilot and let _update draw it in place of the pilot's own HP.
+func _on_tank_hp_changed(peer_id: int, hp: float) -> void:
+	if _tank_peer != peer_id:
+		_tank_peer = peer_id
+		_tank_hp = 0.0
+	_tank_hp = maxf(0.0, hp)
+
+
+func _on_tank_destroyed(peer_id: int, _pos: Vector3) -> void:
+	if _tank_peer == peer_id:
+		_tank_hp = 0.0
 
 
 func _on_local_damaged(amount: float, _hp: float, _max_hp: float) -> void:
@@ -910,6 +932,14 @@ func _update(delta: float) -> void:
 
 	var hp: float = float(_gm.call("get_hp", local_id))
 	var max_hp: float = float(_gm.call("get_max_hp"))
+	if state != "active":
+		_tank_hp = 0.0
+	if _tank_hp > 0.0 and _tank_peer == local_id:
+		# Riding Dustin's tank: the bar tracks the tank's own health.
+		hp = _tank_hp
+		max_hp = maxf(_tank_hp, 1.0)
+		if _player != null and is_instance_valid(_player) and _player.has_method("tank_max_hp"):
+			max_hp = maxf(float(_player.call("tank_max_hp")), 1.0)
 	var frac: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
 
 	# --- countdown -------------------------------------------------------
