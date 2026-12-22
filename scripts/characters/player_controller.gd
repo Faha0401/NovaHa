@@ -131,6 +131,9 @@ extends CharacterBody3D
 ## `fulk_ult_slam_energy` from the energy bar instead.
 @export var fulk_ult_slam_cooldown: float = 1.0
 @export var fulk_ult_slam_energy: float = 15.0
+## Short beat between the Hulk dash landing and the slam impact (v1.5.2: a
+## little delay so the slam reads; damage / shockwave fire after this).
+@export var fulk_slam_delay: float = 0.2
 ## Fulk's charge ram (Q, v1.5): rooted wind-up then a fast straight ram. The
 ## air-wave lane is 2 x `fulk_ram_radius` wide and
 ## `fulk_ram_speed * fulk_ram_dash_time` long; incoming player damage is
@@ -395,6 +398,8 @@ var _dustin: Node3D = null
 var _dustin_tank: Node3D = null
 var _tank_on: bool = false
 var _tank_hp: float = 0.0
+## Full HP of the current tank (host-scaled by player count; see on_tank_hp).
+var _tank_max_hp: float = 0.0
 var _tank_charge: float = 0.0
 var _tank_charge_held: bool = false
 var _tank_shot_cd: float = 0.0
@@ -453,6 +458,8 @@ var _dash_strafe: bool = false
 var _paksum_ult: bool = false
 var _fulk_dash: bool = false
 var _fulk_dash_target: Vector3 = Vector3.ZERO
+## Seconds left until the pending Hulk slam lands (0 = none pending).
+var _fulk_slam_wait: float = 0.0
 ## Seconds left before Fulk may trigger another Hulk-ult slam.
 var _fulk_ult_slam_cd: float = 0.0
 ## Fulk charge ram (Q, v1.5): 0 = idle, 1 = rooted wind-up, 2 = dashing.
@@ -519,6 +526,7 @@ const BALANCE_MAP := {
 	"fulk_dash_max_time": "fulk.dash_max_time",
 	"fulk_ult_slam_cooldown": "fulk.ult_slam_cooldown",
 	"fulk_ult_slam_energy": "fulk.ult_slam_energy",
+	"fulk_slam_delay": "fulk.slam_delay",
 	"fulk_ram_windup": "fulk.ram_windup",
 	"fulk_ram_dash_time": "fulk.ram_dash_time",
 	"fulk_ram_speed": "fulk.ram_speed",
@@ -987,6 +995,7 @@ func _load_character(id: String) -> void:
 	_dash_left = 0.0
 	_paksum_ult = false
 	_fulk_dash = false
+	_fulk_slam_wait = 0.0
 	_fulk_ult_slam_cd = 0.0
 	_fulk_ram_phase = 0
 	_fulk_ram_left = 0.0
@@ -1210,7 +1219,8 @@ func _dustin_enter_tank() -> bool:
 	tank.call("set_turret_yaw", 0.0)
 	_dustin_tank = tank
 	_tank_on = true
-	_tank_hp = maxf(1.0, dustin_tank_hp)
+	_tank_max_hp = maxf(1.0, dustin_tank_hp)
+	_tank_hp = _tank_max_hp
 	_tank_charge = 0.0
 	_tank_charge_held = false
 	_tank_shot_cd = 0.0
@@ -1311,13 +1321,16 @@ func tank_charge_ratio() -> float:
 
 
 func tank_max_hp() -> float:
-	return dustin_tank_hp
+	return _tank_max_hp if _tank_max_hp > 0.0 else dustin_tank_hp
 
 
 ## Host-authoritative tank HP (fx "tank_hp"); hp <= 0 means the tank is gone.
-func on_tank_hp(hp: float) -> void:
+## `max_hp` is the host-scaled full HP (dustin.tank_hp + per extra player).
+func on_tank_hp(hp: float, max_hp: float = 0.0) -> void:
 	if _char_id != "dustin" or not _tank_on:
 		return
+	if max_hp > 0.0:
+		_tank_max_hp = max_hp
 	_tank_hp = maxf(0.0, hp)
 	if _tank_hp <= 0.0:
 		_dustin_exit_tank(true)
@@ -1925,6 +1938,9 @@ func _physics_process(delta: float) -> void:
 	if _char_id == "fulk" and _fulk != null and _fulk_dash:
 		_physics_fulk_dash(delta)
 		return
+	if _char_id == "fulk" and _fulk != null and _fulk_slam_wait > 0.0:
+		_physics_fulk_slam_wait(delta)
+		return
 	if _char_id == "fulk" and _fulk != null and _fulk_ram_phase != 0:
 		_physics_fulk_ram(delta)
 		return
@@ -2100,11 +2116,40 @@ func _physics_fulk_dash(delta: float) -> void:
 		velocity = Vector3.ZERO
 		if _fulk != null:
 			_fulk.stop_dash()
-			_fulk.ultimate_slam_effect()
-			_charge_fulk_ult_slam()
-			_net_fx("act", {"n": "fulk_ult_slam"})
+			_begin_fulk_slam_delay()
 		return
 	_drive_animation(fulk_dash_speed)
+
+
+## Hulk slam beat: after the dash lands, wait `fulk_slam_delay` before the
+## impact (WorldDamage + PvP hit + shockwave) fires. `_fulk_slam_wait > 0`
+## holds the body still in `_physics_process`.
+func _begin_fulk_slam_delay() -> void:
+	velocity = Vector3.ZERO
+	_fulk_slam_wait = maxf(fulk_slam_delay, 0.0)
+	if _fulk_slam_wait <= 0.0:
+		_fire_fulk_slam()
+
+
+func _physics_fulk_slam_wait(delta: float) -> void:
+	velocity = Vector3.ZERO
+	if _pvp_dead or _stun_left > 0.0:
+		_fulk_slam_wait = 0.0
+		return
+	_fulk_slam_wait -= delta
+	if _fulk_slam_wait > 0.0:
+		return
+	_fire_fulk_slam()
+
+
+func _fire_fulk_slam() -> void:
+	_fulk_slam_wait = 0.0
+	velocity = Vector3.ZERO
+	if _fulk == null or _pvp_dead:
+		return
+	_fulk.ultimate_slam_effect()
+	_charge_fulk_ult_slam()
+	_net_fx("act", {"n": "fulk_ult_slam"})
 
 
 ## Fulk's charge ram (Q, v1.5, K'Sante-W style): rooted wind-up
@@ -2842,11 +2887,10 @@ func _start_fulk_dash() -> void:
 	var to: Vector3 = target - from
 	var dist: float = to.length()
 	if dist < 0.05:
-		# Aiming at his own feet: slam right here; the ult stays active.
+		# Aiming at his own feet: slam right here (after the short beat); the
+		# ult stays active.
 		_dash_dir = _facing()
-		_fulk.ultimate_slam_effect()
-		_charge_fulk_ult_slam()
-		_net_fx("act", {"n": "fulk_ult_slam"})
+		_begin_fulk_slam_delay()
 		return
 	_dash_dir = to / dist
 	_fulk_dash_target = target
@@ -3150,9 +3194,10 @@ func _update_skill_hud() -> void:
 		q_enabled = q_enabled and _john_energy >= john_energy_q
 		r_enabled = r_enabled and _john_energy >= john_energy_r
 	# Fulk's energy mode (v1.5): same treatment — slots dim when unaffordable.
+	var fulk_in_ult: bool = _char_id == "fulk" and _fulk != null and bool(_fulk.in_ult)
 	if _char_id == "fulk" and _fulk_use_energy:
 		q_enabled = q_enabled and _fulk_energy >= fulk_energy_q
-		r_enabled = r_enabled and _fulk_energy >= fulk_energy_r
+		r_enabled = r_enabled and _fulk_energy >= (fulk_ult_slam_energy if fulk_in_ult else fulk_energy_r)
 	if _char_id == "dustin" and _tank_on:
 		# In the tank Q is disabled (charge/fire instead) and R (eject) is ready.
 		q_enabled = false
@@ -3173,20 +3218,27 @@ func _update_skill_hud() -> void:
 		var energy_max: float = john_energy_max
 		var q_cost: float = john_energy_q
 		var r_cost: float = john_energy_r
+		var r_cost_extra: float = -1.0
 		if _char_id == "fulk" and _fulk_use_energy:
 			energy_enabled = true
 			energy_value = _fulk_energy
 			energy_max = fulk_energy_max
 			q_cost = fulk_energy_q
-			r_cost = fulk_energy_r
+			# v1.5.2: outside the ult R shows "30/15" (enter 30 + slam 15);
+			# inside the ult it is just the next slam's "15".
+			if fulk_in_ult:
+				r_cost = fulk_ult_slam_energy
+			else:
+				r_cost = fulk_energy_r
+				r_cost_extra = fulk_ult_slam_energy
 		if _char_id == "dustin" and _tank_on:
 			# Reuse the bar as the tank's health while riding it (v1.4).
 			energy_enabled = true
 			energy_value = _tank_hp
-			energy_max = dustin_tank_hp
+			energy_max = tank_max_hp()
 			q_cost = 0.0
 			r_cost = 0.0
-		_skill_hud.call("update_energy", energy_enabled, energy_value, energy_max, q_cost, r_cost)
+		_skill_hud.call("update_energy", energy_enabled, energy_value, energy_max, q_cost, r_cost, r_cost_extra)
 	if _skill_hud.has_method("update_charge"):
 		var charge_on: bool = _char_id == "dustin" and _tank_on
 		_skill_hud.call("update_charge", charge_on, _tank_charge)

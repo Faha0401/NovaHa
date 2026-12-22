@@ -1,7 +1,18 @@
 {
-	"version": "1.5.1",
+	"version": "1.5.2",
 	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "FIXES IN V1.5.2",
+			"items": [
+				"Fulk balance pass: his energy pool is now 60 (max and start), the charge ram and the Hulk entry both cost 30 and a slam costs 15 — the R icon shows 30/15 outside Hulk and 15 inside it, the Q icon shows 30 — and a short 0.2 s beat now separates the Hulk dash landing from the slam impact",
+				"Dustin tank health: 150 HP, plus 30 HP for every extra player in the match (2 players = 180, 3 = 210, ...)",
+				"Justsome clone rework: one slower clone (speed 4.5, 35 HP) that only deals its 3 damage when a target is truly within reach (jumping over it no longer counts), clones no longer stand on each other's capsules, can be killed with a visible hit marker, and spawn beside the caster",
+				"Dustin's Q stops homing after 0.7 s: the missiles commit to the spot the target had reached at that moment and finish their dive there",
+				"Multiplayer Dustin tank: his whole head now pokes out of the turret cupola for other players and he no longer shows the walking animation while riding",
+				"All nine characters now have editable walk and sprint speed multipliers in config/balance.json (F9 dev panel): the existing slow-downs (John/wong gau/Dustin/Banana walk, John/wong gau/Yoga/Dustin sprint) are visible there and every character can be tuned"
+			]
+		},
 		{
 			"title": "FIXES IN V1.5.1",
 			"items": [
@@ -13,8 +24,8 @@
 			"title": "WHAT'S NEW IN V1.5",
 			"items": [
 				"Fulk's Q is now a charge ram: crouch for 0.55 s then lunge 12 m in 0.42 s behind a wide air-wave lane that marks the hit area; it flattens buildings and props, hits enemy players for 16 (piercing), his punches hit harder, and he takes 70% less damage while casting",
-				"Fulk's energy costs: Hulk (R) 30, charge ram (Q) 45 — Q is a cooldown ability again and R keeps its 10 s cooldown; inside Hulk mode you can now punch on the ground or charge ram at any time, and the flying body slam happens only when you are airborne (jump, then attack at the cursor)",
-				"Justsome's R is now two distraction clones: two fast AI copies rush the nearest enemy and chip 3 damage per hit (0.8 s rhythm, 1.8 m reach); 35 HP each, 10 s lifetime, 20 s cooldown — no explosion, no world damage"
+				"Fulk's energy costs: Hulk (R) 30, charge ram (Q) 30 (45 at v1.5 launch, lowered in 1.5.2) — Q is a cooldown ability again and R keeps its 10 s cooldown; inside Hulk mode you can now punch on the ground or charge ram at any time, and the flying body slam happens only when you are airborne (jump, then attack at the cursor)",
+				"Justsome's R is now a distraction clone (reworked in 1.5.2 to one slower 35 HP clone): it rushes the nearest enemy and chips 3 damage per true hit, 10 s lifetime, 20 s cooldown — no explosion, no world damage"
 			]
 		},
 		{

@@ -39,6 +39,10 @@ const BalanceScript := preload("res://autoload/balance.gd")
 const MODEL_SCALE := 1.75
 ## Dustin's head-centre height inside the Visual node (model scaled 1.75).
 const HEAD_CENTER_LOCAL_Y := 1.58
+## v1.5.2: how far above the cupola hatch the head centre sits while in the
+## tank — matches player_controller.DUSTIN_TANK_HEAD_LIFT so remote Dustin's
+## whole head pokes out of the turret (was 0.06, leaving him sunk inside).
+const DUSTIN_TANK_HEAD_LIFT := 0.26
 const IDLE_CLIP := "generated/Idle"
 const RUN_CLIP := "generated/Run"
 const ATTACK_CLIP := "generated/AttackWheel"
@@ -77,7 +81,7 @@ var _clone_owner: Node3D = null
 var _clone_index: int = 0
 var _clone_hp: float = 35.0
 var _clone_ttl: float = 10.0
-var _clone_speed: float = 7.5
+var _clone_speed: float = 4.5
 var _clone_range: float = 1.8
 var _clone_atk_cd: float = 0.8
 var _clone_atk_wait: float = 0.0
@@ -276,7 +280,9 @@ func _process(delta: float) -> void:
 		_update_tank_head()
 	if _rig != null:
 		if _rig.has_method("set_speed"):
-			_rig.call("set_speed", _speed)
+			# v1.5.2: no walking animation while Dustin is riding his tank.
+			var rig_speed: float = 0.0 if (_tank != null and is_instance_valid(_tank)) else _speed
+			_rig.call("set_speed", rig_speed)
 		return
 	if _anim == null or _run_clip == "":
 		return
@@ -464,8 +470,15 @@ func _update_tank_head() -> void:
 	if _visual == null or _tank == null:
 		return
 	var cup: Vector3 = _tank.call("cupola_world")
-	var head_local: Vector3 = global_transform.affine_inverse() * (cup + Vector3(0.0, 0.06, 0.0))
+	var head_local: Vector3 = global_transform.affine_inverse() * (cup + Vector3(0.0, DUSTIN_TANK_HEAD_LIFT, 0.0))
 	_visual.position = head_local - Vector3(0.0, HEAD_CENTER_LOCAL_Y, 0.0)
+	# v1.5.2: while riding the tank the pilot stands still in the cupola — no
+	# walking / march animation on remote clients (same as the local tank).
+	if _rig != null:
+		if _rig.has_method("set_speed"):
+			_rig.call("set_speed", 0.0)
+		if _rig.has_method("stop_action"):
+			_rig.call("stop_action")
 
 
 ## Banana Man's stain stacks: 1..5 little bananas over the head (0 clears).
@@ -523,11 +536,14 @@ func _ensure_clone_body() -> void:
 	if _clone_body != null and is_instance_valid(_clone_body):
 		_clone_body.collision_layer = 1
 		_clone_body.collision_mask = 0
+		if not _clone_body.is_in_group("clone_body"):
+			_clone_body.add_to_group("clone_body")
 		return
 	_clone_body = StaticBody3D.new()
 	_clone_body.name = "CloneBody"
 	_clone_body.collision_layer = 1
 	_clone_body.collision_mask = 0
+	_clone_body.add_to_group("clone_body")
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = CLONE_BODY_RADIUS
@@ -548,9 +564,19 @@ func _clone_world_space() -> PhysicsDirectSpaceState3D:
 
 
 func _clone_exclude() -> Array[RID]:
+	# v1.5.2: ignore every clone capsule (own + sibling clones). Otherwise the
+	# ground ray hits a clone body on the world layer and the clone is lifted
+	# 1.7 m per step ("clone flying").
 	var ex: Array[RID] = []
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for n in tree.get_nodes_in_group("clone_body"):
+			if n is CollisionObject3D and not ex.has((n as CollisionObject3D).get_rid()):
+				ex.append((n as CollisionObject3D).get_rid())
 	if _clone_body != null and is_instance_valid(_clone_body):
-		ex.append(_clone_body.get_rid())
+		var rid: RID = _clone_body.get_rid()
+		if not ex.has(rid):
+			ex.append(rid)
 	return ex
 
 
@@ -658,8 +684,11 @@ func _clone_local_tick(delta: float) -> void:
 		var dist: float = flat.length()
 		if dist > 0.001:
 			rotation.y = atan2(-flat.x, -flat.z)
-		if dist > _clone_range:
-			var step: float = minf(_clone_speed * delta, dist - _clone_range)
+		# v1.5.2: only swing when the target is on the clone's level. A player
+		# jumping / ulting high above must not be hit from the ground.
+		var same_level: bool = absf(tp.y - here.y) <= 1.2
+		if dist > _clone_range or not same_level:
+			var step: float = minf(_clone_speed * delta, maxf(0.0, dist - _clone_range))
 			if step > 0.0 and dist > 0.001:
 				global_position = _clone_step(here, flat / dist * step)
 				_speed = _clone_speed

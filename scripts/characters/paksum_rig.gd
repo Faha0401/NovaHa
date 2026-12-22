@@ -213,11 +213,11 @@ func spawn_offline_clones(owner: Node3D = null, count: int = -1) -> Array:
 		if old != null and is_instance_valid(old):
 			(old as Node).queue_free()
 	_offline_clones.clear()
-	var n: int = count if count > 0 else maxi(1, BalanceScript.integer("paksum.clone_count", 2))
+	var n: int = count if count > 0 else maxi(1, BalanceScript.integer("paksum.clone_count", 1))
 	var cfg: Dictionary = {
 		"hp": BalanceScript.num("paksum.clone_hp", 35.0),
 		"ttl": BalanceScript.num("paksum.clone_duration", 10.0),
-		"speed": BalanceScript.num("paksum.clone_speed", 7.5),
+		"speed": BalanceScript.num("paksum.clone_speed", 4.5),
 		"range": BalanceScript.num("paksum.clone_attack_range", 1.8),
 		"attack_cd": BalanceScript.num("paksum.clone_attack_cd", 0.8),
 	}
@@ -234,6 +234,9 @@ func spawn_offline_clones(owner: Node3D = null, count: int = -1) -> Array:
 		clone.call("setup", 0, "paksum", "Justsome Clone")
 		clone.call("set_clone", true, cfg)
 		var side: float = float(i) - float(n - 1) * 0.5
+		if n == 1:
+			# v1.5.2: a lone clone pops out beside the caster (+1.2 m), not on top of him.
+			side = 0.5
 		clone.global_position = host_node.global_position + Vector3(side * 2.4, 0.0, 0.0)
 		clone.call("start_local_clone", host_node, i, cfg)
 		_offline_clones.append(clone)

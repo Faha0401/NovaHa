@@ -108,7 +108,7 @@ func setup(skeleton: Skeleton3D, model_container: Node3D, visual: Node3D) -> voi
 
 
 func _process(delta: float) -> void:
-	if _skel == null:
+	if _skel == null or not is_inside_tree():
 		return
 	_advance(delta)
 	_pose()

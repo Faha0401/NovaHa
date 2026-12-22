@@ -468,8 +468,8 @@ be retuned without touching code.
   taken) while the window is active (zone and self damage excluded). Visual:
   lane air-wave plane + front lip (`fulk_ram_wave`, cyan additive shader,
   fades in during windup, sweeps with the dash, frees afterwards). `Q` is a
-  cooldown ability again (`fulk.q_cooldown`), costs **45 energy**; `R` Hulk
-  costs **30 energy** and keeps its **10 s** cooldown. Fulk's normal punch PvE
+  cooldown ability again (`fulk.q_cooldown`), costs **30 energy** (v1.5.2; was
+  45); `R` Hulk costs **30 energy** and keeps its **10 s** cooldown. Fulk's normal punch PvE
   `fulk.punch_damage` **150**. Remote: fx `fulk_ram` (d/w/t) + `fulk_ram_end`
   → `remote_player.play_action` → `FulkRig.start_ram/stop_ram`.
 - **Justsome `R` — distraction clones** (v1.5; host-authoritative, no ZONE
@@ -493,3 +493,33 @@ be retuned without touching code.
   `damage_area_probe` (`_test_fulk_q` ram + `_test_fulk_ult`), `cyt_ult_probe`
   (E section), `training_probe` 46, `_fulk_guard_probe` (10/10, temp) all green;
   full `tools/run_pvp_checks.ps1` gate was run before release.
+
+### 11.5 v1.5.2 rebalance, clone rework, homing cap, tank HP, multiplayer tank (2026-12-22)
+
+- **Fulk:** `fulk.energy_max` / `energy_start` **60**, `energy_q` **30**
+  (charge ram), `energy_r` **30** (Hulk entry), `ult_slam_energy` **15**,
+  `energy_regen` 2.5. HUD `Q` shows 30, `R` shows `30/15` outside Hulk and
+  `15` inside (`skill_hud.update_energy(..., r_extra)`).
+  `fulk.slam_delay` **0.2** → after a Hulk dash/air slam the impact
+  (`_fire_fulk_slam`) fires after a short beat (`_fulk_slam_wait`,
+  `_begin_fulk_slam_delay`). Punch PvE `punch_damage` 150 (PvP `fulk_punch`
+  12), `fulk_ram` 22 (PvP, piercing); PvE ram 180.
+- **Justsome clone:** `clone_count` 1, `clone_speed` 4.5, `clone_hp` 35,
+  `clone_attack_damage` 3, `clone_duration` 10, `ult_cooldown` 20. Hits are
+  counted only when the target's capsule is really in reach (vertical check
+  added; jumping over a clone no longer counts); clone can be killed and
+  emits `local_hit_confirmed` (hit marker). No explosion, no world damage.
+- **Dustin:** `q_track_time` 0.7 — homing stops 0.7 s after the cast and the
+  missiles commit to the last tracked points (`game_mode._host_track_dustin_q`
+  checks `_match_time - ct < _dq_track_time`). Tank HP `tank_hp` **150** +
+  `tank_hp_per_player` **30** per extra player in the match
+  (`game_mode._tank_hp_for_match`; `tank_hp` fx carries `mx`; local/remote
+  HUD shows max 150/180/210…).
+- **Speeds:** every character now has `walk_speed_mult` and
+  `sprint_speed_mult` in `config/balance.json` (base walk 3.2, sprint 6.0):
+  cyt 1/1, john .7/.85, kaho .7/.85, paksum 1/1, fulk 1/1, yoga 1/.85,
+  boatship 1/1, dustin 1/.7, banana .7/1.
+- **Multiplayer Dustin tank:** remote avatar head is lifted to the turret
+  cupola and the walking animation stops while riding.
+- **Probes:** full gate `tools/run_pvp_checks.ps1` → 31 probes / 668 checks
+  PASS (v1.5.2 final).

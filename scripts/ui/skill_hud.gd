@@ -185,6 +185,7 @@ var _energy_value: float = 0.0
 var _energy_max: float = 100.0
 var _q_cost: float = 0.0
 var _r_cost: float = 0.0
+var _r_cost_extra: float = -1.0
 var _energy_root: Control
 var _energy_fill: Panel
 var _energy_fill_style: StyleBoxFlat
@@ -361,19 +362,26 @@ func update_charge(enabled: bool, ratio: float) -> void:
 ##                    energy cannot afford (they render dimmed).
 ##   enabled=false -> the bar is hidden and the slots draw their normal
 ##                    cooldown display again (every other character).
-func update_energy(enabled: bool, value: float, max_value: float, q_cost: float, r_cost: float) -> void:
+func update_energy(enabled: bool, value: float, max_value: float, q_cost: float, r_cost: float, r_cost_extra: float = -1.0) -> void:
 	_energy_enabled = enabled
 	var mx: float = maxf(max_value, 1.0)
 	_energy_value = clampf(value, 0.0, mx)
 	_energy_max = mx
 	_q_cost = maxf(q_cost, 0.0)
 	_r_cost = maxf(r_cost, 0.0)
+	_r_cost_extra = maxf(r_cost_extra, -1.0)
 	if _energy_root == null or _q == null or _r == null:
 		return
 	_energy_root.visible = enabled
 	# A zero cost means "no cost hint" (e.g. Dustin's tank HP reuses this bar).
 	var q_hint: String = _format_cost(_q_cost) if enabled and _q_cost > 0.0 else ""
-	var r_hint: String = _format_cost(_r_cost) if enabled and _r_cost > 0.0 else ""
+	var r_hint: String = ""
+	if enabled and _r_cost > 0.0:
+		r_hint = _format_cost(_r_cost)
+		# v1.5.2: Fulk's R shows "30/15" outside the ult (30 to enter, 15 per
+		# in-ult slam) and just "15" while the ult is active.
+		if _r_cost_extra > 0.0:
+			r_hint += "/" + _format_cost(_r_cost_extra)
 	_q.set_energy_mode(enabled, q_hint)
 	_r.set_energy_mode(enabled, r_hint)
 	if not enabled:

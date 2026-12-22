@@ -798,9 +798,10 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			# Host: tank health for peer `id` (0 = tank gone / exited).
 			var tank_peer: int = int(a.get("id", from_id))
 			var tank_hp_now: float = float(a.get("hp", 0.0))
+			var tank_hp_max: float = float(a.get("mx", 0.0))
 			if tank_peer == _my_id:
 				if _player != null and is_instance_valid(_player) and _player.has_method("on_tank_hp"):
-					_player.call("on_tank_hp", tank_hp_now)
+					_player.call("on_tank_hp", tank_hp_now, tank_hp_max)
 			else:
 				var tank_av: Node3D = get_avatar(tank_peer)
 				if tank_av != null and tank_av.has_method("set_tank_hp"):

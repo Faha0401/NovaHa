@@ -83,6 +83,10 @@ const DUSTIN_Q_CONE_DEG := 25.0
 const DUSTIN_Q_COUNT := 3
 const DUSTIN_Q_DELAY := 0.8
 const DUSTIN_Q_STAGGER := 0.04
+## v1.5.2: missiles only track their locked target for this long after the cast
+## (0.7 s); after that their landing point is frozen so a moving target can
+## dodge the rest of the flight.
+const DUSTIN_Q_TRACK_TIME := 0.7
 const DUSTIN_Q_RADIUS := 1.7
 const DUSTIN_Q_PVP := 9.0
 const DUSTIN_TANK_HP := 150.0
@@ -108,14 +112,17 @@ const FULK_RAM_GUARD_REDUCTION := 0.7
 
 # --- v1.5 Justsome clones (paksum R) -----------------------------------------
 # Compiled fallbacks; _apply_balance() overrides them from paksum.clone_*.
-const PK_CLONE_COUNT := 2
+const PK_CLONE_COUNT := 1
 const PK_CLONE_HP := 35.0
-const PK_CLONE_SPEED := 7.5
+const PK_CLONE_SPEED := 4.5
 const PK_CLONE_DURATION := 10.0
 const PK_CLONE_ATTACK_DAMAGE := 3.0
 const PK_CLONE_ATTACK_CD := 0.8
 const PK_CLONE_ATTACK_RANGE := 1.8
 const PK_CLONE_RADIUS := 0.5
+## v1.5.2: a clone only lands its swing when the target is on the same level
+## (|target.y - clone.y| within this); a player jumping/ulting high above is safe.
+const PK_CLONE_VERTICAL_REACH := 1.2
 ## Host: clone position snapshots are broadcast at ~12.5 Hz (8 per second).
 const PK_CLONE_STATE_INTERVAL := 0.08
 
@@ -267,7 +274,11 @@ var _dq_delay: float = DUSTIN_Q_DELAY
 var _dq_stagger: float = DUSTIN_Q_STAGGER
 var _dq_radius: float = DUSTIN_Q_RADIUS
 var _dq_pvp: float = DUSTIN_Q_PVP
+var _dq_track_time: float = DUSTIN_Q_TRACK_TIME
 var _dt_tank_hp: float = DUSTIN_TANK_HP
+## Extra tank HP per additional player in the match (v1.5.2): full tank HP is
+## `dustin.tank_hp + dustin.tank_hp_per_player * (roster size - 1)`.
+var _dt_tank_hp_per_player: float = 30.0
 var _dt_tank_eject_damage: float = DUSTIN_TANK_EJECT_DAMAGE
 var _dt_tank_eject_stun: float = DUSTIN_TANK_EJECT_STUN
 var _dt_tank_explode_radius: float = DUSTIN_TANK_EXPLODE_RADIUS
@@ -299,6 +310,8 @@ var _pk_clone_summon_cd: float = 20.0
 var _dustin_pending: Array = []
 var _tank_active := {}
 var _tank_hp := {}
+## Full tank HP per tank-owning peer (dustin.tank_hp + per-player bonus).
+var _tank_max := {}
 var _stain_victim := {}
 var _stain_stacks := {}
 var _stain_last := {}
@@ -341,7 +354,9 @@ func _apply_balance() -> void:
 	_dq_stagger = clampf(BalanceScript.num("dustin.q_stagger", DUSTIN_Q_STAGGER), 0.0, 1.0)
 	_dq_radius = clampf(BalanceScript.num("dustin.q_radius", DUSTIN_Q_RADIUS), 0.2, 6.0)
 	_dq_pvp = maxf(0.0, BalanceScript.num("dustin.q_pvp", DUSTIN_Q_PVP))
+	_dq_track_time = clampf(BalanceScript.num("dustin.q_track_time", DUSTIN_Q_TRACK_TIME), 0.0, 5.0)
 	_dt_tank_hp = maxf(1.0, BalanceScript.num("dustin.tank_hp", DUSTIN_TANK_HP))
+	_dt_tank_hp_per_player = maxf(0.0, BalanceScript.num("dustin.tank_hp_per_player", 30.0))
 	_dt_tank_eject_damage = maxf(0.0, BalanceScript.num("dustin.tank_eject_damage", DUSTIN_TANK_EJECT_DAMAGE))
 	_dt_tank_eject_stun = clampf(BalanceScript.num("dustin.tank_eject_stun", DUSTIN_TANK_EJECT_STUN), 0.0, 10.0)
 	_dt_tank_explode_radius = clampf(BalanceScript.num("dustin.tank_explode_radius", DUSTIN_TANK_EXPLODE_RADIUS), 0.5, 12.0)
@@ -1187,6 +1202,7 @@ func _host_begin_match() -> void:
 	_dustin_pending.clear()
 	_tank_active.clear()
 	_tank_hp.clear()
+	_tank_max.clear()
 	_stain_victim.clear()
 	_stain_stacks.clear()
 	_stain_last.clear()
@@ -2290,6 +2306,10 @@ func _host_track_dustin_q() -> void:
 	if _dustin_pending.is_empty():
 		return
 	for e in _dustin_pending:
+		# v1.5.2: tracking ends dustin.q_track_time (0.7 s) after the cast; the
+		# landing point then freezes so a moving target can dodge the last 0.1 s.
+		if _match_time - float(e.get("ct", -1.0)) >= _dq_track_time:
+			continue
 		var ids: Array = e.get("ids", [])
 		if ids.is_empty():
 			continue
@@ -2397,7 +2417,7 @@ func _host_act_dustin_q(caster: int, data: Dictionary) -> void:
 	# v1.4.4: the targets locked at cast are tracked while the volley flies -
 	# pts/ids/offs let _host_track_dustin_q move each landing point onto the
 	# enemy's CURRENT position so a moving target is actually chased.
-	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "ids": ids, "offs": offs, "radius": _dq_radius, "damage": _dq_pvp, "track_t": _match_time})
+	_dustin_pending.append({"owner": caster, "at": _match_time + _dq_delay, "pts": points, "ids": ids, "offs": offs, "radius": _dq_radius, "damage": _dq_pvp, "track_t": _match_time, "ct": _match_time})
 	# v1.4.3 Q revamp: the volley really leaves Dustin. Each missile starts at
 	# his shoulder (staggered ~0.04 s apart), follows a composite cubic Bezier
 	# (launch pop -> banked turn -> steep dive) and lands on its target at
@@ -2444,18 +2464,30 @@ func _host_q_land(entry: Dictionary) -> void:
 ## it off is the pilot's early eject (no eject damage, no stun, no blast).
 func _host_act_dustin_tank(caster: int, on: bool) -> void:
 	if on:
+		var hp: float = _tank_hp_for_match()
 		_tank_active[caster] = true
-		_tank_hp[caster] = _dt_tank_hp
-		_v14_tank_fx(caster, _dt_tank_hp)
+		_tank_hp[caster] = hp
+		_tank_max[caster] = hp
+		_v14_tank_fx(caster, hp, hp)
 	else:
 		if _tank_active.has(caster) or _tank_hp.has(caster):
 			_tank_active.erase(caster)
 			_tank_hp.erase(caster)
+			_tank_max.erase(caster)
 			_v14_tank_fx(caster, 0.0)
 
 
-func _v14_tank_fx(id: int, hp: float) -> void:
-	_v14_fx("tank_hp", {"id": id, "hp": hp})
+## Full tank HP for this match: base `dustin.tank_hp` plus
+## `dustin.tank_hp_per_player` for every extra player in the roster.
+func _tank_hp_for_match() -> float:
+	return _dt_tank_hp + _dt_tank_hp_per_player * float(maxi(0, _roster.size() - 1))
+
+
+func _v14_tank_fx(id: int, hp: float, max_hp: float = 0.0) -> void:
+	var a := {"id": id, "hp": hp}
+	if max_hp > 0.0:
+		a["mx"] = max_hp
+	_v14_fx("tank_hp", a)
 	tank_hp_changed.emit(id, hp)
 
 
@@ -2464,7 +2496,7 @@ func _host_tank_absorb(victim: int, damage: float) -> void:
 	var hp: float = maxf(0.0, float(_tank_hp.get(victim, 0.0)) - damage)
 	if hp > 0.0:
 		_tank_hp[victim] = hp
-		_v14_tank_fx(victim, hp)
+		_v14_tank_fx(victim, hp, maxf(0.0, float(_tank_max.get(victim, 0.0))))
 		return
 	_host_destroy_tank(victim)
 
@@ -2474,6 +2506,7 @@ func _host_tank_absorb(victim: int, damage: float) -> void:
 func _host_destroy_tank(id: int) -> void:
 	_tank_active.erase(id)
 	_tank_hp.erase(id)
+	_tank_max.erase(id)
 	var pos := Vector3.ZERO
 	var pv: Variant = _peer_position(id)
 	if pv is Vector3:
@@ -2675,6 +2708,9 @@ func _host_act_paksum_clones(caster: int, _data: Dictionary) -> void:
 	for i in range(count):
 		_clone_seq += 1
 		var side: float = float(i) - float(count - 1) * 0.5
+		if count == 1:
+			# v1.5.2: a lone clone pops out beside the caster (+1.2 m), not on top of him.
+			side = 0.5
 		var sp: Vector3 = origin + Vector3(side * 2.4, 0.0, 0.0)
 		var cl: Vector2 = _clamp_to_walk(sp.x, sp.z)
 		sp = Vector3(cl.x, _clone_ground_y(cl.x, cl.y, origin.y), cl.y)
@@ -2759,7 +2795,18 @@ func _host_clone_damage(attacker_id: int, cid: int, damage: float, weapon: Strin
 			return
 		c["hp"] = maxf(0.0, float(c.hp) - damage)
 		_v14_fx("justsome_clone_hit", {"id": cid, "hp": float(c.hp), "a": attacker_id, "w": weapon})
-		if float(c.hp) <= 0.0:
+		var killed: bool = float(c.hp) <= 0.0
+		# v1.5.2: clones are real targets — show the hit marker (cross) to the
+		# attacker for a landed hit / kill, exactly like a player hit. The
+		# victim id is the (negative) clone id so the HUD treats it as a generic
+		# hit and never tries to look up a player for it.
+		if attacker_id == _local_id:
+			local_hit_confirmed.emit(-cid, damage, weapon, killed)
+			if killed:
+				Sfx.play_ui("sfx_kill_confirm", -2.0)
+		elif attacker_id > 0:
+			_broadcast({"k": "hc", "a": attacker_id, "v": -cid, "d": damage, "w": weapon, "kl": 1 if killed else 0})
+		if killed:
 			_host_remove_clone(cid, "hp")
 		return
 
@@ -2821,7 +2868,7 @@ func _host_update_clones() -> void:
 			elif _match_time >= float(c.get("atk_cd", 0.0)):
 				c["atk_cd"] = _match_time + _pk_clone_cd
 				_v14_fx("justsome_clone_attack", {"id": cid, "p": _v14_arr(cpos), "y": float(c.yaw), "t": tid})
-				if dist <= _pk_clone_range + 0.4:
+				if dist <= _pk_clone_range + 0.4 and absf(tpos.y - cpos.y) <= PK_CLONE_VERTICAL_REACH:
 					_host_player_damage(tid, _pk_clone_dmg, owner_id, "justsome_clone")
 		else:
 			# No enemy player: hover next to the owner.
@@ -3644,6 +3691,20 @@ func _clone_space() -> PhysicsDirectSpaceState3D:
 	return w.direct_space_state
 
 
+## v1.5.2: every clone capsule body (group "clone_body", world layer 1) must be
+## ignored by the clone grounding / wall rays. Without this the ray hit a
+## clone's own (or a sibling's) capsule top and the clone was lifted ~1.7 m per
+## step — the "clones fly around" bug.
+func _clone_body_excludes() -> Array[RID]:
+	var ex: Array[RID] = []
+	if not is_inside_tree():
+		return ex
+	for n in get_tree().get_nodes_in_group("clone_body"):
+		if n is CollisionObject3D:
+			ex.append((n as CollisionObject3D).get_rid())
+	return ex
+
+
 ## Ground height below (x, z) on the World layer (1). Falls back to `fallback`
 ## when there is no 3D world or no floor below.
 func _clone_ground_y(x: float, z: float, fallback: float) -> float:
@@ -3651,7 +3712,7 @@ func _clone_ground_y(x: float, z: float, fallback: float) -> float:
 	if space == null:
 		return fallback
 	var q := PhysicsRayQueryParameters3D.create(
-		Vector3(x, fallback + 2.5, z), Vector3(x, fallback - 8.0, z), 1)
+		Vector3(x, fallback + 2.5, z), Vector3(x, fallback - 8.0, z), 1, _clone_body_excludes())
 	var hit: Dictionary = space.intersect_ray(q)
 	if hit.is_empty():
 		return fallback
@@ -3665,7 +3726,7 @@ func _clone_path_blocked(from: Vector3, to: Vector3) -> bool:
 	if space == null:
 		return false
 	var q := PhysicsRayQueryParameters3D.create(
-		Vector3(from.x, from.y + 0.9, from.z), Vector3(to.x, to.y + 0.9, to.z), 1)
+		Vector3(from.x, from.y + 0.9, from.z), Vector3(to.x, to.y + 0.9, to.z), 1, _clone_body_excludes())
 	return not space.intersect_ray(q).is_empty()
 
 
