@@ -93,6 +93,8 @@ var _ghost_timer: float = 0.0
 
 var _envelope: Node3D
 var _zone_label: Label3D
+## v1.5: offline / training Justsome clones spawned by spawn_offline_clones().
+var _offline_clones: Array = []
 
 
 func setup(skeleton: Skeleton3D, model_container: Node3D, visual: Node3D) -> void:
@@ -191,6 +193,71 @@ func start_ult() -> void:
 	_ghost_timer = 0.0
 	Sfx.play_at("sfx_paksum_zone", global_position + Vector3(0.0, 0.9, 0.0),
 		-1.0, 1.0, 8.0, 36.0)
+	# v1.5: Justsome R = 2 distraction clones. Online matches spawn them on the
+	# host through GameMode (local_paksum_clones / act). Offline or training
+	# (no active GameMode) falls back to local clone visuals spawned here so R
+	# still works without the controller having to special-case solo play.
+	if not cosmetic:
+		_spawn_offline_if_needed()
+
+
+## v1.5 Justsome clones (paksum R): offline / training fallback. Spawns the
+## clone visuals near `owner` (default: this rig's owner) with a local AI that
+## rushes the closest other "playable" node, or follows the owner when alone.
+## Online match clones are host-authoritative in GameMode instead.
+func spawn_offline_clones(owner: Node3D = null, count: int = -1) -> Array:
+	var host_node: Node3D = owner if owner != null else (get_parent() as Node3D)
+	if host_node == null or not host_node.is_inside_tree():
+		return []
+	for old in _offline_clones:
+		if old != null and is_instance_valid(old):
+			(old as Node).queue_free()
+	_offline_clones.clear()
+	var n: int = count if count > 0 else maxi(1, BalanceScript.integer("paksum.clone_count", 2))
+	var cfg: Dictionary = {
+		"hp": BalanceScript.num("paksum.clone_hp", 35.0),
+		"ttl": BalanceScript.num("paksum.clone_duration", 10.0),
+		"speed": BalanceScript.num("paksum.clone_speed", 7.5),
+		"range": BalanceScript.num("paksum.clone_attack_range", 1.8),
+		"attack_cd": BalanceScript.num("paksum.clone_attack_cd", 0.8),
+	}
+	var remote_script: Script = load("res://scripts/characters/remote_player.gd")
+	var parent_node: Node = host_node.get_parent()
+	if remote_script == null or parent_node == null:
+		return []
+	for i in range(n):
+		var clone: Node3D = remote_script.new() as Node3D
+		if clone == null:
+			continue
+		clone.name = "JustsomeClone%d" % i
+		parent_node.add_child(clone)
+		clone.call("setup", 0, "paksum", "Justsome Clone")
+		clone.call("set_clone", true, cfg)
+		clone.call("start_local_clone", host_node, i, cfg)
+		var side: float = float(i) - float(n - 1) * 0.5
+		clone.global_position = host_node.global_position + Vector3(side * 2.4, 0.0, 0.0)
+		_offline_clones.append(clone)
+	return _offline_clones
+
+
+func _offline_match_active() -> bool:
+	var tree := get_tree()
+	if tree == null:
+		return false
+	var gm := tree.get_first_node_in_group("game_mode")
+	if gm == null:
+		return false
+	if gm.has_method("is_active"):
+		return bool(gm.call("is_active"))
+	return true
+
+
+func _spawn_offline_if_needed() -> void:
+	if cosmetic or _offline_clones.size() > 0:
+		return
+	if _offline_match_active():
+		return
+	spawn_offline_clones()
 
 
 func stop_ult() -> void:
@@ -259,6 +326,10 @@ func _clear_area_indicator() -> void:
 
 func _exit_tree() -> void:
 	_clear_area_indicator()
+	for c in _offline_clones:
+		if c != null and is_instance_valid(c):
+			(c as Node).queue_free()
+	_offline_clones.clear()
 
 
 func _attack_hit() -> void:

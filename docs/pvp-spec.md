@@ -376,9 +376,10 @@ the Web build has no dev surface). `GameMode.pvp_damage()` reads
 be retuned without touching code.
 
 - **PvP damage table (current balance):** `john_cross` **15.6**, `yoga_beer` 7,
-  `boatship_comb` 7, `boatship_comb_spin` 21, `fulk_punch` 7, `fulk_slam` 15,
-  `fulk_ult_slam` 33, `kaho_laser` 4, `kaho_robot_boom` 25, `paksum_envelope`
-  15, `cyt_slam` 12, `police_car` 30. `kaho_robot_dash` still deals no damage.
+  `boatship_comb` 7, `boatship_comb_spin` 21, `fulk_punch` 7, `fulk_ram` **16**
+  (v1.5, piercing), `fulk_slam` 15, `fulk_ult_slam` 33, `kaho_laser` 4,
+  `kaho_robot_boom` 25, `paksum_envelope` 15, `cyt_slam` 12, `police_car` 30,
+  `justsome_clone` **3** (v1.5). `kaho_robot_dash` still deals no damage.
 - **John Ma energy:** `john.use_energy` swaps his cooldowns for an energy
   meter — 1–100, starts full, **Q costs 50**, **R costs 100**, regenerates
   **2/s** (v1.3.1: was 7/s); casts are refused when energy is short, do not
@@ -386,11 +387,15 @@ be retuned without touching code.
   **+30%**: `john.cross.damage` 78 (PvE) / PvP 15.6 and `john.cross.speed`
   16.9 m/s. HUD: `skill_hud.update_energy(...)`
   (slim bar above Q/R + cost hints; Q/R dim while unaffordable).
-- **Fulk energy (v1.4.5):** `fulk.use_energy` swaps his cooldowns for an energy
-  meter too — 1–100, starts full, refills **2/s** (same as John); **Q ground
-  slam costs 25**, **R Hulk mode costs 75**; the Hulk-slam cooldown (1 s inside
-  the ult) is unchanged. Casts are refused when energy is short, and the same
-  slimmer bar above Q/R shows his energy.
+- **Fulk energy (v1.4.5 → v1.5):** `fulk.use_energy` swaps his cooldowns for an
+  energy meter too — 1–100, starts full, refills **2/s** (same as John);
+  **Q charge ram costs 45**, **R Hulk mode costs 30**; `R` also keeps its
+  **10 s** cooldown after the 5 s duration (`fulk.ult_cooldown`); `Q` is a
+  cooldown ability again (`fulk.q_cooldown`). Casts are refused when energy is
+  short, and the same slimmer bar above Q/R shows his energy. Inside Hulk mode
+  the left click punches on the ground (PvE `punch_damage` 150) and only does
+  the cursor-targeted flying body slam while airborne; `Q` (charge ram) may be
+  used during the ult as well.
 - **Ranged characters are slower:** John Ma, Kaho (wong gau) and Yoga get
   `walk_speed_mult` / `sprint_speed_mult` (v1.3: **0.85** → walk 2.72 m/s,
   sprint 5.10 m/s; others 3.2 / 6.0). The multipliers are per-character
@@ -446,3 +451,45 @@ be retuned without touching code.
   expectations from `config/balance.json`; `damage_area_probe.gd` reads the
   Fulk radii from the same file. All are wired into
   `tools/run_pvp_checks.ps1`.
+
+### 11.4 v1.5 Fulk charge ram + Justsome clones (2026-12-22)
+
+- **Fulk `Q` — charge ram** (`scripts/characters/fulk_rig.gd`,
+  `scripts/characters/fulk_ram_wave.gd`, `player_controller.gd`): crouches
+  `fulk.ram_windup` **0.55 s** (rooted, glowing hands, hunched stance) then
+  lunges `fulk.ram_speed` **30 m/s** for `fulk.ram_dash_time` **0.42 s**
+  (reach 12.6 m). Broad-phase damage: `fulk.ram_damage` **180** PvE along the
+  lane (`ram_radius` **3.2**) and piercing PvP **16** (`fulk_ram`,
+  `PIERCING_WEAPONS`) via `local_sweep_hit` each frame; the rig yields at the
+  end (`ram_impact_now`, world hit + prop kick + shake + impact sfx). PvP
+  guard: `act {"n":"fulk_ram","t":windup+dash+0.05}` → host
+  `_host_act_fulk_ram` sets `_ram_guard_until[caster]`; `_host_player_damage`
+  multiplies incoming damage by `1 - fulk.ram_damage_reduction` (**0.7** → 30%
+  taken) while the window is active (zone and self damage excluded). Visual:
+  lane air-wave plane + front lip (`fulk_ram_wave`, cyan additive shader,
+  fades in during windup, sweeps with the dash, frees afterwards). `Q` is a
+  cooldown ability again (`fulk.q_cooldown`), costs **45 energy**; `R` Hulk
+  costs **30 energy** and keeps its **10 s** cooldown. Fulk's normal punch PvE
+  `fulk.punch_damage` **150**. Remote: fx `fulk_ram` (d/w/t) + `fulk_ram_end`
+  → `remote_player.play_action` → `FulkRig.start_ram/stop_ram`.
+- **Justsome `R` — distraction clones** (v1.5; host-authoritative, no ZONE
+  buff any more): two copies (`paksum.clone_count` 2) spawn beside the caster
+  with `clone_hp` **35**, speed **7.5 m/s**, reach **1.8 m**, attack every
+  **0.8 s** for `clone_attack_damage` **3** PvP each (`justsome_clone`
+  weapon; counts as the owner's kill credit, shield/tank absorb apply),
+  lifetime **10 s** (`clone_duration`), summon cooldown = `paksum.ult_cooldown`
+  **20 s** (host checks 0.5 s tolerance, replaces old clones). AI: nearest
+  alive enemy player → straight-line rush → attack in reach; no enemy →
+  follow the owner at 45% speed. Clones are hittable negative-id targets:
+  `_host_apply_hit_clones` / `_host_apply_sweep` / `_host_apply_laser_clones`
+  → `_host_clone_damage` → `justsome_clone_die` (no explosion, no world
+  damage). Net fx: `justsome_clone_spawn` (c: id/o/p/y/hp/t), `_state` at
+  ~12.5 Hz, `_attack`, `_hit`, `_die` (why = hp|expired|owner_down|recalled|ended);
+  `net_game.clear_clones()` on end/leave; rejoin `sync` re-sends live spawns.
+  Offline/training: `paksum_rig.spawn_offline_clones()` local chase visuals.
+  Files: `game_mode.gd`, `net_game.gd`, `remote_player.gd`, `paksum_rig.gd`,
+  `player_controller.gd` (`local_paksum_clones` / `_start_paksum_clones_offline`).
+- **Probes:** `v14_abilities_probe` **204**, `clone_net_probe` (17),
+  `damage_area_probe` (`_test_fulk_q` ram + `_test_fulk_ult`), `cyt_ult_probe`
+  (E section), `training_probe` 46, `_fulk_guard_probe` (10/10, temp) all green;
+  full `tools/run_pvp_checks.ps1` gate was run before release.

@@ -101,6 +101,23 @@ const BANANA_PEEL_RADIUS := 0.9
 const BANANA_PEEL_DAMAGE_PVP := 4.0
 const BANANA_PEEL_SLIP := 1.0
 const BANANA_ULT_INVIS := 1.5
+## v1.5 Fulk charge ram (Q): incoming player damage is scaled by
+## (1 - this) while he is winding up / dashing. `_apply_balance()` overrides
+## it from `fulk.ram_damage_reduction`.
+const FULK_RAM_GUARD_REDUCTION := 0.7
+
+# --- v1.5 Justsome clones (paksum R) -----------------------------------------
+# Compiled fallbacks; _apply_balance() overrides them from paksum.clone_*.
+const PK_CLONE_COUNT := 2
+const PK_CLONE_HP := 35.0
+const PK_CLONE_SPEED := 7.5
+const PK_CLONE_DURATION := 10.0
+const PK_CLONE_ATTACK_DAMAGE := 3.0
+const PK_CLONE_ATTACK_CD := 0.8
+const PK_CLONE_ATTACK_RANGE := 1.8
+const PK_CLONE_RADIUS := 0.5
+## Host: clone position snapshots are broadcast at ~12.5 Hz (8 per second).
+const PK_CLONE_STATE_INTERVAL := 0.08
 
 const HIT_COOLDOWN := 0.45
 
@@ -122,7 +139,7 @@ const POS_HISTORY := 0.65
 const WORLD_BLOCK_MASK := 17
 ## Weapons that hit every eligible target along one action (each target once).
 ## Cross / beer / the like are single-target: the action ends at the first hit.
-const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_boom", "police_car"]
+const PIERCING_WEAPONS := ["kaho_laser", "kaho_robot_boom", "police_car", "fulk_ram"]
 ## Longest sweep segment a client may report in one message (metres). A car at
 ## 34 m/s reports ~1 m per message; this only rejects absurd jumps.
 const MAX_SWEEP_LEN := 12.0
@@ -202,7 +219,8 @@ const PVP_DAMAGE := {
 	"boatship_comb": 7.0,       # normal attack
 	"boatship_comb_spin": 20.0, # ultimate spinning slash
 	"fulk_punch": 7.0,          # normal attack
-	"fulk_slam": 12.0,          # special (Q ground slam)
+	"fulk_slam": 12.0,          # special (Q ground slam - legacy)
+	"fulk_ram": 16.0,           # special (Q charge ram, v1.5; piercing)
 	"fulk_ult_slam": 40.0,      # ult (R)
 	"kaho_laser": 7.0,          # normal attack
 	"kaho_robot_boom": 25.0,    # robot explosion (special; all robots share this id)
@@ -211,6 +229,7 @@ const PVP_DAMAGE := {
 	"police_car": 22.0,         # special
 	"banana_throw": 5.0,        # Banana Man normal attack (each banana)
 	"dustin_missile": 12.0,     # Dustin normal attack (sky missile blast)
+	"justsome_clone": 3.0,      # Justsome clone melee swing (paksum R, v1.5)
 }
 
 ## PvP damage for a weapon; 0 means "this weapon never hurts players".
@@ -264,6 +283,16 @@ var _bn_peel_radius: float = BANANA_PEEL_RADIUS
 var _bn_peel_damage_pvp: float = BANANA_PEEL_DAMAGE_PVP
 var _bn_peel_slip: float = BANANA_PEEL_SLIP
 var _bn_ult_invis: float = BANANA_ULT_INVIS
+# v1.5 Justsome clones (paksum R; read in _apply_balance()).
+var _pk_clone_count: int = PK_CLONE_COUNT
+var _pk_clone_hp: float = PK_CLONE_HP
+var _pk_clone_speed: float = PK_CLONE_SPEED
+var _pk_clone_duration: float = PK_CLONE_DURATION
+var _pk_clone_dmg: float = PK_CLONE_ATTACK_DAMAGE
+var _pk_clone_cd: float = PK_CLONE_ATTACK_CD
+var _pk_clone_range: float = PK_CLONE_ATTACK_RANGE
+var _pk_clone_radius: float = PK_CLONE_RADIUS
+var _pk_clone_summon_cd: float = 20.0
 
 # v1.4 host state: pending Dustin Q missile strikes, active tanks, Banana Man
 # stain stacks (keyed by attacker) and peels.
@@ -274,6 +303,18 @@ var _stain_victim := {}
 var _stain_stacks := {}
 var _stain_last := {}
 var _peels: Array = []
+# v1.5 host state: active Justsome clones (paksum R). Each clone is a Dictionary
+# {id, owner, pos, yaw, hp, expire, target, atk_cd, speed}; positions live on
+# the host and are mirrored to every client with "justsome_clone_*" fx.
+var _clones: Array = []
+var _clone_seq: int = 0
+var _clone_summon_t := {}       # owner id -> last accepted summon (_match_time)
+var _clone_state_t: float = -1.0
+var _clone_last_t: float = -1.0
+# v1.5 Fulk charge ram damage guard (per-player, host time): while
+# `_match_time < _ram_guard_until[victim]` incoming player damage is reduced.
+var _fulk_ram_reduction: float = FULK_RAM_GUARD_REDUCTION
+var _ram_guard_until := {}
 
 ## Reads the tunable match rules from res://config/balance.json (falling back
 ## to the constants above). Called once in _ready().
@@ -316,6 +357,17 @@ func _apply_balance() -> void:
 	_bn_peel_damage_pvp = maxf(0.0, BalanceScript.num("banana.peel_damage_pvp", BANANA_PEEL_DAMAGE_PVP))
 	_bn_peel_slip = clampf(BalanceScript.num("banana.peel_slip", BANANA_PEEL_SLIP), 0.0, 10.0)
 	_bn_ult_invis = clampf(BalanceScript.num("banana.ult_invis", BANANA_ULT_INVIS), 0.0, 10.0)
+	# v1.5 Justsome clones (paksum R); defaults match the constants above.
+	_pk_clone_count = clampi(BalanceScript.integer("paksum.clone_count", PK_CLONE_COUNT), 1, 6)
+	_pk_clone_hp = maxf(1.0, BalanceScript.num("paksum.clone_hp", PK_CLONE_HP))
+	_pk_clone_speed = clampf(BalanceScript.num("paksum.clone_speed", PK_CLONE_SPEED), 0.5, 30.0)
+	_pk_clone_duration = clampf(BalanceScript.num("paksum.clone_duration", PK_CLONE_DURATION), 0.5, 60.0)
+	_pk_clone_dmg = maxf(0.0, pvp_damage("justsome_clone", BalanceScript.num("paksum.clone_attack_damage", PK_CLONE_ATTACK_DAMAGE)))
+	_pk_clone_cd = clampf(BalanceScript.num("paksum.clone_attack_cd", PK_CLONE_ATTACK_CD), 0.1, 10.0)
+	_pk_clone_range = clampf(BalanceScript.num("paksum.clone_attack_range", PK_CLONE_ATTACK_RANGE), 0.3, 10.0)
+	_pk_clone_radius = clampf(BalanceScript.num("paksum.clone_radius", PK_CLONE_RADIUS), 0.2, 2.0)
+	_pk_clone_summon_cd = maxf(0.0, BalanceScript.num("paksum.ult_cooldown", 20.0))
+	_fulk_ram_reduction = clampf(BalanceScript.num("fulk.ram_damage_reduction", FULK_RAM_GUARD_REDUCTION), 0.0, 1.0)
 	_zone_radius = _zone_start_radius
 	_zone_from_radius = _zone_start_radius
 	_zone_to_radius = _zone_start_radius
@@ -690,6 +742,14 @@ func local_banana_stealth(t: float = -1.0) -> void:
 	act(data)
 
 
+## v1.5 Justsome R: ask the host to summon this player's distraction clones.
+## Host-only rules (cooldown, HP, AI, damage); clients just send the request.
+func local_paksum_clones() -> void:
+	if not _active or _state != "active":
+		return
+	act({"n": "paksum_clones"})
+
+
 # ------------------------------------------------- hit/stun/shield requests
 
 ## v1.4: PvP damage for one weapon. "dustin_tank_shot" is the one weapon whose
@@ -1048,6 +1108,7 @@ func _remove_player(id: int) -> void:
 	_dustin_pending = kept_pending
 	_tank_active.erase(id)
 	_tank_hp.erase(id)
+	_clone_summon_t.erase(id)
 	var kept_peels: Array = []
 	for pe in _peels:
 		if int(pe.get("owner", 0)) == id:
@@ -1130,6 +1191,13 @@ func _host_begin_match() -> void:
 	_stain_stacks.clear()
 	_stain_last.clear()
 	_peels.clear()
+	_ram_guard_until.clear()
+	# v1.5 Justsome clones are per match too.
+	_clones.clear()
+	_clone_seq = 0
+	_clone_summon_t.clear()
+	_clone_state_t = -1.0
+	_clone_last_t = -1.0
 	_pack_active.clear()
 	_pack_respawn.clear()
 	for i in range(PACK_POINTS.size()):
@@ -1500,6 +1568,8 @@ func _host_apply_hit(attacker_id: int, center: Vector3, radius: float, damage: f
 				continue
 		if _hit_cd_ready(attacker_id, id, weapon):
 			_host_player_damage(id, damage, attacker_id, weapon)
+	# v1.5: enemy sphere hits also damage Justsome clones (no explosion, no kill credit).
+	_host_apply_hit_clones(attacker_id, center, radius, damage, weapon, domains, d_points)
 
 
 func _hit_cd_ready(attacker_id: int, target_id: int, weapon: String) -> bool:
@@ -1692,6 +1762,17 @@ func _host_apply_sweep(attacker_id: int, from: Vector3, to: Vector3, radius: flo
 			if vpos != null and _domain_separates(domains, attacker_id, spoints, vpos):
 				continue
 		hits.append([float(h[0]), id])
+	# v1.5: Justsome clones are sweep targets too. A clone hit carries its clone id
+	# as a negative target id so the single-target / piercing paths stay uniform.
+	for c in _clones:
+		if int(c.owner) == attacker_id:
+			continue
+		var ch: Array = _sweep_hit_info_at(c.pos, from, to, radius)
+		if ch.is_empty():
+			continue
+		if not domains.is_empty() and _domain_separates(domains, attacker_id, spoints, c.pos):
+			continue
+		hits.append([float(ch[0]), -int(c.id)])
 	if hits.is_empty():
 		return
 	if not piercing:
@@ -1701,14 +1782,20 @@ func _host_apply_sweep(attacker_id: int, from: Vector3, to: Vector3, radius: flo
 			if not _action_hit_ready(attacker_id, action_id, hid):
 				continue
 			_action_hit_done[akey] = true
-			_host_player_damage(hid, damage, attacker_id, weapon)
+			if hid < 0:
+				_host_clone_damage(attacker_id, -hid, damage, weapon)
+			else:
+				_host_player_damage(hid, damage, attacker_id, weapon)
 			break
 		return
 	for entry in hits:
 		var pid: int = int(entry[1])
 		if not _action_hit_ready(attacker_id, action_id, pid):
 			continue
-		_host_player_damage(pid, damage, attacker_id, weapon)
+		if pid < 0:
+			_host_clone_damage(attacker_id, -pid, damage, weapon)
+		else:
+			_host_player_damage(pid, damage, attacker_id, weapon)
 
 
 ## Host: per-(target, attacker, action) dedupe for swept actions. The key
@@ -1777,6 +1864,8 @@ func _host_apply_laser(attacker_id: int, origin: Vector3, direction: Vector3, le
 		if not _action_hit_ready(attacker_id, action_id, pid):
 			continue
 		_host_player_damage(pid, damage, attacker_id, weapon)
+	# v1.5: laser rays also damage Justsome clones.
+	_host_apply_laser_clones(attacker_id, origin, direction, length, damage, weapon, action_id, eval_t, domains, lpoints)
 
 
 ## Host: true when the static world (WORLD_BLOCK_MASK) lies between two points.
@@ -1943,6 +2032,10 @@ func _host_player_damage(victim: int, damage: float, attacker_id: int, weapon: S
 	if attacker_id != victim and attacker_id != 0 and weapon != "zone" and bool(_tank_active.get(victim, false)):
 		_host_tank_absorb(victim, damage)
 		return
+	# v1.5 Fulk charge ram: damage guard while winding up / dashing.
+	if attacker_id != victim and attacker_id != 0 and weapon != "zone":
+		if float(_ram_guard_until.get(victim, -1.0)) > _match_time:
+			damage *= 1.0 - _fulk_ram_reduction
 	var hp: float = maxf(0.0, float(_hp.get(victim, _max_hp)) - damage)
 	_set_hp(victim, hp)
 	var killed: bool = hp <= 0.0
@@ -2145,6 +2238,20 @@ func _host_handle_act(caster: int, data: Dictionary) -> void:
 			_host_act_banana_peel(caster, data)
 		"banana_stealth":
 			_host_act_banana_stealth(caster, data)
+		"paksum_clones":
+			_host_act_paksum_clones(caster, data)
+		"fulk_ram":
+			_host_act_fulk_ram(caster, data)
+
+
+## Host (v1.5): Fulk's charge ram casts a damage guard over the wind-up + dash
+## (`t` seconds from the caster): incoming player damage is scaled by
+## (1 - fulk.ram_damage_reduction) while it lasts.
+func _host_act_fulk_ram(caster: int, data: Dictionary) -> void:
+	var t: float = clampf(float(data.get("t", 1.0)), 0.0, 3.0)
+	if t <= 0.0:
+		return
+	_ram_guard_until[caster] = _match_time + t
 
 
 ## Vector3 from a Vector3 or [x, y, z] payload field (null when malformed).
@@ -2475,6 +2582,8 @@ func _v14_clear_stain_attacker(attacker: int) -> void:
 func _v14_on_player_killed(victim: int) -> void:
 	if not _is_host:
 		return
+	# v1.5: a player's Justsome clones vanish with their owner.
+	_host_clear_clones(victim, "owner_down")
 	for attacker in _stain_stacks.keys():
 		if int(attacker) == victim or int(_stain_victim.get(attacker, 0)) == victim:
 			_v14_clear_stain_attacker(int(attacker))
@@ -2540,6 +2649,291 @@ func _host_update_v14() -> void:
 			if not slipped:
 				alive_peels.append(pe_d)
 		_peels = alive_peels
+	# v1.5 Justsome clones (paksum R): AI, attacks, expiry, position snapshots.
+	_host_update_clones()
+
+
+# ------------------------------------------------------- Justsome clones (v1.5)
+
+## Host: Justsome R — summon the caster's distraction clones next to them.
+## Per-caster cooldown reuses paksum.ult_cooldown (the R skill cooldown).
+func _host_act_paksum_clones(caster: int, _data: Dictionary) -> void:
+	if _state != "active" or not is_alive(caster):
+		return
+	if _pk_clone_summon_cd > 0.0 and _clone_summon_t.has(caster):
+		if _match_time - float(_clone_summon_t[caster]) < _pk_clone_summon_cd - 0.5:
+			return
+	var pv: Variant = _peer_position(caster)
+	if not (pv is Vector3):
+		return
+	var origin: Vector3 = pv
+	_clone_summon_t[caster] = _match_time
+	# A new cast replaces any clones the caster still has up.
+	_host_clear_clones(caster, "recalled")
+	var spawned: Array = []
+	var count: int = maxi(1, _pk_clone_count)
+	for i in range(count):
+		_clone_seq += 1
+		var side: float = float(i) - float(count - 1) * 0.5
+		var sp: Vector3 = origin + Vector3(side * 2.4, 0.0, 0.0)
+		var cl: Vector2 = _clamp_to_walk(sp.x, sp.z)
+		sp = Vector3(cl.x, origin.y, cl.y)
+		var c := {
+			"id": _clone_seq, "owner": caster, "pos": sp, "yaw": 0.0,
+			"hp": _pk_clone_hp, "expire": _match_time + _pk_clone_duration,
+			"target": 0, "atk_cd": 0.0, "speed": 0.0,
+		}
+		_clones.append(c)
+		spawned.append(c)
+	_clone_last_t = _match_time
+	_clone_state_t = -1.0
+	_host_broadcast_clone_spawn(spawned)
+
+
+## Host: "justsome_clone_spawn" fx for a list of clone dictionaries.
+func _host_broadcast_clone_spawn(clones: Array) -> void:
+	if clones.is_empty():
+		return
+	var rows: Array = []
+	for c in clones:
+		rows.append({
+			"id": int(c.id), "o": int(c.owner), "p": _v14_arr(c.pos), "y": float(c.yaw),
+			"hp": float(c.hp), "t": maxf(0.0, float(c.expire) - _match_time),
+		})
+	_v14_fx("justsome_clone_spawn", {"c": rows})
+
+
+## Host: remove every clone owned by `owner_id` and tell clients to vanish them.
+func _host_clear_clones(owner_id: int, why: String) -> void:
+	if _clones.is_empty():
+		return
+	var keep: Array = []
+	for c in _clones:
+		if int(c.owner) == owner_id:
+			_v14_fx("justsome_clone_die", {"id": int(c.id), "why": why, "p": _v14_arr(c.pos)})
+			continue
+		keep.append(c)
+	_clones = keep
+	if _clones.is_empty():
+		_clone_state_t = -1.0
+
+
+## Host: match end / reset — every live clone vanishes.
+func _host_clear_all_clones(why: String) -> void:
+	if _clones.is_empty():
+		return
+	for c in _clones:
+		_v14_fx("justsome_clone_die", {"id": int(c.id), "why": why, "p": _v14_arr(c.pos)})
+	_clones.clear()
+	_clone_state_t = -1.0
+
+
+## Host: remove one clone (HP reached 0, duration expired, ...).
+func _host_remove_clone(cid: int, why: String) -> void:
+	var keep: Array = []
+	for c in _clones:
+		if int(c.id) == cid:
+			_v14_fx("justsome_clone_die", {"id": cid, "why": why, "p": _v14_arr(c.pos)})
+			continue
+		keep.append(c)
+	_clones = keep
+	if _clones.is_empty():
+		_clone_state_t = -1.0
+
+
+func _clone_alive(cid: int) -> bool:
+	for c in _clones:
+		if int(c.id) == cid:
+			return true
+	return false
+
+
+## Host: damage a clone (enemy attack). HP 0 → vanish, no explosion, no kill credit.
+func _host_clone_damage(attacker_id: int, cid: int, damage: float, weapon: String) -> void:
+	if damage <= 0.0 or _clones.is_empty():
+		return
+	for c in _clones:
+		if int(c.id) != cid:
+			continue
+		if int(c.owner) == attacker_id:
+			return
+		c["hp"] = maxf(0.0, float(c.hp) - damage)
+		_v14_fx("justsome_clone_hit", {"id": cid, "hp": float(c.hp), "a": attacker_id, "w": weapon})
+		if float(c.hp) <= 0.0:
+			_host_remove_clone(cid, "hp")
+		return
+
+
+## Host: per-tick clone AI. Each clone rushes the closest alive enemy player,
+## swings (justsome_clone damage) every clone_attack_cd inside clone_attack_range
+## and otherwise trails its owner. Positions are broadcast at ~12.5 Hz.
+func _host_update_clones() -> void:
+	if _clones.is_empty():
+		_clone_last_t = _match_time
+		return
+	var dt: float = clampf(_match_time - _clone_last_t, 0.0, 0.2) if _clone_last_t >= 0.0 else 0.0
+	_clone_last_t = _match_time
+	var expired: Array = []
+	# Iterate a copy: a clone kill can clear the owner's clones mid-loop.
+	for c in _clones.duplicate():
+		var cid: int = int(c.id)
+		if not _clone_alive(cid):
+			continue
+		if _match_time >= float(c.get("expire", 0.0)):
+			expired.append(cid)
+			continue
+		var cpos: Vector3 = c.pos
+		var owner_id: int = int(c.owner)
+		# Closest alive enemy player (XZ distance); the owner is never a target.
+		var tid: int = 0
+		var best_d2: float = 1e20
+		var tpos := Vector3.ZERO
+		for id in _all_ids():
+			if id == owner_id or not is_alive(id):
+				continue
+			var pv: Variant = _peer_position(id)
+			if not (pv is Vector3):
+				continue
+			var pp: Vector3 = pv
+			var dx: float = pp.x - cpos.x
+			var dz: float = pp.z - cpos.z
+			var d2: float = dx * dx + dz * dz
+			if d2 < best_d2:
+				best_d2 = d2
+				tid = id
+				tpos = pp
+		c["target"] = tid
+		var speed_now: float = 0.0
+		if tid != 0:
+			var flat := Vector3(tpos.x - cpos.x, 0.0, tpos.z - cpos.z)
+			if flat.length() > 0.001:
+				c["yaw"] = atan2(-flat.x, -flat.z)
+			var dist: float = sqrt(best_d2)
+			if dist > _pk_clone_range:
+				var step: float = minf(_pk_clone_speed * dt, maxf(0.0, dist - _pk_clone_range * 0.85))
+				if step > 0.0 and flat.length() > 0.001:
+					var np: Vector3 = cpos + flat.normalized() * step
+					var cl: Vector2 = _clamp_to_walk(np.x, np.z)
+					c["pos"] = Vector3(cl.x, cpos.y, cl.y)
+					speed_now = _pk_clone_speed
+			elif _match_time >= float(c.get("atk_cd", 0.0)):
+				c["atk_cd"] = _match_time + _pk_clone_cd
+				_v14_fx("justsome_clone_attack", {"id": cid, "p": _v14_arr(cpos), "y": float(c.yaw), "t": tid})
+				if dist <= _pk_clone_range + 0.4:
+					_host_player_damage(tid, _pk_clone_dmg, owner_id, "justsome_clone")
+		else:
+			# No enemy player: hover next to the owner.
+			var ov: Variant = _peer_position(owner_id)
+			if ov is Vector3:
+				var op: Vector3 = ov
+				var flat2 := Vector3(op.x - cpos.x, 0.0, op.z - cpos.z)
+				var d2b: float = flat2.length()
+				if d2b > 2.4:
+					var dir2: Vector3 = flat2 / d2b
+					var step2: float = minf(_pk_clone_speed * 0.6 * dt, d2b - 2.0)
+					if step2 > 0.0:
+						var np2: Vector3 = cpos + dir2 * step2
+						var cl2: Vector2 = _clamp_to_walk(np2.x, np2.z)
+						c["pos"] = Vector3(cl2.x, cpos.y, cl2.y)
+						c["yaw"] = atan2(-dir2.x, -dir2.z)
+						speed_now = _pk_clone_speed * 0.6
+		c["speed"] = speed_now
+	for eid in expired:
+		_host_remove_clone(int(eid), "expired")
+	if _clones.is_empty():
+		return
+	if _match_time - _clone_state_t >= PK_CLONE_STATE_INTERVAL:
+		_clone_state_t = _match_time
+		var s: Array = []
+		for c in _clones:
+			var p: Vector3 = c.pos
+			s.append([int(c.id), p.x, p.y, p.z, float(c.yaw), float(c.get("speed", 0.0))])
+		_v14_fx("justsome_clone_state", {"s": s})
+
+
+## Host: point-vs-capsule test for a clone (same capsule as players, clone radius).
+func _clone_point_hits(c: Dictionary, center: Vector3, radius: float) -> bool:
+	var p: Vector3 = c.pos
+	var lo: float = p.y + 0.25
+	var hi: float = p.y + 1.55
+	var cy: float = clampf(center.y, lo, hi)
+	var dx: float = center.x - p.x
+	var dy: float = center.y - cy
+	var dz: float = center.z - p.z
+	var reach: float = radius + _pk_clone_radius
+	return dx * dx + dy * dy + dz * dz <= reach * reach
+
+
+## Host: closest approach between a swept segment and a clone capsule at `p`.
+func _sweep_hit_info_at(p: Vector3, from: Vector3, to: Vector3, radius: float) -> Array:
+	var c0: Vector3 = p + Vector3(0.0, 0.25, 0.0)
+	var c1: Vector3 = p + Vector3(0.0, 1.55, 0.0)
+	var seg: Array = _seg_seg_closest(from, to, c0, c1)
+	var reach: float = radius + _pk_clone_radius
+	if float(seg[0]) > reach * reach:
+		return []
+	var s: float = float(seg[1])
+	var t: float = float(seg[2])
+	if _world_blocks(from.lerp(to, s), c0.lerp(c1, t)):
+		return []
+	return [s, float(seg[0])]
+
+
+## Host: ray-vs-clone-sphere distance (mirrors _ray_hit_t for a clone centre).
+func _clone_ray_t(origin: Vector3, direction: Vector3, length: float, p: Vector3) -> float:
+	var oc: Vector3 = origin - p
+	var b: float = oc.dot(direction)
+	var c: float = oc.dot(oc) - _pk_clone_radius * _pk_clone_radius
+	var disc: float = b * b - c
+	if disc < 0.0:
+		return length + 1.0
+	var t: float = -b - sqrt(disc)
+	if t < 0.0:
+		t = -b + sqrt(disc)
+	if t < 0.0 or t > length:
+		return length + 1.0
+	return t
+
+
+## v1.5: enemy sphere hits (hreq / local_attack_hit) also damage Justsome clones.
+func _host_apply_hit_clones(attacker_id: int, center: Vector3, radius: float, damage: float, weapon: String, domains: Array, d_points: Array) -> void:
+	if _clones.is_empty() or damage <= 0.0:
+		return
+	for c in _clones.duplicate():
+		var cid: int = int(c.id)
+		if int(c.owner) == attacker_id:
+			continue
+		if not _clone_alive(cid):
+			continue
+		if not _clone_point_hits(c, center, radius):
+			continue
+		if not domains.is_empty() and _domain_separates(domains, attacker_id, d_points, c.pos):
+			continue
+		if _hit_cd_ready(attacker_id, -cid, weapon):
+			_host_clone_damage(attacker_id, cid, damage, weapon)
+
+
+## v1.5: laser rays also damage Justsome clones.
+func _host_apply_laser_clones(attacker_id: int, origin: Vector3, direction: Vector3, length: float, damage: float, weapon: String, action_id: int, eval_t: float, domains: Array, lpoints: Array) -> void:
+	if _clones.is_empty() or damage <= 0.0:
+		return
+	for c in _clones.duplicate():
+		var cid: int = int(c.id)
+		if int(c.owner) == attacker_id:
+			continue
+		if not _clone_alive(cid):
+			continue
+		var cp: Vector3 = c.pos + Vector3(0.0, 0.9, 0.0)
+		var t: float = _clone_ray_t(origin, direction, length, cp)
+		if t > length:
+			continue
+		if _world_blocks(origin, origin + direction * t):
+			continue
+		if not domains.is_empty() and _domain_separates(domains, attacker_id, lpoints, c.pos):
+			continue
+		if not _action_hit_ready(attacker_id, action_id, -cid):
+			continue
+		_host_clone_damage(attacker_id, cid, damage, weapon)
 
 
 # --------------------------------------------------------------- match end
@@ -2570,6 +2964,8 @@ func _host_finish() -> void:
 	_state = "ended"
 	_state_left = 0.0
 	_result = _build_result()
+	# v1.5: a match ending makes every live Justsome clone vanish (no explosion).
+	_host_clear_all_clones("ended")
 	_broadcast({"k": "end", "res": _result})
 	_apply_match_end(_result)
 	# Tell the room server the match is over so the room reopens for the lobby:
@@ -2629,6 +3025,9 @@ func _apply_match_end(result: Dictionary) -> void:
 	_state_left = 0.0
 	_lock_local(true)
 	_set_spawn_pending(false)
+	# v1.5: the end screen owns the scene now — drop any rendered Justsome clones.
+	if _net_game != null and is_instance_valid(_net_game) and _net_game.has_method("clear_clones"):
+		_net_game.call("clear_clones")
 	var rows: Array = result.get("rows", [])
 	leaderboard_changed.emit(rows.duplicate(true))
 	match_state_changed.emit("ended")
@@ -2769,6 +3168,9 @@ func _on_game_message(from_id: int, data: Dictionary) -> void:
 				for tid in _tank_active.keys():
 					if is_alive(int(tid)):
 						_v14_fx("tank_hp", {"id": int(tid), "hp": float(_tank_hp.get(tid, 0.0))})
+				# v1.5: a (re)loading client also needs the live Justsome clones.
+				if not _clones.is_empty():
+					_host_broadcast_clone_spawn(_clones)
 			return
 		# Loading barrier: clients report when their scene is ready. Accepted
 		# during the countdown (before "active").

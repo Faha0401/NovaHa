@@ -66,6 +66,23 @@ var _tank_hp: float = 0.0
 var _invis_left: float = 0.0
 ## Banana Man's stain stacks over the head.
 var _stain_node: Node3D = null
+## v1.5 Justsome clones (paksum R): the same visual in clone mode (bluish lip,
+## hit flash, no name). Online clones are fed by NetGame fx (host-driven); the
+## offline/training fallback runs a tiny local AI in _clone_local_tick().
+var clone_mode: bool = false
+var _clone_local_ai: bool = false
+var _clone_owner: Node3D = null
+var _clone_index: int = 0
+var _clone_hp: float = 35.0
+var _clone_ttl: float = 10.0
+var _clone_speed: float = 7.5
+var _clone_range: float = 1.8
+var _clone_atk_cd: float = 0.8
+var _clone_atk_wait: float = 0.0
+var _clone_overlay: StandardMaterial3D = null
+var _clone_flash_left: float = 0.0
+const CLONE_BASE_TINT := Color(0.42, 0.70, 1.0, 0.24)
+const CLONE_HIT_TINT := Color(1.0, 0.32, 0.26, 0.62)
 
 ## Render remote avatar INTERP_DELAY behind the newest snapshot so 20 Hz host
 ## snapshots still produce smooth 60 fps motion. A jump longer than
@@ -247,6 +264,13 @@ func _interpolate() -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	_interpolate()
+	if clone_mode:
+		if _clone_flash_left > 0.0:
+			_clone_flash_left -= delta
+			if _clone_flash_left <= 0.0 and _clone_overlay != null:
+				_clone_overlay.albedo_color = CLONE_BASE_TINT
+		if _clone_local_ai:
+			_clone_local_tick(delta)
 	if _invis_left > 0.0:
 		_invis_left -= delta
 		if _invis_left <= 0.0:
@@ -338,6 +362,11 @@ func play_action(a: Dictionary) -> void:
 			_rig.call("start_slam", bool(a.get("b", false)))
 		"fulk_ult":
 			_rig.call("start_ult")
+		"fulk_ram":
+			_rig.call("start_ram", _action_vec(a.get("d", null)),
+				float(a.get("w", 0.55)), float(a.get("t", 0.42)))
+		"fulk_ram_end":
+			_rig.call("stop_ram")
 		"fulk_dash":
 			_rig.call("start_dash", float(a.get("t", 0.5)), _action_vec(a.get("p", Vector3.ZERO)), a.has("p"))
 		"fulk_ult_slam":
@@ -470,3 +499,111 @@ func _action_vec(v: Variant) -> Vector3:
 		var arr: Array = v
 		return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
 	return Vector3.FORWARD
+
+
+# --- v1.5 Justsome clones (paksum R) -----------------------------------------
+
+## Turns this avatar into a Justsome clone visual: a bluish unshaded overlay
+## tints every mesh so clones read as "not the real player" while keeping the
+## Pakzi look. Call after setup().
+func set_clone(enabled: bool, cfg: Dictionary = {}) -> void:
+	clone_mode = enabled
+	if not enabled:
+		return
+	_clone_hp = float(cfg.get("hp", _clone_hp))
+	if _clone_overlay == null:
+		_clone_overlay = StandardMaterial3D.new()
+		_clone_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_clone_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_clone_overlay.albedo_color = CLONE_BASE_TINT
+		_clone_overlay.cull_mode = BaseMaterial3D.CULL_BACK
+	if _model != null:
+		for nd in _model.find_children("*", "MeshInstance3D", true, false):
+			var mi := nd as MeshInstance3D
+			if mi != null:
+				mi.material_overlay = _clone_overlay
+
+
+## One hit flash from the host "justsome_clone_hit" fx (hp left optional).
+func clone_hit_flash(hp: float = -1.0) -> void:
+	if hp >= 0.0:
+		_clone_hp = hp
+	_clone_flash_left = 0.12
+	if _clone_overlay != null:
+		_clone_overlay.albedo_color = CLONE_HIT_TINT
+
+
+## Offline / training fallback: enable a small local AI on this clone visual
+## (rush the closest other "playable" node, otherwise follow the owner).
+func start_local_clone(owner_node: Node3D, index: int, cfg: Dictionary = {}) -> void:
+	clone_mode = true
+	_clone_local_ai = true
+	_clone_owner = owner_node
+	_clone_index = index
+	_clone_hp = float(cfg.get("hp", _clone_hp))
+	_clone_ttl = float(cfg.get("ttl", _clone_ttl))
+	_clone_speed = float(cfg.get("speed", _clone_speed))
+	_clone_range = float(cfg.get("range", _clone_range))
+	_clone_atk_cd = float(cfg.get("attack_cd", _clone_atk_cd))
+	_clone_atk_wait = 0.0
+
+
+func _clone_local_tick(delta: float) -> void:
+	if _clone_ttl > 0.0:
+		_clone_ttl -= delta
+		if _clone_ttl <= 0.0:
+			queue_free()
+			return
+	if _clone_atk_wait > 0.0:
+		_clone_atk_wait -= delta
+	if not is_inside_tree():
+		return
+	var here: Vector3 = global_position
+	var target: Node3D = null
+	var best_d2: float = 1e20
+	for nd in get_tree().get_nodes_in_group("playable"):
+		var n3 := nd as Node3D
+		if n3 == null or n3 == self or n3 == _clone_owner:
+			continue
+		if not n3.is_inside_tree() or not n3.visible:
+			continue
+		var p: Vector3 = n3.global_position
+		var dx: float = p.x - here.x
+		var dz: float = p.z - here.z
+		var d2: float = dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			target = n3
+	if target != null:
+		var tp: Vector3 = target.global_position
+		var flat := Vector3(tp.x - here.x, 0.0, tp.z - here.z)
+		var dist: float = flat.length()
+		if dist > 0.001:
+			rotation.y = atan2(-flat.x, -flat.z)
+		if dist > _clone_range:
+			var step: float = minf(_clone_speed * delta, dist - _clone_range)
+			if step > 0.0 and dist > 0.001:
+				var np: Vector3 = here + flat / dist * step
+				global_position = Vector3(np.x, here.y, np.z)
+				_speed = _clone_speed
+			else:
+				_speed = 0.0
+		else:
+			_speed = 0.0
+			if _clone_atk_wait <= 0.0:
+				_clone_atk_wait = _clone_atk_cd
+				play_action({"n": "paksum_attack"})
+		return
+	# No other playable node around: follow the owner at a short distance.
+	_speed = 0.0
+	if _clone_owner == null or not is_instance_valid(_clone_owner):
+		return
+	var op: Vector3 = _clone_owner.global_position
+	var flat2 := Vector3(op.x - here.x, 0.0, op.z - here.z)
+	var d: float = flat2.length()
+	if d > 2.4 and d > 0.001:
+		var step2: float = minf(_clone_speed * 0.6 * delta, d - 2.0)
+		var np2: Vector3 = here + flat2 / d * step2
+		global_position = Vector3(np2.x, here.y, np2.z)
+		rotation.y = atan2(-flat2.x, -flat2.z)
+		_speed = _clone_speed * 0.6

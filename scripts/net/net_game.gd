@@ -123,6 +123,9 @@ var _q_missiles: Dictionary = {}
 # Remote shields currently mirrored, one per sender peer: a new "shield"
 # packet replaces that sender's previous ring instead of stacking rings.
 var _remote_shields: Dictionary = {}
+# v1.5 Justsome clones (paksum R): live clone visuals kept in sync by the
+# host's justsome_clone_* fx packets, keyed by the host clone id.
+var _clones: Dictionary = {}
 
 
 func _ready() -> void:
@@ -163,6 +166,7 @@ func _physics_process(delta: float) -> void:
 	if _session == null or not bool(_session.call("is_in_room")):
 		_running = false
 		_clear_avatars()
+		clear_clones()
 		return
 	_send_accum += delta
 	if _send_accum < SEND_INTERVAL:
@@ -228,6 +232,7 @@ func _on_room_left(_reason: String) -> void:
 	_client_rejected.clear()
 	_local_history.clear()
 	_clear_avatars()
+	clear_clones()
 
 
 # --- state sampling ---------------------------------------------------------
@@ -970,11 +975,69 @@ func _apply_fx(from_id: int, fx_kind: String, a: Dictionary) -> void:
 			parent4.add_child(cola)
 			cola.global_position = _fx_vec3(a.get("p", null))
 			_fx_track("cola", cola)
+		"justsome_clone_spawn":
+			# v1.5 Justsome clones (paksum R): each row carries its own id,
+			# owner, position, yaw, hp and remaining TTL. Re-sent on "sync".
+			if _container == null:
+				return
+			for row_v in a.get("c", []):
+				if not (row_v is Dictionary):
+					continue
+				var row: Dictionary = row_v
+				var cid: int = int(row.get("id", 0))
+				if cid <= 0 or _clones.has(cid):
+					continue
+				var existing: Variant = _clones.get(cid)
+				if existing != null and is_instance_valid(existing):
+					(existing as Node).queue_free()
+				var clone: Node3D = RemotePlayerScript.new() as Node3D
+				if clone == null:
+					continue
+				_container.add_child(clone)
+				clone.call("setup", 0, "paksum", "Justsome Clone")
+				clone.call("set_clone", true, {"hp": float(row.get("hp", 35.0))})
+				clone.call("apply_authoritative", _fx_vec3(row.get("p", null)), float(row.get("y", 0.0)), 0.0)
+				_clones[cid] = clone
+		"justsome_clone_state":
+			# Compact host tick: s = [[clone_id, x, y, z, yaw, speed], ...].
+			for row_v in a.get("s", []):
+				if not (row_v is Array) or (row_v as Array).size() < 6:
+					continue
+				var row: Array = row_v
+				var node: Variant = _clones.get(int(row[0]))
+				if node == null or not is_instance_valid(node):
+					continue
+				(node as Node).call("apply_state",
+					Vector3(float(row[1]), float(row[2]), float(row[3])),
+					float(row[4]), float(row[5]))
+		"justsome_clone_attack":
+			var atk: Variant = _clones.get(int(a.get("id", 0)))
+			if atk != null and is_instance_valid(atk):
+				(atk as Node).call("play_action", {"n": "paksum_attack"})
+		"justsome_clone_hit":
+			var hit: Variant = _clones.get(int(a.get("id", 0)))
+			if hit != null and is_instance_valid(hit):
+				(hit as Node).call("clone_hit_flash", float(a.get("hp", -1.0)))
+		"justsome_clone_die":
+			var did: int = int(a.get("id", 0))
+			var dead: Variant = _clones.get(did)
+			_clones.erase(did)
+			if dead != null and is_instance_valid(dead):
+				(dead as Node).queue_free()
 		_:
 			pass
 
 
-## Cap on simultaneously live remote mirrors of `kind` (0 = not tracked).
+## v1.5: drop every mirrored Justsome clone (leave room / match end / reset).
+func clear_clones() -> void:
+	for cid in _clones.keys():
+		var n: Variant = _clones[cid]
+		if n != null and is_instance_valid(n):
+			(n as Node).queue_free()
+	_clones.clear()
+
+
+## Caps on simultaneously live remote mirrors of `kind` (0 = not tracked).
 func fx_cap(kind: String) -> int:
 	return int(FX_CAPS.get(kind, 0))
 

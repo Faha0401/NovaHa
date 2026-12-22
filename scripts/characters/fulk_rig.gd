@@ -17,6 +17,7 @@ extends Node3D
 
 const PB := preload("res://scripts/characters/pose_builder.gd")
 const AttackAreaIndicatorScript := preload("res://scripts/characters/attack_area_indicator.gd")
+const RamWaveScript := preload("res://scripts/characters/fulk_ram_wave.gd")
 const BalanceScript := preload("res://autoload/balance.gd")
 
 ## Fulk's skeleton-local space is rotated 90 deg about Y relative to the
@@ -43,8 +44,30 @@ const SLAM_SHAKE_TIME := 0.35
 const ULT_SLAM_SHAKE := 0.26
 const ULT_SLAM_SHAKE_TIME := 0.55
 
+## Charge ram (v1.5 Q, K'Sante-W style): a short rooted wind-up (football
+## lineman crouch, hands glowing) then a fast straight ram. The controller
+## moves the body and sweeps the hits; the rig animates and shows the air wave.
+const RAM_WINDUP := 0.55
+const RAM_DASH_TIME := 0.42
+const RAM_SPEED := 30.0
+const RAM_RADIUS := 3.2
+const RAM_DAMAGE := 180.0
+const RAM_SHAKE := 0.16
+const RAM_SHAKE_TIME := 0.38
+
 
 const GREEN := Color(0.08, 0.82, 0.16, 0.74)
+
+## Hands tucked in front of the chest, elbows out — lineman waiting for the snap.
+const RAM_HAND_L := Vector3(-0.070, 0.400, -0.150)
+const RAM_HAND_R := Vector3(0.070, 0.400, -0.150)
+const RAM_ELBOW_L := Vector3(-1.0, 0.05, -0.25)
+const RAM_ELBOW_R := Vector3(1.0, 0.05, -0.25)
+## Driving forward through the line: hands push ahead, elbows tucked.
+const RAM_DASH_HAND_L := Vector3(-0.085, 0.450, -0.185)
+const RAM_DASH_HAND_R := Vector3(0.085, 0.450, -0.185)
+const RAM_DASH_ELBOW_L := Vector3(-0.9, 0.10, -0.30)
+const RAM_DASH_ELBOW_R := Vector3(0.9, 0.10, -0.30)
 
 # Dev balance overrides (config/balance.json `fulk.*`); default to the consts.
 var _punch_damage: float = ATTACK_DAMAGE
@@ -54,6 +77,11 @@ var _slam_radius: float = SLAM_RADIUS
 var _ult_slam_damage: float = ULT_SLAM_DAMAGE
 var _ult_slam_radius: float = ULT_SLAM_RADIUS
 var _ult_duration: float = ULT_TIME
+var _ram_windup: float = RAM_WINDUP
+var _ram_dash_time: float = RAM_DASH_TIME
+var _ram_speed: float = RAM_SPEED
+var _ram_radius: float = RAM_RADIUS
+var _ram_damage: float = RAM_DAMAGE
 
 
 func _init() -> void:
@@ -64,6 +92,11 @@ func _init() -> void:
 	_slam_radius = BalanceScript.num("fulk.slam_radius", SLAM_RADIUS)
 	_ult_slam_damage = BalanceScript.num("fulk.ult_slam_damage", ULT_SLAM_DAMAGE)
 	_ult_slam_radius = BalanceScript.num("fulk.ult_slam_radius", ULT_SLAM_RADIUS)
+	_ram_windup = BalanceScript.num("fulk.ram_windup", RAM_WINDUP)
+	_ram_dash_time = BalanceScript.num("fulk.ram_dash_time", RAM_DASH_TIME)
+	_ram_speed = BalanceScript.num("fulk.ram_speed", RAM_SPEED)
+	_ram_radius = BalanceScript.num("fulk.ram_radius", RAM_RADIUS)
+	_ram_damage = BalanceScript.num("fulk.ram_damage", RAM_DAMAGE)
 
 const BONE_SUFFIXES: Array = [
 	"Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
@@ -137,6 +170,15 @@ var _ult_left: float = 0.0
 var _dash_left: float = 0.0
 var _green_overlay: StandardMaterial3D
 var _green_on: bool = false
+
+var _ram_time: float = -1.0
+var _ram_wind: float = 0.55
+var _ram_dash: float = 0.42
+var _ram_len: float = 12.6
+var _ram_hit_done: bool = false
+var _ram_wave: Node3D = null
+var _ram_glow: MeshInstance3D = null
+var _ram_glow_mat: StandardMaterial3D = null
 
 
 func setup(skeleton: Skeleton3D, model_container: Node3D, visual: Node3D) -> void:
@@ -253,6 +295,59 @@ func stop_dash() -> void:
 	_dash_left = 0.0
 
 
+## Charge ram (Q, v1.5). Stand-off crouch for `windup` s (the controller keeps
+## him rooted and reports the damage guard) then launch along `dir` for
+## `dash_time` s. The controller moves the body and sweeps the hits along the
+## lane; the rig animates the crouch + drive, paints the air-wave lane (the
+## real hit area) and fires the smashing impact when the timer runs out.
+func start_ram(dir: Vector3, windup: float = -1.0, dash_time: float = -1.0) -> bool:
+	if _ram_time >= 0.0 or _slam_time >= 0.0 or dashing:
+		return false
+	# Q may interrupt a normal punch that is still playing.
+	if _attack_time >= 0.0:
+		_attack_time = -1.0
+		_attack_hit_done = false
+		_clear_area_indicator()
+	if windup < 0.0:
+		windup = _ram_windup
+	if dash_time < 0.0:
+		dash_time = _ram_dash_time
+	_ram_time = 0.0
+	_ram_wind = maxf(windup, 0.02)
+	_ram_dash = maxf(dash_time, 0.05)
+	_ram_len = maxf(_ram_speed * _ram_dash, 0.5)
+	_ram_hit_done = false
+	face_dir(dir)
+	_ensure_ram_glow()
+	if _ram_glow != null:
+		_ram_glow.visible = true
+		_ram_glow.scale = Vector3.ONE * 0.5
+	_show_ram_wave(dir)
+	Sfx.play_at("sfx_fulk_transform", global_position + Vector3(0.0, 0.9, 0.0),
+		-8.0, 1.3, 8.0, 30.0)
+	return true
+
+
+func stop_ram() -> void:
+	# `_ram_hit_done` is intentionally kept until the next start_ram() so
+	# callers/probes can tell whether the last ram landed its smash.
+	_ram_time = -1.0
+	_clear_ram_wave()
+	if _ram_glow != null:
+		_ram_glow.visible = false
+
+
+## Blocked by a wall mid-dash: land the smash right now and stop the ram.
+func ram_impact_now() -> void:
+	if _ram_time >= 0.0 and not _ram_hit_done:
+		_ram_hit()
+	stop_ram()
+
+
+func is_ram_active() -> bool:
+	return _ram_time >= 0.0
+
+
 # --- damage-area indicator ----------------------------------------------------
 
 ## Pure-visual red ground disc for the current wind-up (see
@@ -274,6 +369,7 @@ func _clear_area_indicator() -> void:
 
 func _exit_tree() -> void:
 	_clear_area_indicator()
+	_clear_ram_wave()
 
 
 func face_dir(dir: Vector3) -> void:
@@ -314,6 +410,13 @@ func _advance(delta: float) -> void:
 		_dash_left -= delta
 		if _dash_left <= 0.0:
 			dashing = false
+
+	if _ram_time >= 0.0:
+		_ram_time += delta
+		if _ram_time >= _ram_wind + _ram_dash:
+			if not _ram_hit_done:
+				_ram_hit()
+			stop_ram()
 
 	var moving: bool = _speed > 0.15 or dashing
 	if moving:
@@ -367,6 +470,71 @@ func ultimate_slam_effect() -> void:
 	Sfx.play_at("sfx_fulk_ult_slam", center, 2.0, 1.0, 9.0, 40.0)
 
 
+## Charge ram impact: world smash right in front of him, camera shake, slam
+## sound. PvP damage is swept by the controller along the lane (fulk_ram).
+func _ram_hit() -> void:
+	_ram_hit_done = true
+	_clear_ram_wave()
+	if _ram_glow != null:
+		_ram_glow.visible = false
+	var facing: Vector3 = _facing_flat()
+	var center: Vector3 = global_position + facing * 0.6 + Vector3(0.0, 0.4, 0.0)
+	if not cosmetic:
+		WorldDamage.hit(self, center, _ram_radius, _ram_damage, "")
+		_kick_near(center, facing, _ram_radius)
+	get_tree().call_group("playable", "add_camera_shake", RAM_SHAKE, RAM_SHAKE_TIME)
+	Sfx.play_at("sfx_fulk_slam_impact", center, 2.0, 1.0, 8.0, 36.0)
+
+
+## Air-wave lane (pure visual, the real hit area): spawned at the feet of the
+## caster along the dash direction. Removed early if the ram ends.
+func _show_ram_wave(dir: Vector3) -> void:
+	_clear_ram_wave()
+	if not is_inside_tree() or not visible:
+		return
+	var parent: Node = get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		return
+	var wave: Node3D = RamWaveScript.new()
+	wave.add_to_group("fulk_ram_wave")
+	parent.add_child(wave)
+	_ram_wave = wave
+	wave.call("setup", global_position, dir, _ram_radius, _ram_len, _ram_wind, _ram_dash)
+
+
+func _clear_ram_wave() -> void:
+	if _ram_wave != null and is_instance_valid(_ram_wave):
+		_ram_wave.call("finish")
+	_ram_wave = null
+
+
+## Small cyan-white orb between the hands during the wind-up (builds with the
+## charge). Pure cosmetic child of the rig.
+func _ensure_ram_glow() -> void:
+	if _ram_glow != null and is_instance_valid(_ram_glow):
+		return
+	_ram_glow = MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	mesh.radial_segments = 16
+	mesh.rings = 8
+	_ram_glow.mesh = mesh
+	_ram_glow_mat = StandardMaterial3D.new()
+	_ram_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ram_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ram_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_ram_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ram_glow_mat.albedo_color = Color(0.55, 0.90, 1.0, 0.85)
+	_ram_glow.material_override = _ram_glow_mat
+	_ram_glow.position = Vector3(0.0, 0.74, -0.27)
+	_ram_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ram_glow.visible = false
+	add_child(_ram_glow)
+
+
 func _kick_near(center: Vector3, facing: Vector3, radius: float) -> void:
 	for body in get_tree().get_nodes_in_group("kickable"):
 		if body is Node3D and body.has_method("kick"):
@@ -391,6 +559,8 @@ func _pose() -> void:
 		_pose_slam()
 	elif _attack_time >= 0.0:
 		_pose_attack()
+	elif _ram_time >= 0.0:
+		_pose_ram()
 	elif dashing:
 		_pose_dash()
 	elif _speed > 0.15 or in_ult:
@@ -430,6 +600,43 @@ func _pose_dash() -> void:
 	_spine(-12.0, -12.0, -8.0)
 	_pose_arm("Left", DASH_HAND_L, DASH_ELBOW_L)
 	_pose_arm("Right", DASH_HAND_R, DASH_ELBOW_R)
+
+
+## Charge ram: lineman crouch (referenced football charge photo) for the
+## wind-up, then a low forward drive with the hands clamped in front.
+func _pose_ram() -> void:
+	var winding: bool = _ram_time < _ram_wind
+	if winding:
+		var u: float = clampf(_ram_time / maxf(_ram_wind, 0.01), 0.0, 1.0)
+		var k: float = 1.0 - (1.0 - u) * (1.0 - u)
+		# Deep, wide, weight-forward stance: knees bent, torso hunched over.
+		_set_rot("LeftUpLeg", PB.axis_delta(8.0 + 22.0 * k, -13.0, 0.0))
+		_set_rot("RightUpLeg", PB.axis_delta(8.0 + 22.0 * k, 13.0, 0.0))
+		_set_rot("LeftLeg", PB.axis_delta(-(14.0 + 34.0 * k), 0.0, 0.0))
+		_set_rot("RightLeg", PB.axis_delta(-(14.0 + 34.0 * k), 0.0, 0.0))
+		_set_rot("LeftFoot", PB.axis_delta(6.0 + 12.0 * k, 0.0, 0.0))
+		_set_rot("RightFoot", PB.axis_delta(6.0 + 12.0 * k, 0.0, 0.0))
+		_spine(-8.0 - 12.0 * k, -5.0 - 8.0 * k, -3.0 - 5.0 * k)
+		# Drop the hips a bit so the crouch reads; the feet stay planted.
+		var hips: int = int(_idx.get("Hips", -1))
+		if hips >= 0:
+			_skel.set_bone_pose_position(hips,
+				_skel.get_bone_pose_position(hips) + Vector3(0.0, -(0.02 + 0.07 * k), 0.0))
+		var tuck: float = 0.02 * k
+		_pose_arm("Left", RAM_HAND_L + Vector3(0.0, tuck, 0.0), RAM_ELBOW_L)
+		_pose_arm("Right", RAM_HAND_R + Vector3(0.0, tuck, 0.0), RAM_ELBOW_R)
+		if _ram_glow != null:
+			_ram_glow.visible = true
+			_ram_glow.scale = Vector3.ONE * (0.5 + 0.55 * k)
+	else:
+		# Driving through the line: fast run cycle, torso low, hands rammed
+		# forward, head tucked down behind the shoulders.
+		if _ram_glow != null:
+			_ram_glow.visible = false
+		_run_legs()
+		_spine(-18.0, -12.0, -8.0)
+		_pose_arm("Left", RAM_DASH_HAND_L, RAM_DASH_ELBOW_L)
+		_pose_arm("Right", RAM_DASH_HAND_R, RAM_DASH_ELBOW_R)
 
 
 func _pose_attack() -> void:

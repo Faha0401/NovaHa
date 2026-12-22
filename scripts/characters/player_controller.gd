@@ -129,6 +129,16 @@ extends CharacterBody3D
 ## Minimum seconds between two Fulk Hulk-ult slams (the big dash slam). The
 ## normal Q ground slam is not affected by this cooldown.
 @export var fulk_ult_slam_cooldown: float = 1.0
+## Fulk's charge ram (Q, v1.5): rooted wind-up then a fast straight ram. The
+## air-wave lane is 2 x `fulk_ram_radius` wide and
+## `fulk_ram_speed * fulk_ram_dash_time` long; incoming player damage is
+## reduced by `fulk_ram_damage_reduction` while the ram lasts (wind-up + dash).
+@export var fulk_ram_windup: float = 0.55
+@export var fulk_ram_dash_time: float = 0.42
+@export var fulk_ram_speed: float = 30.0
+@export var fulk_ram_radius: float = 3.2
+@export var fulk_ram_damage: float = 180.0
+@export var fulk_ram_damage_reduction: float = 0.7
 
 @export_group("Skills")
 ## Cooldowns (seconds) shown on the bottom-right skill HUD. The "duration"
@@ -440,6 +450,12 @@ var _fulk_dash: bool = false
 var _fulk_dash_target: Vector3 = Vector3.ZERO
 ## Seconds left before Fulk may trigger another Hulk-ult slam.
 var _fulk_ult_slam_cd: float = 0.0
+## Fulk charge ram (Q, v1.5): 0 = idle, 1 = rooted wind-up, 2 = dashing.
+var _fulk_ram_phase: int = 0
+var _fulk_ram_left: float = 0.0
+var _fulk_ram_dir: Vector3 = Vector3.FORWARD
+var _fulk_ram_action_id: int = 0
+var _fulk_ram_world_t: float = 0.0
 var _ult_time: float = 0.0
 ## Cyt's own active ult dome (null until the ult spawns it; invalid once freed).
 var _domain: Node3D = null
@@ -497,6 +513,12 @@ const BALANCE_MAP := {
 	"fulk_dash_min_time": "fulk.dash_min_time",
 	"fulk_dash_max_time": "fulk.dash_max_time",
 	"fulk_ult_slam_cooldown": "fulk.ult_slam_cooldown",
+	"fulk_ram_windup": "fulk.ram_windup",
+	"fulk_ram_dash_time": "fulk.ram_dash_time",
+	"fulk_ram_speed": "fulk.ram_speed",
+	"fulk_ram_radius": "fulk.ram_radius",
+	"fulk_ram_damage": "fulk.ram_damage",
+	"fulk_ram_damage_reduction": "fulk.ram_damage_reduction",
 	"cyt_special_cooldown": "cyt.special_cooldown",
 	"cyt_ult_cooldown": "cyt.ult_cooldown",
 	"john_shield_cooldown": "john.shield_cooldown",
@@ -959,6 +981,8 @@ func _load_character(id: String) -> void:
 	_paksum_ult = false
 	_fulk_dash = false
 	_fulk_ult_slam_cd = 0.0
+	_fulk_ram_phase = 0
+	_fulk_ram_left = 0.0
 	_domain = null
 	_ult_time = 0.0
 	_kaho_attack_cd = 0.0
@@ -1885,20 +1909,17 @@ func _physics_process(delta: float) -> void:
 		_blind_left = maxf(0.0, _blind_left - delta)
 		if _blind_left <= 0.0 and _cola_overlay != null:
 			_cola_overlay.call("set_active", false)
-	# Paksum's ZONE: only the timer runs here. While it lasts the special dash
-	# is upgraded to the wide snake strafe (handled below).
+	# Paksum: R is the two Justsome clones now (no ZONE buff), so only the dash
+	# tick runs here.
 	if _char_id == "paksum" and _paksum != null:
-		if _paksum_ult:
-			_ult_time += delta
-			if _ult_time >= PaksumRig.ULT_TIME or not bool(_paksum.in_ult):
-				_paksum_ult = false
-				_paksum.stop_ult()
-				_net_fx("act", {"n": "paksum_ult_end"})
 		if _dash_left > 0.0:
 			_physics_paksum_dash(delta)
 			return
 	if _char_id == "fulk" and _fulk != null and _fulk_dash:
 		_physics_fulk_dash(delta)
+		return
+	if _char_id == "fulk" and _fulk != null and _fulk_ram_phase != 0:
+		_physics_fulk_ram(delta)
 		return
 	var flying: bool = _john != null and bool(_john.in_ult)
 	if not is_on_floor() and not flying:
@@ -2079,6 +2100,114 @@ func _physics_fulk_dash(delta: float) -> void:
 	_drive_animation(fulk_dash_speed)
 
 
+## Fulk's charge ram (Q, v1.5, K'Sante-W style): rooted wind-up
+## (`fulk_ram_windup`) then a straight dash along `_fulk_ram_dir` at
+## `fulk_ram_speed` for `fulk_ram_dash_time`. The lane is 2*fulk_ram_radius
+## wide; world geometry is smashed continuously via WorldDamage and the PvP hit
+## is a piercing sweep ("fulk_ram"). Ends early when a wall stops him (or when
+## he leaves the map bounds) and lands the smash right there.
+func _physics_fulk_ram(delta: float) -> void:
+	if _fulk == null:
+		_fulk_ram_phase = 0
+		return
+	if _fulk_ram_phase == 1:
+		# Wind-up: rooted, decelerate to a stop, gravity still applies.
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if not is_on_floor():
+			velocity.y -= _gravity * delta
+		move_and_slide()
+		_drive_animation(0.0)
+		_fulk_ram_left -= delta
+		if _fulk_ram_left <= 0.0:
+			_fulk_ram_phase = 2
+			_fulk_ram_left = fulk_ram_dash_time
+			_fulk_ram_world_t = 0.0
+			_fulk_ram_action_id = 0
+			velocity = Vector3(_fulk_ram_dir.x, 0.0, _fulk_ram_dir.z) * fulk_ram_speed
+		return
+	# Dash forward along the lane (y keeps gravity/floor contact).
+	var vy: float = 0.0 if is_on_floor() else velocity.y - _gravity * delta
+	velocity = Vector3(_fulk_ram_dir.x, 0.0, _fulk_ram_dir.z) * fulk_ram_speed + Vector3(0.0, vy, 0.0)
+	var before: Vector3 = global_position
+	move_and_slide()
+	var moved: float = global_position.distance_to(before)
+	var step: float = fulk_ram_speed * delta
+	var blocked: bool = step > 0.0001 and moved < step * 0.55
+	# World smash along the lane (throttled to ~15 Hz to keep net traffic low)
+	# + piercing PvP sweep with the current segment.
+	_fulk_ram_world_t -= delta
+	if _fulk_ram_world_t <= 0.0:
+		_fulk_ram_world_t = 0.07
+		WorldDamage.hit(self, global_position + Vector3(0.0, 0.9, 0.0),
+			fulk_ram_radius, fulk_ram_damage, "")
+	if _fulk_ram_action_id <= 0:
+		var gm := get_tree().get_first_node_in_group("game_mode")
+		if gm != null and gm.has_method("next_action_id"):
+			_fulk_ram_action_id = int(gm.call("next_action_id"))
+	var gm_s := get_tree().get_first_node_in_group("game_mode")
+	if gm_s != null and gm_s.has_method("local_sweep_hit"):
+		gm_s.call("local_sweep_hit",
+			before + Vector3(0.0, 0.9, 0.0),
+			global_position + Vector3(0.0, 0.9, 0.0),
+			fulk_ram_radius, fulk_ram_damage, "fulk_ram", _fulk_ram_action_id)
+	_drive_animation(fulk_ram_speed)
+	_fulk_ram_left -= delta
+	if _fulk_ram_left <= 0.0 or blocked:
+		_end_fulk_ram(blocked)
+
+
+## Ends the charge ram: flush the PvP sweep, land the smash (immediately when he
+## was blocked, at the natural end when the dash ran its full length) and
+## release the body. `blocked` makes the rig smash right now (the rig ends on
+## its own timer otherwise and calls the same _ram_hit once).
+func _end_fulk_ram(blocked: bool) -> void:
+	_fulk_ram_phase = 0
+	_fulk_ram_left = 0.0
+	if _fulk_ram_action_id > 0:
+		var gm := get_tree().get_first_node_in_group("game_mode")
+		if gm != null and gm.has_method("local_sweep_end"):
+			gm.call("local_sweep_end", _fulk_ram_action_id)
+		_fulk_ram_action_id = 0
+	if blocked:
+		if _fulk != null:
+			_fulk.ram_impact_now()
+		velocity = Vector3.ZERO
+	else:
+		velocity = Vector3.ZERO
+	if _fulk != null:
+		_fulk.stop_ram()
+
+
+func _start_fulk_ram() -> bool:
+	if _fulk == null or _fulk_ram_phase != 0 or _fulk_dash:
+		return false
+	if _stun_left > 0.0 or _pvp_dead or _ui_blocked:
+		return false
+	if fulk_ram_windup <= 0.0:
+		return false
+	var dir: Vector3 = aim_flat_direction(global_position + Vector3(0.0, 1.0, 0.0))
+	if dir.length() < 0.01:
+		dir = _facing()
+	dir = dir.normalized()
+	_fulk_ram_dir = dir
+	_turn_visual_to(dir)
+	if not _fulk.start_ram(dir, fulk_ram_windup, fulk_ram_dash_time):
+		return false
+	_fulk_ram_phase = 1
+	_fulk_ram_left = fulk_ram_windup
+	_fulk_ram_action_id = 0
+	velocity = Vector3.ZERO
+	# Damage guard window: wind-up + dash + a small network margin.
+	var guard_t: float = fulk_ram_windup + fulk_ram_dash_time + 0.08
+	var gm := get_tree().get_first_node_in_group("game_mode")
+	if gm != null and gm.has_method("act"):
+		gm.call("act", {"n": "fulk_ram", "t": guard_t})
+	_net_fx("act", {"n": "fulk_ram", "d": _fx_vec(dir),
+		"w": fulk_ram_windup, "t": fulk_ram_dash_time})
+	return true
+
+
 func _damage_and_kick(center: Vector3, radius: float, damage: float, dir: Vector3, weapon: String = "") -> void:
 	WorldDamage.hit(self, center, radius, damage, weapon)
 	var flat := Vector3(dir.x, 0.0, dir.z)
@@ -2241,11 +2370,13 @@ func play_attack() -> void:
 	if _char_id == "fulk":
 		if _fulk == null:
 			return
-		if bool(_fulk.in_ult):
-			# Hulk mode: attack tries the cursor-aimed super dash; only works
-			# when the cursor ray actually hits something solid.
+		if bool(_fulk.in_ult) and not is_on_floor():
+			# Hulk mode: the super-dash slam needs a jump first. On the ground
+			# (or when the cursor has no solid target / the slam is cooling
+			# down) the normal punch still works, and Q is always usable.
 			_start_fulk_dash()
-			return
+			if _fulk_dash:
+				return
 		if _fulk.start_attack():
 			_net_fx("act", {"n": "fulk_attack"})
 		return
@@ -2383,17 +2514,14 @@ func play_special() -> void:
 	if _char_id == "fulk":
 		if _fulk == null:
 			return
-		# Energy mode (v1.5): Q (the ground slam) costs `fulk_energy_q`.
+		# Energy mode (v1.5): the charge ram (Q) costs `fulk_energy_q` (45).
+		# No extra cooldown: the energy bar is the limiter.
 		if _fulk_use_energy and _fulk_energy < fulk_energy_q:
 			return
-		# Ground slam goes in the direction he is already facing; only the
-		# ultimate dash aims with the cursor.
-		if _fulk.start_slam(false):
+		if _start_fulk_ram():
 			if _fulk_use_energy:
 				_fulk_energy = maxf(0.0, _fulk_energy - fulk_energy_q)
 				_begin_skill("q", 0.0, 0.0)
-			_root_for(FulkRig.SLAM_TIME)
-			_net_fx("act", {"n": "fulk_slam", "b": false})
 		return
 	if _char_id == "yoga":
 		if _yoga == null:
@@ -2522,20 +2650,25 @@ func play_ult() -> void:
 			_net_fx("act", {"n": "john_ult"})
 		return
 	if _char_id == "paksum":
-		if _start_paksum_ult():
-			_begin_skill("r", paksum_ult_cooldown, float(PaksumRig.ULT_TIME))
+		# v1.5: R = two AI Justsome clones (online: host-authoritative in
+		# GameMode; offline / training: local clone visuals).
+		var gm := get_tree().get_first_node_in_group("game_mode")
+		var clone_dur: float = BalanceScript.num("paksum.clone_duration", 10.0)
+		if gm != null and gm.has_method("local_paksum_clones") and bool(gm.call("is_active")):
+			gm.call("local_paksum_clones")
+			_begin_skill("r", paksum_ult_cooldown, clone_dur)
+		elif _start_paksum_clones_offline():
+			_begin_skill("r", paksum_ult_cooldown, clone_dur)
 		return
 	if _char_id == "fulk":
-		# Energy mode (v1.5): R (Hulk mode) costs `fulk_energy_r` (75) instead
-		# of its cooldown.
+		# Energy mode (v1.5): R (Hulk mode) costs `fulk_energy_r` (30) AND
+		# still has `fulk_ult_cooldown` (10 s, starting after the duration).
 		if _fulk_use_energy and _fulk_energy < fulk_energy_r:
 			return
 		if _fulk != null and bool(_fulk.start_ult()):
 			if _fulk_use_energy:
 				_fulk_energy = maxf(0.0, _fulk_energy - fulk_energy_r)
-				_begin_skill("r", 0.0, float(FulkRig.ULT_TIME))
-			else:
-				_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
+			_begin_skill("r", fulk_ult_cooldown, float(FulkRig.ULT_TIME))
 			_net_fx("act", {"n": "fulk_ult"})
 		return
 	if _char_id == "yoga":
@@ -2653,15 +2786,13 @@ func _start_paksum_dash() -> bool:
 	return true
 
 
-func _start_paksum_ult() -> bool:
-	if _paksum == null or bool(_paksum.in_ult) or bool(_paksum.dashing):
+func _start_paksum_clones_offline() -> bool:
+	if _paksum == null:
 		return false
-	# ZONE only turns the buff on; the special is upgraded separately when cast.
-	_ult_time = 0.0
-	_paksum_ult = true
-	_paksum.start_ult()
-	_net_fx("act", {"n": "paksum_ult"})
-	return true
+	# No match running (training / solo): Justsome's R is the two distraction
+	# clones only — there is no ZONE buff any more.
+	var clones: Array = _paksum.call("spawn_offline_clones", self)
+	return not clones.is_empty()
 
 
 ## Fulk's Hulk-mode attack: dash toward the world point under the cursor, but

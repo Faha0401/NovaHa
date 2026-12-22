@@ -1,7 +1,15 @@
 {
-	"version": "1.4.5",
+	"version": "1.5.0",
 	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V1.5",
+			"items": [
+				"Fulk's Q is now a charge ram: crouch for 0.55 s then lunge 12 m in 0.42 s behind a wide air-wave lane that marks the hit area; it flattens buildings and props, hits enemy players for 16 (piercing), his punches hit harder, and he takes 70% less damage while casting",
+				"Fulk's energy costs: Hulk (R) 30, charge ram (Q) 45 — Q is a cooldown ability again and R keeps its 10 s cooldown; inside Hulk mode you can now punch on the ground or charge ram at any time, and the flying body slam happens only when you are airborne (jump, then attack at the cursor)",
+				"Justsome's R is now two distraction clones: two fast AI copies rush the nearest enemy and chip 3 damage per hit (0.8 s rhythm, 1.8 m reach); 35 HP each, 10 s lifetime, 20 s cooldown — no explosion, no world damage"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.4.5",
 			"items": [
