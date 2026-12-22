@@ -73,13 +73,13 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | 2 | **John Ma** | Orbiting cross shield that blocks hits and cuts through props (50 energy) | Book / cross / halo pose, flight and free aimed throws (100 energy) |
 | 3 | **wong gau** | Sends the newest spider-bot dashing at the cursor to explode | Builds a squad of spider-bots (max 3); left click commands them to fire lasers |
 | 4 | **justsome** | Fast ear-dash in the input direction | Two fast AI clones — they rush the nearest enemy and chip 3 damage per hit; 35 HP each, 10 s lifetime, 20 s cooldown |
-| 5 | **Fulk** | Charge ram (45 energy) — crouches for 0.55 s, then lunges 12 m in 0.42 s behind a wide air-wave lane; takes 70% less damage while casting | 5 s Hulk (30 energy, 10 s cooldown after) — turns green, huge jumps; ground attack punches, airborne attack body-slams the cursor spot |
+| 5 | **Fulk** | Charge ram (45 energy) — crouches for 0.55 s, then lunges 12 m in 0.42 s behind a wide air-wave lane; takes 70% less damage while casting | 5 s Hulk (30 energy, 10 s cooldown after) — turns green, huge jumps; ground attack punches, and an airborne attack hurls the body at the cursor spot for 15 energy (no separate slam cooldown) |
 | 6 | **Yoga** | Beer throw; drinks for 0.8 s then goes drunk for 5 s (beer hits ×1.5) | 4 s drunk stagger — each attack lobs two long-range beer globs aimed at the cursor (up to 20 m) that splash on contact (3 m radius, 2.5 s stun) |
 | 7 | **Boatship** | Cola spill — brown puddles blind anyone who steps into them | 10 s giant-comb strut — left click spins the comb for a 360° slash |
 | 8 | **Dustin** | Missile salvo — fires up to 3 curved, auto-aimed missiles from his shoulder; they leave 0.04 s apart, bank up over the street on a composite Bézier (launch pop → turn → steep dive) and chase the enemies in front of him, landing 0.8 s after cast, or follow your cursor if none are in range — with fewer than 3 enemies the spare missiles lock onto the last one | Calls a tank (180 HP) — it is slow, blocks and crushes street props, and you can peek out of the cupola in first person (`V`); hold left click to fill the red charge bar — it fires on its own when the bar is full, then release and hold again for the next shot; `R` again to climb out |
 | 9 | **Banana Man** | Tosses a banana peel at the cursor — whoever steps on it slips and is stunned | 10 s sassy stealth — press `R` again during the window to turn invisible for 1.5 s (1 s cooldown between casts, shown as a ring timer above the `R` slot; the blue filter only lasts while you are invisible), +30% attack speed; every banana hit stacks a banana over the target's head (5 stacks burst) |
 
-John Ma and Fulk run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short: John's `Q` costs 50 and `R` costs 100, Fulk's `Q` (charge ram) costs 45 and his `R` (Hulk) costs 30 and keeps its 10 s cooldown. Dustin's tank reuses the same bar with the tank's HP.
+John Ma and Fulk run on an energy meter (1–100, starts full, refills 2/s) shown as a slim bar above `Q` / `R` with cost hints — a cast is refused if the meter is short: John's `Q` costs 50 and `R` costs 100, Fulk's `Q` (charge ram) costs 45 (with a 5 s cooldown) and his `R` (Hulk) costs 30 and keeps its 10 s cooldown; inside Hulk mode his body slam costs 15 energy (airborne only), while ground punches and `Q` stay free. Dustin's tank reuses the same bar with the tank's HP.
 
 Each character also has a normal attack tied to left click — the classics: wheel-slam, cross throw, envelope swing, spider-bot laser command, Hulk punch, beer-can hurl and comb throw — plus a sky missile aimed at the cursor (Dustin) and a pair of alternating-hand banana throws (Banana Man).
 
@@ -99,6 +99,10 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v1.5.1 — 2026-12-22**
+- **Fulk Hulk slam rework**: inside Hulk mode the body slam costs 15 energy (no separate cooldown) and only happens when airborne — on the ground left click punches, or press `Q` to charge ram; `Q` (5 s) and `R` (10 s) cooldowns show their digits on the HUD.
+- **Justsome clones fixed**: the two clones now have a real body that blocks players, stand on the ground instead of floating, and no longer have the blue tint.
 
 **v1.5 — 2026-12-22**
 - **Fulk's `Q` is now a charge ram**: he crouches for 0.55 s (glowing hands) then launches forward 12 m in 0.42 s, leaving a wide air-wave lane that marks the hit area. It flattens buildings and street props and hits enemy players (piercing; 16 PvP damage), his punches hit harder, and he takes 70% less damage while casting. Energy costs: Hulk (`R`) 30, charge ram (`Q`) 45 — `Q` is a cooldown ability again and `R` keeps its 10 s cooldown.

@@ -1,7 +1,14 @@
 {
-	"version": "1.5.0",
+	"version": "1.5.1",
 	"date": "2026-12-22",
 	"sections": [
+		{
+			"title": "FIXES IN V1.5.1",
+			"items": [
+				"Fulk's Hulk body slam now costs 15 energy instead of a cooldown, so inside Hulk mode left click punches on the ground and body-slams only when you are airborne; his Q cooldown (5 s) and R cooldown (10 s) now show their countdown digits on the HUD again",
+				"Justsome's clones now have a real body that blocks players (no more walking through them), stand on the ground instead of floating at the caster's height, and no longer have the blue tint"
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V1.5",
 			"items": [

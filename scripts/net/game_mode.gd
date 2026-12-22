@@ -2677,7 +2677,7 @@ func _host_act_paksum_clones(caster: int, _data: Dictionary) -> void:
 		var side: float = float(i) - float(count - 1) * 0.5
 		var sp: Vector3 = origin + Vector3(side * 2.4, 0.0, 0.0)
 		var cl: Vector2 = _clamp_to_walk(sp.x, sp.z)
-		sp = Vector3(cl.x, origin.y, cl.y)
+		sp = Vector3(cl.x, _clone_ground_y(cl.x, cl.y, origin.y), cl.y)
 		var c := {
 			"id": _clone_seq, "owner": caster, "pos": sp, "yaw": 0.0,
 			"hp": _pk_clone_hp, "expire": _match_time + _pk_clone_duration,
@@ -2814,8 +2814,10 @@ func _host_update_clones() -> void:
 				if step > 0.0 and flat.length() > 0.001:
 					var np: Vector3 = cpos + flat.normalized() * step
 					var cl: Vector2 = _clamp_to_walk(np.x, np.z)
-					c["pos"] = Vector3(cl.x, cpos.y, cl.y)
-					speed_now = _pk_clone_speed
+					var moved: Vector3 = _clone_move_xz(cpos, Vector3(cl.x, cpos.y, cl.y))
+					c["pos"] = moved
+					if moved.distance_to(cpos) > 0.001:
+						speed_now = _pk_clone_speed
 			elif _match_time >= float(c.get("atk_cd", 0.0)):
 				c["atk_cd"] = _match_time + _pk_clone_cd
 				_v14_fx("justsome_clone_attack", {"id": cid, "p": _v14_arr(cpos), "y": float(c.yaw), "t": tid})
@@ -2834,9 +2836,11 @@ func _host_update_clones() -> void:
 					if step2 > 0.0:
 						var np2: Vector3 = cpos + dir2 * step2
 						var cl2: Vector2 = _clamp_to_walk(np2.x, np2.z)
-						c["pos"] = Vector3(cl2.x, cpos.y, cl2.y)
-						c["yaw"] = atan2(-dir2.x, -dir2.z)
-						speed_now = _pk_clone_speed * 0.6
+						var moved2: Vector3 = _clone_move_xz(cpos, Vector3(cl2.x, cpos.y, cl2.y))
+						c["pos"] = moved2
+						if moved2.distance_to(cpos) > 0.001:
+							c["yaw"] = atan2(-dir2.x, -dir2.z)
+							speed_now = _pk_clone_speed * 0.6
 		c["speed"] = speed_now
 	for eid in expired:
 		_host_remove_clone(int(eid), "expired")
@@ -3624,6 +3628,61 @@ func _spin_packs(delta: float) -> void:
 ## Clamp a ground position (x, z) into the walkable rectangle.
 func _clamp_to_walk(x: float, z: float) -> Vector2:
 	return Vector2(clampf(x, WALK_MIN.x, WALK_MAX.x), clampf(z, WALK_MIN.y, WALK_MAX.y))
+
+
+## World physics space for Justsome-clone grounding/wall checks (null when the
+## game mode is not inside a live 3D viewport, e.g. RefCounted unit probes).
+func _clone_space() -> PhysicsDirectSpaceState3D:
+	if not is_inside_tree():
+		return null
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return null
+	var w: World3D = vp.find_world_3d()
+	if w == null:
+		return null
+	return w.direct_space_state
+
+
+## Ground height below (x, z) on the World layer (1). Falls back to `fallback`
+## when there is no 3D world or no floor below.
+func _clone_ground_y(x: float, z: float, fallback: float) -> float:
+	var space: PhysicsDirectSpaceState3D = _clone_space()
+	if space == null:
+		return fallback
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(x, fallback + 2.5, z), Vector3(x, fallback - 8.0, z), 1)
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return fallback
+	return float((hit["position"] as Vector3).y)
+
+
+## True when the straight chest-height path from `from` to `to` is blocked by
+## the world (clones walk on the floor and cannot pass through walls).
+func _clone_path_blocked(from: Vector3, to: Vector3) -> bool:
+	var space: PhysicsDirectSpaceState3D = _clone_space()
+	if space == null:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(from.x, from.y + 0.9, from.z), Vector3(to.x, to.y + 0.9, to.z), 1)
+	return not space.intersect_ray(q).is_empty()
+
+
+## Moves a host clone from `from` to `to` (XZ) respecting the world colliders
+## (full step, then X-only and Z-only wall slide) and returns the grounded pos.
+func _clone_move_xz(from: Vector3, to: Vector3) -> Vector3:
+	if not _clone_path_blocked(from, to):
+		return Vector3(to.x, _clone_ground_y(to.x, to.z, from.y), to.z)
+	if absf(to.x - from.x) > 0.0001:
+		var x_only := Vector3(to.x, from.y, from.z)
+		if not _clone_path_blocked(from, x_only):
+			return Vector3(x_only.x, _clone_ground_y(x_only.x, x_only.z, from.y), x_only.z)
+	if absf(to.z - from.z) > 0.0001:
+		var z_only := Vector3(from.x, from.y, to.z)
+		if not _clone_path_blocked(from, z_only):
+			return Vector3(z_only.x, _clone_ground_y(z_only.x, z_only.z, from.y), z_only.z)
+	return Vector3(from.x, _clone_ground_y(from.x, from.z, from.y), from.z)
 
 
 ## Largest ring radius whose whole circle stays inside the walkable rect when

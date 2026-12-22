@@ -233,9 +233,9 @@ func spawn_offline_clones(owner: Node3D = null, count: int = -1) -> Array:
 		parent_node.add_child(clone)
 		clone.call("setup", 0, "paksum", "Justsome Clone")
 		clone.call("set_clone", true, cfg)
-		clone.call("start_local_clone", host_node, i, cfg)
 		var side: float = float(i) - float(n - 1) * 0.5
 		clone.global_position = host_node.global_position + Vector3(side * 2.4, 0.0, 0.0)
+		clone.call("start_local_clone", host_node, i, cfg)
 		_offline_clones.append(clone)
 	return _offline_clones
 

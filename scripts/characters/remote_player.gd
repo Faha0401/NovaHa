@@ -66,9 +66,11 @@ var _tank_hp: float = 0.0
 var _invis_left: float = 0.0
 ## Banana Man's stain stacks over the head.
 var _stain_node: Node3D = null
-## v1.5 Justsome clones (paksum R): the same visual in clone mode (bluish lip,
-## hit flash, no name). Online clones are fed by NetGame fx (host-driven); the
-## offline/training fallback runs a tiny local AI in _clone_local_tick().
+## v1.5 Justsome clones (paksum R): the same visual as the real Justsome
+## (no colour tint — they look like an actual player, v1.5.1) with a physical
+## capsule collider (world layer 1) so other players bump into them. Online
+## clones are fed by NetGame fx (host-driven); the offline/training fallback
+## runs a tiny local AI in _clone_local_tick().
 var clone_mode: bool = false
 var _clone_local_ai: bool = false
 var _clone_owner: Node3D = null
@@ -79,10 +81,9 @@ var _clone_speed: float = 7.5
 var _clone_range: float = 1.8
 var _clone_atk_cd: float = 0.8
 var _clone_atk_wait: float = 0.0
-var _clone_overlay: StandardMaterial3D = null
-var _clone_flash_left: float = 0.0
-const CLONE_BASE_TINT := Color(0.42, 0.70, 1.0, 0.24)
-const CLONE_HIT_TINT := Color(1.0, 0.32, 0.26, 0.62)
+var _clone_body: StaticBody3D = null
+const CLONE_BODY_RADIUS := 0.35
+const CLONE_BODY_HEIGHT := 1.7
 
 ## Render remote avatar INTERP_DELAY behind the newest snapshot so 20 Hz host
 ## snapshots still produce smooth 60 fps motion. A jump longer than
@@ -264,13 +265,8 @@ func _interpolate() -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	_interpolate()
-	if clone_mode:
-		if _clone_flash_left > 0.0:
-			_clone_flash_left -= delta
-			if _clone_flash_left <= 0.0 and _clone_overlay != null:
-				_clone_overlay.albedo_color = CLONE_BASE_TINT
-		if _clone_local_ai:
-			_clone_local_tick(delta)
+	if clone_mode and _clone_local_ai:
+		_clone_local_tick(delta)
 	if _invis_left > 0.0:
 		_invis_left -= delta
 		if _invis_left <= 0.0:
@@ -503,34 +499,109 @@ func _action_vec(v: Variant) -> Vector3:
 
 # --- v1.5 Justsome clones (paksum R) -----------------------------------------
 
-## Turns this avatar into a Justsome clone visual: a bluish unshaded overlay
-## tints every mesh so clones read as "not the real player" while keeping the
-## Pakzi look. Call after setup().
+## Turns this avatar into a Justsome clone: looks exactly like a real Justsome
+## (no colour overlay) and gets a capsule collider so players collide with it.
+## Call after setup() while the node is already in the tree.
 func set_clone(enabled: bool, cfg: Dictionary = {}) -> void:
 	clone_mode = enabled
 	if not enabled:
 		return
 	_clone_hp = float(cfg.get("hp", _clone_hp))
-	if _clone_overlay == null:
-		_clone_overlay = StandardMaterial3D.new()
-		_clone_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_clone_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_clone_overlay.albedo_color = CLONE_BASE_TINT
-		_clone_overlay.cull_mode = BaseMaterial3D.CULL_BACK
-	if _model != null:
-		for nd in _model.find_children("*", "MeshInstance3D", true, false):
-			var mi := nd as MeshInstance3D
-			if mi != null:
-				mi.material_overlay = _clone_overlay
+	_ensure_clone_body()
 
 
-## One hit flash from the host "justsome_clone_hit" fx (hp left optional).
+## Hit confirmation from the host "justsome_clone_hit" fx (hp left optional).
+## Kept lightweight: clones are meant to read as real decoys, so no tint swap.
 func clone_hit_flash(hp: float = -1.0) -> void:
 	if hp >= 0.0:
 		_clone_hp = hp
-	_clone_flash_left = 0.12
-	if _clone_overlay != null:
-		_clone_overlay.albedo_color = CLONE_HIT_TINT
+
+
+## Creates (once) the clone's solid capsule body on the world layer (1) so the
+## player's CharacterBody (mask 17) bumps into it like a real character.
+func _ensure_clone_body() -> void:
+	if _clone_body != null and is_instance_valid(_clone_body):
+		_clone_body.collision_layer = 1
+		_clone_body.collision_mask = 0
+		return
+	_clone_body = StaticBody3D.new()
+	_clone_body.name = "CloneBody"
+	_clone_body.collision_layer = 1
+	_clone_body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = CLONE_BODY_RADIUS
+	cap.height = CLONE_BODY_HEIGHT
+	shape.shape = cap
+	shape.position = Vector3(0.0, CLONE_BODY_HEIGHT * 0.5, 0.0)
+	_clone_body.add_child(shape)
+	add_child(_clone_body)
+
+
+func _clone_world_space() -> PhysicsDirectSpaceState3D:
+	if not is_inside_tree():
+		return null
+	var w: World3D = get_world_3d()
+	if w == null:
+		return null
+	return w.direct_space_state
+
+
+func _clone_exclude() -> Array[RID]:
+	var ex: Array[RID] = []
+	if _clone_body != null and is_instance_valid(_clone_body):
+		ex.append(_clone_body.get_rid())
+	return ex
+
+
+## Ground height under (x, z): ray down from `fallback + 2` to `fallback - 8`
+## against the World layer (1). Returns `fallback` when nothing is hit.
+func _clone_ground_y(x: float, z: float, fallback: float) -> float:
+	var space: PhysicsDirectSpaceState3D = _clone_world_space()
+	if space == null:
+		return fallback
+	var q := PhysicsRayQueryParameters3D.create(
+		Vector3(x, fallback + 2.0, z), Vector3(x, fallback - 8.0, z), 1, _clone_exclude())
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return fallback
+	return float((hit["position"] as Vector3).y)
+
+
+## Snap this clone onto the floor (training / local AI spawn while airborne).
+func snap_clone_to_ground() -> void:
+	var p: Vector3 = global_position
+	var gy: float = _clone_ground_y(p.x, p.z, p.y)
+	global_position = Vector3(p.x, gy, p.z)
+
+
+## Moves a local clone by `move_xz` while respecting world colliders (walls,
+## buildings): tries the full step, then X-only, then Z-only; always keeps the
+## feet on the ground.
+func _clone_step(from: Vector3, move_xz: Vector3) -> Vector3:
+	var gy: float = _clone_ground_y(from.x, from.z, from.y)
+	if move_xz.length() <= 0.00001:
+		return Vector3(from.x, gy, from.z)
+	var space: PhysicsDirectSpaceState3D = _clone_world_space()
+	if space == null:
+		var ny: float = _clone_ground_y(from.x + move_xz.x, from.z + move_xz.z, gy)
+		return Vector3(from.x + move_xz.x, ny, from.z + move_xz.z)
+	var ex: Array[RID] = _clone_exclude()
+	var chest: Vector3 = Vector3(from.x, gy + 0.9, from.z)
+	# Full step
+	var full: Vector3 = Vector3(from.x + move_xz.x, gy + 0.9, from.z + move_xz.z)
+	if space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, full, 1, ex)).is_empty():
+		var fy: float = _clone_ground_y(full.x, full.z, gy)
+		return Vector3(full.x, fy, full.z)
+	# Wall slide: one axis at a time.
+	for axis in [Vector3(move_xz.x, 0.0, 0.0), Vector3(0.0, 0.0, move_xz.z)]:
+		if absf(axis.x) + absf(axis.z) <= 0.00001:
+			continue
+		var cand: Vector3 = Vector3(from.x + axis.x, gy + 0.9, from.z + axis.z)
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, cand, 1, ex)).is_empty():
+			var cy: float = _clone_ground_y(cand.x, cand.z, gy)
+			return Vector3(cand.x, cy, cand.z)
+	return Vector3(from.x, gy, from.z)
 
 
 ## Offline / training fallback: enable a small local AI on this clone visual
@@ -546,6 +617,8 @@ func start_local_clone(owner_node: Node3D, index: int, cfg: Dictionary = {}) -> 
 	_clone_range = float(cfg.get("range", _clone_range))
 	_clone_atk_cd = float(cfg.get("attack_cd", _clone_atk_cd))
 	_clone_atk_wait = 0.0
+	_ensure_clone_body()
+	snap_clone_to_ground()
 
 
 func _clone_local_tick(delta: float) -> void:
@@ -558,7 +631,12 @@ func _clone_local_tick(delta: float) -> void:
 		_clone_atk_wait -= delta
 	if not is_inside_tree():
 		return
+	# Feet on the floor: keep the clone grounded even if it spawned airborne.
 	var here: Vector3 = global_position
+	var gy: float = _clone_ground_y(here.x, here.z, here.y)
+	if absf(gy - here.y) > 0.002:
+		here.y = gy
+		global_position = here
 	var target: Node3D = null
 	var best_d2: float = 1e20
 	for nd in get_tree().get_nodes_in_group("playable"):
@@ -583,8 +661,7 @@ func _clone_local_tick(delta: float) -> void:
 		if dist > _clone_range:
 			var step: float = minf(_clone_speed * delta, dist - _clone_range)
 			if step > 0.0 and dist > 0.001:
-				var np: Vector3 = here + flat / dist * step
-				global_position = Vector3(np.x, here.y, np.z)
+				global_position = _clone_step(here, flat / dist * step)
 				_speed = _clone_speed
 			else:
 				_speed = 0.0
@@ -603,7 +680,7 @@ func _clone_local_tick(delta: float) -> void:
 	var d: float = flat2.length()
 	if d > 2.4 and d > 0.001:
 		var step2: float = minf(_clone_speed * 0.6 * delta, d - 2.0)
-		var np2: Vector3 = here + flat2 / d * step2
-		global_position = Vector3(np2.x, here.y, np2.z)
-		rotation.y = atan2(-flat2.x, -flat2.z)
-		_speed = _clone_speed * 0.6
+		if step2 > 0.0:
+			global_position = _clone_step(here, flat2 / d * step2)
+			rotation.y = atan2(-flat2.x, -flat2.z)
+			_speed = _clone_speed * 0.6

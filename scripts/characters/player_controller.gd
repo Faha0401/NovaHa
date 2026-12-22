@@ -126,9 +126,11 @@ extends CharacterBody3D
 @export var fulk_dash_speed: float = 36.0
 @export var fulk_dash_min_time: float = 0.04
 @export var fulk_dash_max_time: float = 1.2
-## Minimum seconds between two Fulk Hulk-ult slams (the big dash slam). The
-## normal Q ground slam is not affected by this cooldown.
+## Minimum seconds between two Fulk Hulk-ult slams (the big dash slam). Only
+## used when `fulk.use_energy` is off; in energy mode each slam costs
+## `fulk_ult_slam_energy` from the energy bar instead.
 @export var fulk_ult_slam_cooldown: float = 1.0
+@export var fulk_ult_slam_energy: float = 15.0
 ## Fulk's charge ram (Q, v1.5): rooted wind-up then a fast straight ram. The
 ## air-wave lane is 2 x `fulk_ram_radius` wide and
 ## `fulk_ram_speed * fulk_ram_dash_time` long; incoming player damage is
@@ -139,6 +141,9 @@ extends CharacterBody3D
 @export var fulk_ram_radius: float = 3.2
 @export var fulk_ram_damage: float = 180.0
 @export var fulk_ram_damage_reduction: float = 0.7
+## Cooldown (seconds) shown on the Q slot after a charge ram. Fulk keeps real
+## cooldowns alongside his energy pool (he does NOT work like John Ma).
+@export var fulk_q_cooldown: float = 5.0
 
 @export_group("Skills")
 ## Cooldowns (seconds) shown on the bottom-right skill HUD. The "duration"
@@ -513,12 +518,14 @@ const BALANCE_MAP := {
 	"fulk_dash_min_time": "fulk.dash_min_time",
 	"fulk_dash_max_time": "fulk.dash_max_time",
 	"fulk_ult_slam_cooldown": "fulk.ult_slam_cooldown",
+	"fulk_ult_slam_energy": "fulk.ult_slam_energy",
 	"fulk_ram_windup": "fulk.ram_windup",
 	"fulk_ram_dash_time": "fulk.ram_dash_time",
 	"fulk_ram_speed": "fulk.ram_speed",
 	"fulk_ram_radius": "fulk.ram_radius",
 	"fulk_ram_damage": "fulk.ram_damage",
 	"fulk_ram_damage_reduction": "fulk.ram_damage_reduction",
+	"fulk_q_cooldown": "fulk.q_cooldown",
 	"cyt_special_cooldown": "cyt.special_cooldown",
 	"cyt_ult_cooldown": "cyt.ult_cooldown",
 	"john_shield_cooldown": "john.shield_cooldown",
@@ -2094,7 +2101,7 @@ func _physics_fulk_dash(delta: float) -> void:
 		if _fulk != null:
 			_fulk.stop_dash()
 			_fulk.ultimate_slam_effect()
-			_fulk_ult_slam_cd = fulk_ult_slam_cooldown
+			_charge_fulk_ult_slam()
 			_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_drive_animation(fulk_dash_speed)
@@ -2514,14 +2521,14 @@ func play_special() -> void:
 	if _char_id == "fulk":
 		if _fulk == null:
 			return
-		# Energy mode (v1.5): the charge ram (Q) costs `fulk_energy_q` (45).
-		# No extra cooldown: the energy bar is the limiter.
+		# Energy mode (v1.5): the charge ram (Q) costs `fulk_energy_q` (45) and
+		# also has a real cooldown (`fulk_q_cooldown`, 5 s) unlike John Ma.
 		if _fulk_use_energy and _fulk_energy < fulk_energy_q:
 			return
 		if _start_fulk_ram():
 			if _fulk_use_energy:
 				_fulk_energy = maxf(0.0, _fulk_energy - fulk_energy_q)
-				_begin_skill("q", 0.0, 0.0)
+			_begin_skill("q", fulk_q_cooldown, 0.0)
 		return
 	if _char_id == "yoga":
 		if _yoga == null:
@@ -2795,6 +2802,16 @@ func _start_paksum_clones_offline() -> bool:
 	return not clones.is_empty()
 
 
+## Pays for one Hulk-ult slam: in energy mode it deducts `fulk_ult_slam_energy`
+## (no cooldown), otherwise it starts the short `fulk_ult_slam_cooldown`.
+func _charge_fulk_ult_slam() -> void:
+	if _fulk_use_energy:
+		_fulk_energy = maxf(0.0, _fulk_energy - fulk_ult_slam_energy)
+		_fulk_ult_slam_cd = 0.0
+	else:
+		_fulk_ult_slam_cd = fulk_ult_slam_cooldown
+
+
 ## Fulk's Hulk-mode attack: dash toward the world point under the cursor, but
 ## only while airborne (so he has to jump first) and only when the cursor
 ## actually rests on something solid ("if cursor didn't touch ground or stuff,
@@ -2802,9 +2819,12 @@ func _start_paksum_clones_offline() -> bool:
 func _start_fulk_dash() -> void:
 	if _fulk == null or _fulk_dash:
 		return
-	# Between two Hulk-ult slams: a short cooldown stops slam spam (the normal
-	# Q ground slam is separate and not gated by this).
-	if _fulk_ult_slam_cd > 0.0:
+	# Between two Hulk-ult slams: in energy mode each slam is paid from the
+	# energy bar (no cooldown); otherwise the short cooldown still gates it.
+	if _fulk_use_energy:
+		if _fulk_energy < fulk_ult_slam_energy:
+			return
+	elif _fulk_ult_slam_cd > 0.0:
 		return
 	# The Hulk dash is airborne-only: jumping first is the constraint that stops
 	# him from spamming slams on the ground.
@@ -2825,7 +2845,7 @@ func _start_fulk_dash() -> void:
 		# Aiming at his own feet: slam right here; the ult stays active.
 		_dash_dir = _facing()
 		_fulk.ultimate_slam_effect()
-		_fulk_ult_slam_cd = fulk_ult_slam_cooldown
+		_charge_fulk_ult_slam()
 		_net_fx("act", {"n": "fulk_ult_slam"})
 		return
 	_dash_dir = to / dist

@@ -130,10 +130,12 @@
 		"energy_regen": 2.0,
 		"energy_start": 100.0,
 		"use_energy": true,
+		"q_cooldown": 5.0,
 		"ult_cooldown": 10.0,
 		"ult_duration": 5.0,
 		"ult_jump_mult": 3.2,
 		"ult_slam_cooldown": 1.0,
+		"ult_slam_energy": 15.0,
 		"ult_slam_damage": 230.0,
 		"ult_slam_radius": 4.5
 	},

@@ -10,8 +10,9 @@ extends CanvasLayer
 ##  - disabled (e.g. Kaho with no robot, Fulk's slam in the air) : greyed out
 ##  - John Ma energy mode (update_energy(enabled=true)) : a slim energy bar
 ##    sits above the slots with "x / 100" text, the slots show their Q/R energy
-##    cost (e.g. 50 / 100) instead of cooldown countdown digits and dim when
-##    the energy does not cover the cost
+##    cost (e.g. 50 / 100) while ready and dim when the energy does not cover
+##    the cost; if a character ALSO has a cooldown (Fulk, v1.5) the slot still
+##    shows the cooldown countdown while it is running
 ##
 
 const SettingsStore := preload("res://scripts/ui/settings_store.gd")
@@ -41,9 +42,9 @@ class SkillSlot extends Control:
 	var duration: float = 0.0
 	var duration_total: float = 0.0
 	var enabled: bool = true
-	## Energy mode (John Ma, set through SkillHud.update_energy): the Q/R energy
-	## cost is shown bottom-right and the cooldown veil + countdown digits are
-	## left to the energy bar above the slots.
+	## Energy mode (set through SkillHud.update_energy): the Q/R energy cost is
+	## shown bottom-right while the slot is ready; a running cooldown still
+	## draws its veil + countdown digits in the centre (Fulk, v1.5).
 	var energy_mode: bool = false
 	var cost_hint: String = ""
 	var _bg: StyleBoxFlat
@@ -82,10 +83,11 @@ class SkillSlot extends Control:
 		cost_hint = cost
 		queue_redraw()
 
-	## True while the large "seconds remaining" digits are drawn (never in
-	## energy mode: the energy bar and the dimmed slot carry that information).
+	## True while the large "seconds remaining" digits are drawn (also in energy
+	## mode: Fulk's Q/R keep real cooldowns next to his energy pool, so the
+	## cooldown countdown is always shown while it runs).
 	func shows_cooldown_digits() -> bool:
-		return cooldown > 0.0 and not energy_mode
+		return cooldown > 0.0
 
 	func _draw() -> void:
 		var s: float = size.x
@@ -94,7 +96,7 @@ class SkillSlot extends Control:
 		if texture != null:
 			var pad: float = 12.0
 			var mod := Color(1.0, 1.0, 1.0, 1.0) if enabled else Color(0.55, 0.55, 0.58, 0.7)
-			if cooldown > 0.0 and not energy_mode:
+			if cooldown > 0.0:
 				mod = Color(0.6, 0.6, 0.62, 0.8)
 			draw_texture_rect(texture, Rect2(pad, pad, s - pad * 2.0, s - pad * 2.0), false, mod)
 		else:
@@ -110,7 +112,7 @@ class SkillSlot extends Control:
 			)
 		if not enabled:
 			draw_style_box(_veil, Rect2(0.0, 0.0, s, s))
-		if cooldown > 0.0 and not energy_mode:
+		if cooldown > 0.0:
 			draw_style_box(_veil, Rect2(0.0, 0.0, s, s))
 			var font_i: Font = get_theme_default_font()
 			var text: String = "%d" % int(ceil(cooldown))
@@ -147,8 +149,9 @@ class SkillSlot extends Control:
 			16,
 			Color(1.0, 1.0, 1.0, 0.82),
 		)
-		# energy cost hint (energy mode only, e.g. 50 / 100)
-		if cost_hint != "":
+		# energy cost hint (energy mode only, e.g. 50 / 100): hidden while the
+		# slot is cooling down or showing its active duration countdown
+		if cost_hint != "" and cooldown <= 0.0 and duration <= 0.0:
 			var font_c: Font = get_theme_default_font()
 			var cost_pos := Vector2(0.0, s - 9.0)
 			draw_string_outline(
