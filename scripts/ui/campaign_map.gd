@@ -245,6 +245,15 @@ func _build_ui() -> void:
 	tree_btn.pressed.connect(_on_tree_pressed)
 	add_child(tree_btn)
 
+	var shop_btn := Button.new()
+	shop_btn.name = "ShopButton"
+	shop_btn.position = Vector2(366, 640)
+	shop_btn.size = Vector2(250, 56)
+	UiStyle.style_button(shop_btn, Color(0.50, 0.36, 0.66), 24, 9)
+	shop_btn.text = "SKINS"
+	shop_btn.pressed.connect(_on_shop_pressed)
+	add_child(shop_btn)
+
 	var back_btn := Button.new()
 	back_btn.position = Vector2(932, 640)
 	back_btn.size = Vector2(300, 56)
@@ -254,9 +263,11 @@ func _build_ui() -> void:
 	add_child(back_btn)
 
 	_offline_label = Label.new()
-	_offline_label.position = Vector2(380, 650)
-	UiStyle.style_label(_offline_label, 20, Color(1.0, 0.72, 0.45), 6)
-	_offline_label.text = "OFFLINE - progress is saved on this device"
+	_offline_label.position = Vector2(636, 656)
+	_offline_label.size = Vector2(284, 26)
+	_offline_label.clip_text = true
+	UiStyle.style_label(_offline_label, 16, Color(1.0, 0.72, 0.45), 5)
+	_offline_label.text = "OFFLINE - saved on this device"
 	_offline_label.visible = bool(_c.get("offline"))
 	add_child(_offline_label)
 
@@ -378,6 +389,10 @@ func _on_start_pressed() -> void:
 
 func _on_tree_pressed() -> void:
 	LoadingScreenScript.load_scene(get_tree(), "res://scenes/ui/upgrade_tree.tscn")
+
+
+func _on_shop_pressed() -> void:
+	LoadingScreenScript.load_scene(get_tree(), "res://scenes/ui/campaign_shop.tscn")
 
 
 func _on_back_pressed() -> void:

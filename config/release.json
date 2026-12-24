@@ -1,7 +1,16 @@
 {
-	"version": "2.0.0",
+	"version": "2.0.1",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.1",
+			"items": [
+				"COSMETICS SHOP - SKINS. Spend campaign coins on six global skins that tint every hero: Gold, Chrome, Shadow, Radioactive, Sunset and Midnight. Purely cosmetic: no stats and no PvP effect.",
+				"Open SKINS from the campaign map, buy a skin to unlock and equip it right away, and click an owned skin to equip or remove it. Your equipped skin is saved with your campaign profile.",
+				"Equipped skins show on your own character in Campaign, Training and online rooms (local view only).",
+				"Windows desktop build refreshed (NovaHa-v2.0.1-win64.zip)."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.0",
 			"items": [
@@ -12,7 +21,7 @@
 				"All nine characters keep their Q / R abilities in campaign stages."
 			]
 		},
-				{
+		{
 			"title": "FIXES IN V1.5.2",
 			"items": [
 				"Fulk balance pass: his energy pool is now 60 (max and start), the charge ram and the Hulk entry both cost 30 and a slam costs 15 — the R icon shows 30/15 outside Hulk and 15 inside it, the Q icon shows 30 — and a short 0.2 s beat now separates the Hulk dash landing from the slam impact",

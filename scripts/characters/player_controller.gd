@@ -1077,6 +1077,7 @@ func _load_character(id: String) -> void:
 			_model.add_child(packed.instantiate())
 	else:
 		push_warning("Player: missing character model %s" % path)
+	_apply_skin_tint()
 
 	_anim = _model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _anim:
@@ -1170,6 +1171,33 @@ func _load_character(id: String) -> void:
 	if _first_person:
 		_apply_fp_cutout()
 
+
+## v2.0.1 cosmetics: multiplies the albedo of every model surface by the
+## equipped skin tint (local view only; no gameplay effect).
+func _apply_skin_tint() -> void:
+	var camp := get_node_or_null("/root/Campaign")
+	if camp == null:
+		return
+	var tint: Color = camp.call("skin_tint")
+	if tint.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+		return
+	_tint_meshes(_model, tint)
+
+func _tint_meshes(node: Node, tint: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for si in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(si)
+				if mat == null:
+					mat = mi.mesh.surface_get_material(si)
+				if mat is BaseMaterial3D:
+					var dup: BaseMaterial3D = (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+					var ac: Color = dup.albedo_color
+					dup.albedo_color = Color(ac.r * tint.r, ac.g * tint.g, ac.b * tint.b, ac.a)
+					mi.set_surface_override_material(si, dup)
+	for ch in node.get_children():
+		_tint_meshes(ch, tint)
 
 func select_character(id: String) -> void:
 	if not CHARACTER_MODELS.has(id) or id == _char_id:

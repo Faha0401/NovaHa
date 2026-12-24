@@ -195,21 +195,24 @@ func _normalize_save(raw: Variant) -> Dictionary:
 	s["nodes"] = nodes
 	var hero_id := str(r.get("hero", "cyt")).to_lower()
 	s["hero"] = hero_id if HEROES.has(hero_id) else "cyt"
+	var valid_skins: Array = []
+	for c in cosmetics():
+		if c is Dictionary:
+			valid_skins.append(str((c as Dictionary).get("id", "")))
 	var owned_c: Array = []
 	var raw_owned: Variant = r.get("cosmetics_owned", [])
 	if raw_owned is Array:
 		for c in (raw_owned as Array):
 			var cs := str(c)
-			if cs != "" and not owned_c.has(cs):
+			if cs != "" and valid_skins.has(cs) and not owned_c.has(cs):
 				owned_c.append(cs)
 	s["cosmetics_owned"] = owned_c
 	var equipped: Dictionary = {}
 	var raw_equipped: Variant = r.get("cosmetics_equipped", {})
 	if raw_equipped is Dictionary:
-		for k in (raw_equipped as Dictionary).keys():
-			var cv := str((raw_equipped as Dictionary)[k])
-			if cv != "" and owned_c.has(cv):
-				equipped[str(k)] = cv
+		var skin_val := str((raw_equipped as Dictionary).get("skin", ""))
+		if skin_val != "" and owned_c.has(skin_val):
+			equipped["skin"] = skin_val
 	s["cosmetics_equipped"] = equipped
 	if s["stars"] == null:
 		s["stars"] = 0
@@ -469,6 +472,69 @@ func buy_node(node_id: String) -> Dictionary:
 	tree_changed.emit()
 	changed.emit()
 	return {"ok": true, "reason": "", "cost": cost, "coins": coins()}
+
+# ---------------------------------------------------------------------------
+# Cosmetics (v2.0.1) — global skins for every hero, no gameplay effect
+# ---------------------------------------------------------------------------
+
+func cosmetics() -> Array:
+	var list: Variant = _config.get("cosmetics", [])
+	return list if list is Array else []
+
+func cosmetic(skin_id: String) -> Dictionary:
+	for c in cosmetics():
+		if c is Dictionary and str((c as Dictionary).get("id", "")) == skin_id:
+			return c
+	return {}
+
+func owns_cosmetic(skin_id: String) -> bool:
+	return skin_id != "" and (_save.get("cosmetics_owned", []) as Array).has(skin_id)
+
+func equipped_skin() -> String:
+	var e: Variant = _save.get("cosmetics_equipped", {})
+	if e is Dictionary:
+		return str((e as Dictionary).get("skin", ""))
+	return ""
+
+## Multiply tint for the equipped skin (white = default look).
+func skin_tint() -> Color:
+	var c := cosmetic(equipped_skin())
+	if c.is_empty():
+		return Color(1, 1, 1, 1)
+	var col: Variant = c.get("color", [1, 1, 1])
+	if col is Array and (col as Array).size() >= 3:
+		return Color(float(col[0]), float(col[1]), float(col[2]), 1.0)
+	return Color(1, 1, 1, 1)
+
+func buy_cosmetic(skin_id: String) -> Dictionary:
+	var c := cosmetic(skin_id)
+	if c.is_empty():
+		return {"ok": false, "reason": "unknown"}
+	if owns_cosmetic(skin_id):
+		return {"ok": false, "reason": "owned"}
+	var cost := int(c.get("cost", 0))
+	if coins() < cost:
+		return {"ok": false, "reason": "coins"}
+	_save["coins"] = coins() - cost
+	var owned_c: Array = _save.get("cosmetics_owned", [])
+	owned_c.append(skin_id)
+	_save["cosmetics_owned"] = owned_c
+	_schedule_save()
+	coins_changed.emit()
+	changed.emit()
+	return {"ok": true, "reason": "", "cost": cost, "coins": coins()}
+
+## Equips an owned skin ("" unequips). Returns false for an unowned skin.
+func equip_skin(skin_id: String) -> bool:
+	if skin_id != "" and not owns_cosmetic(skin_id):
+		return false
+	var e: Dictionary = {}
+	if skin_id != "":
+		e["skin"] = skin_id
+	_save["cosmetics_equipped"] = e
+	_schedule_save()
+	changed.emit()
+	return true
 
 # ---------------------------------------------------------------------------
 # Modifiers — all only effective while a stage is active (solo isolation)

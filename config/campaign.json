@@ -1,6 +1,14 @@
 {
   "version": 1,
   "chapter": { "id": "c1", "name": "Corner Block" },
+  "cosmetics": [
+    { "id": "gold", "name": "Gold", "cost": 250, "color": [1.0, 0.84, 0.35] },
+    { "id": "chrome", "name": "Chrome", "cost": 250, "color": [0.82, 0.86, 0.94] },
+    { "id": "shadow", "name": "Shadow", "cost": 200, "color": [0.35, 0.32, 0.45] },
+    { "id": "radioactive", "name": "Radioactive", "cost": 200, "color": [0.55, 1.0, 0.40] },
+    { "id": "sunset", "name": "Sunset", "cost": 150, "color": [1.0, 0.55, 0.35] },
+    { "id": "midnight", "name": "Midnight", "cost": 150, "color": [0.35, 0.42, 0.95] }
+  ],
   "tree": {
     "root": {
       "id": "breaker_instinct",

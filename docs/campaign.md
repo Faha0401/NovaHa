@@ -57,10 +57,23 @@ Player-facing overview lives in `README.md`; the design rationale and locked dec
 - Both are in `tools/run_pvp_checks.ps1` (after `cyt_ult_probe`) so the full gate covers
   campaign + PvP isolation.
 
-## Not yet shipped (v2.0.1 / parallel)
+## Cosmetics (v2.0.1)
 
-- Cosmetics shop (6 skins, coins): add a `cosmetics` list in `config/campaign.json`, shop screen
-  from the map, and a character tint/effect hook in `player_controller.gd`.
-- Windows native export: add a `Windows Desktop` preset to `export_presets.cfg` +
-  `tools/export_windows.ps1` (zip the exe under `export/`); cross-play uses the same room worker
-  and `/api/campaign/*` routes.
+- `config/campaign.json` -> `cosmetics`: six global skins `{id, name, cost, color}` (Gold/Chrome 250,
+  Shadow/Radioactive 200, Sunset/Midnight 150). `color` is a multiply tint applied to the albedo of
+  every character surface (`Player._apply_skin_tint` / `_tint_meshes`, `player_controller.gd`).
+- `Campaign` API: `cosmetics()`, `cosmetic(id)`, `owns_cosmetic(id)`, `equipped_skin()`,
+  `skin_tint()`, `buy_cosmetic(id)` (spends coins, returns `{ok, reason, cost, coins}`),
+  `equip_skin(id)` ("" unequips; refuses unowned). Save fields `cosmetics_owned` (array of ids) and
+  `cosmetics_equipped` (`{"skin": id}`); `_normalize_save` drops unknown ids / unowned equips.
+- Shop screen: `scenes/ui/campaign_shop.tscn` + `scripts/ui/campaign_shop.gd`, opened with the
+  SKINS button on the campaign map. Purely local visuals: no stats, no PvP effect; other players
+  do not see your skin (not synced).
+- Tests: `tools/campaign_probe.gd` covers cosmetics (12 checks added -> 84 total) and
+  `tools/campaign_stage_probe.gd` covers the stages (53 checks).
+
+## Windows native export (parallel track, added v2.0.0)
+
+- `export_presets.cfg` preset `Windows Desktop` (embed pck, include `config/*.json`, exclude
+  tools/addons/dev-notes/export). Build with `powershell -File tools\export_windows.ps1`
+  -> `export/windows/NovaHa.exe` + `export/NovaHa-v<version>-win64.zip`.
