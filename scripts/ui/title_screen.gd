@@ -44,6 +44,7 @@ const CHARACTER_MODELS: Dictionary = {
 @onready var _play_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/PlayButton
 @onready var _settings_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/SettingsButton
 @onready var _quit_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/MenuButtons/QuitButton
+@onready var _campaign_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/CampaignButton
 @onready var _create_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/CreateRoomButton
 @onready var _join_room_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/JoinRoomButton
 @onready var _training_btn: Button = $UI/ThemeRoot/LeftColumn/MenuStage/PlayButtons/TrainingButton
@@ -181,6 +182,7 @@ func _setup_ui() -> void:
 	UiStyle.style_button(_settings_btn, Color(0.22, 0.56, 0.92), 38, 12)
 	UiStyle.style_button(_quit_btn, Color(0.88, 0.28, 0.28), 38, 12)
 
+	UiStyle.style_button(_campaign_btn, Color(0.16, 0.62, 0.68), 34, 11)
 	UiStyle.style_button(_create_room_btn, Color(0.22, 0.76, 0.34), 34, 11)
 	UiStyle.style_button(_join_room_btn, Color(0.22, 0.56, 0.92), 34, 11)
 	UiStyle.style_button(_training_btn, Color(0.95, 0.62, 0.14), 34, 11)
@@ -212,6 +214,7 @@ func _setup_ui() -> void:
 	_info_btn.pressed.connect(_on_info_pressed)
 	_github_btn.pressed.connect(func() -> void: SocialLinksScript.open_github())
 	_discord_btn.pressed.connect(_on_discord_pressed)
+	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_create_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_create_room(_current_char_id))
 	_join_room_btn.pressed.connect(func() -> void: _lobby_overlay.open_join_room(_current_char_id))
 	_training_btn.pressed.connect(_on_training_pressed)
@@ -244,6 +247,14 @@ func _on_training_pressed() -> void:
 	NetSession.start_solo(_current_char_id)
 	Music.play_combat()
 	LoadingScreenScript.load_scene(get_tree(), "res://scenes/main.tscn")
+
+
+func _on_campaign_pressed() -> void:
+	# v2.0 solo campaign: open the chapter map (stages / upgrade tree / hero).
+	var c: Node = get_node_or_null("/root/Campaign")
+	if c != null and c.has_method("end_stage"):
+		c.call("end_stage")
+	LoadingScreenScript.load_scene(get_tree(), "res://scenes/ui/campaign_map.tscn")
 
 
 func _on_settings_pressed() -> void:

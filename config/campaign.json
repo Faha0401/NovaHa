@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "chapter": { "id": "c1", "name": "Corner Block" },
+  "tree": {
+    "root": {
+      "id": "breaker_instinct",
+      "name": "City Breaker",
+      "desc": "PvE world damage +15% (free, always owned)",
+      "cost": 0,
+      "world_mult": 1.15
+    },
+    "nodes": [
+      { "id": "demolition_charge", "name": "Demolition Charge", "desc": "F: throw a bomb at the cursor (radius 5, 240 world / 80 enemy, 14 s cd)", "cost": 120, "parent": "breaker_instinct", "group": "A", "pos": [1, -1], "ability": "demolition_charge" },
+      { "id": "bigger_blast", "name": "Bigger Blast", "desc": "Bomb: radius 7, 340 world / 120 enemy, 12 s cd", "cost": 160, "parent": "demolition_charge", "group": "A", "pos": [2, -1] },
+      { "id": "cluster_bombs", "name": "Cluster Bombs", "desc": "Bomb detonation spawns 2 bomblets (radius 2.5, 120 world / 40 enemy)", "cost": 200, "parent": "bigger_blast", "group": "A", "pos": [3, -1] },
+      { "id": "aegis_shield", "name": "Aegis Shield", "desc": "G: 3 s damage-immune bubble, 20 s cd", "cost": 120, "parent": "breaker_instinct", "group": "B", "pos": [1, 0], "ability": "aegis_shield" },
+      { "id": "shield_bash", "name": "Shield Bash", "desc": "Shield activation knocks back, stuns 1.5 s and hits 50 (2.5 m)", "cost": 160, "parent": "aegis_shield", "group": "B", "pos": [2, 0] },
+      { "id": "second_wind", "name": "Second Wind", "desc": "Once per stage: a lethal hit leaves you at 50% HP with 2 s invulnerability", "cost": 200, "parent": "shield_bash", "group": "B", "pos": [3, 0] },
+      { "id": "adrenaline_rush", "name": "Adrenaline Rush", "desc": "Move speed +15%, normal attack cooldown -10%", "cost": 120, "parent": "breaker_instinct", "group": "C", "pos": [1, 1] },
+      { "id": "quick_cooldowns", "name": "Quick Cooldowns", "desc": "Q, R, F and G cooldowns x0.75", "cost": 160, "parent": "adrenaline_rush", "group": "C", "pos": [2, 1] },
+      { "id": "executioner", "name": "Executioner", "desc": "Enemies below 30% HP take +30% damage", "cost": 200, "parent": "quick_cooldowns", "group": "C", "pos": [3, 1] }
+    ]
+  },
+  "stages": [
+    {
+      "id": "c1_1",
+      "name": "First Wreck",
+      "desc": "Destroy 2 buildings before the clock runs out.",
+      "objective": { "type": "demolish", "count": 2, "time": 60 },
+      "enemies": [],
+      "stars": { "two": 40, "three": 28 },
+      "reward": { "first": 70, "repeat": 25, "star_bonus": 10 },
+      "unlock": { "after": "", "stars": 0 }
+    },
+    {
+      "id": "c1_2",
+      "name": "Robots Out",
+      "desc": "Survive 3 waves of hostile robots.",
+      "objective": { "type": "waves", "time": 120, "waves": [["robot"], ["robot", "robot"], ["robot", "robot", "robot"]] },
+      "enemies": [],
+      "stars": { "two": 75, "three": 55 },
+      "reward": { "first": 110, "repeat": 35, "star_bonus": 10 },
+      "unlock": { "after": "c1_1", "stars": 0 }
+    },
+    {
+      "id": "c1_3",
+      "name": "Tank Trouble",
+      "desc": "Destroy the hostile tank.",
+      "objective": { "type": "boss", "time": 120, "boss": { "kind": "tank", "hp": 350 } },
+      "enemies": [],
+      "stars": { "two": 80, "three": 60 },
+      "reward": { "first": 140, "repeat": 45, "star_bonus": 10 },
+      "unlock": { "after": "c1_2", "stars": 0 }
+    },
+    {
+      "id": "c1_4",
+      "name": "Block Breaker",
+      "desc": "Destroy 3 buildings in 90 s while enemies harass you.",
+      "objective": { "type": "demolish", "count": 3, "time": 90 },
+      "enemies": [],
+      "harass": [ { "kind": "clone", "count": 2 }, { "kind": "robot", "every": 15, "max": 4 } ],
+      "stars": { "two": 75, "three": 60 },
+      "reward": { "first": 200, "repeat": 60, "star_bonus": 10 },
+      "unlock": { "after": "c1_3", "stars": 4 }
+    }
+  ],
+  "solo_abilities": {
+    "bomb": {
+      "range": 14.0,
+      "arc_time": 0.55,
+      "fuse": 0.9,
+      "cooldown": 14.0,
+      "radius": 5.0,
+      "world_damage": 240.0,
+      "enemy_damage": 80.0,
+      "bigger_radius": 7.0,
+      "bigger_world_damage": 340.0,
+      "bigger_enemy_damage": 120.0,
+      "bigger_cooldown": 12.0,
+      "cluster_count": 2,
+      "cluster_offset": 2.0,
+      "cluster_radius": 2.5,
+      "cluster_world_damage": 120.0,
+      "cluster_enemy_damage": 40.0,
+      "cluster_fuse": 0.35
+    },
+    "shield": {
+      "duration": 3.0,
+      "cooldown": 20.0,
+      "radius": 1.35,
+      "bash_radius": 2.5,
+      "bash_knockback": 4.0,
+      "bash_stun": 1.5,
+      "bash_damage": 50.0
+    },
+    "second_wind": {
+      "hp_frac": 0.5,
+      "invuln": 2.0
+    },
+    "passives": {
+      "speed_mult": 1.15,
+      "attack_cd_mult": 0.9,
+      "cooldown_mult": 0.75,
+      "executioner_threshold": 0.3,
+      "executioner_bonus": 0.3
+    }
+  },
+  "enemies": {
+    "robot": {
+      "hp": 100.0,
+      "speed": 4.2,
+      "arm_time": 0.9,
+      "arm_range": 1.9,
+      "explode_radius": 2.6,
+      "player_damage": 28.0,
+      "world_damage": 120.0,
+      "enemy_damage": 50.0,
+      "radius": 0.45
+    },
+    "clone": {
+      "hp": 35.0,
+      "speed": 5.0,
+      "attack_damage": 3.0,
+      "attack_cd": 0.8,
+      "attack_range": 1.8,
+      "radius": 0.4
+    },
+    "tank": {
+      "hp": 350.0,
+      "speed": 1.8,
+      "keep_min": 8.0,
+      "keep_max": 14.0,
+      "shell_cd": 2.4,
+      "shell_speed": 14.0,
+      "shell_radius": 2.6,
+      "shell_player_damage": 30.0,
+      "shell_world_damage": 120.0,
+      "crush_radius": 1.2,
+      "crush_damage": 60.0,
+      "death_radius": 5.0,
+      "radius": 1.1
+    }
+  },
+  "player": { "hp": 100.0 }
+}

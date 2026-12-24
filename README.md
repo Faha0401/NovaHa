@@ -8,7 +8,7 @@
 
 [![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
 [![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
-[![Version](https://img.shields.io/badge/version-1.4.0-1f6feb?style=flat-square)](#release-notes)
+[![Version](https://img.shields.io/badge/version-2.0.0-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
@@ -37,9 +37,10 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 | **Special / Ultimate** | `Q` · `R` |
 | **Switch character** | `1` – `9` (Training only) |
 | **First-person view** | `V` |
+| **Campaign tools** | `F` · `G` (campaign stages only) |
 | **Scoreboard / Pause** | `Tab` · `Esc` |
 
-**TRAINING** is a solo playground — every character is available with `1`–`9`. **CREATE ROOM / JOIN ROOM** starts an online match: **Battle Royale** (shrinking zone, last one standing) or **Brawl** (first to 15 eliminations). Every match starts at 100 HP; health packs restore +30 HP and respawn every 40 s.
+**TRAINING** is a solo playground — every character is available with `1`–`9`. **CREATE ROOM / JOIN ROOM** starts an online match: **Battle Royale** (shrinking zone, last one standing) or **Brawl** (first to 15 eliminations). Every match starts at 100 HP; health packs restore +30 HP and respawn every 40 s. **PLAY → CAMPAIGN** opens the solo campaign — Chapter 1: Corner Block, four stages rated out of 3 stars for coin rewards, plus a branching upgrade tree. Your coins, stars, upgrades and hero choice save automatically to a profile (editable display name, no sign-up).
 
 ---
 
@@ -47,6 +48,7 @@ Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load
 
 - 💥 **A city block you can actually level.** Buildings A–H are pre-fractured into chunky shards with solid concrete cut faces and interior floor slabs. Hit a wall and the pieces break loose as debris while the slabs above come tumbling down. Cars, crates, benches, fences, trees, lamps and traffic lights break too — and you can walk *through* the holes you make. Invisible boundary walls keep the fight inside the block.
 - 🎭 **Nine playable characters, each with a special and an ultimate.** From a face-covered domain expansion and a cross shield to spider-bots, a giant comb spin, cola puddles, a Hulk that jumps 13 m into the air, a monster truck of a tank and a slippery banana-man duelist.
+- 🗺️ **Campaign and upgrade tree.** Four solo stages on the same block (timed demolition, robot waves, a tank boss, a final brawl) with 3-star ratings and coin rewards, plus a branching upgrade tree: `F` throws a demolition bomb at the cursor, `G` raises a 3 s Aegis shield (and knocks back on activation), and passive perks boost speed, cooldowns and finishing damage.
 - 🌐 **Online multiplayer.** Create a room, pick your character, ready up, and the host starts the match. The same city block also runs natively on desktop with local-room play for two players on one network.
 - 🕹️ **Built to feel good.** Custom in-game cursor, rebindable keys, mouse sensitivity, volume sliders, fullscreen, third- and first-person cameras, scoreboard, kill feed, hit markers, red damage vignette, automatic pause if the browser steals the pointer, 3 illustrated loading backgrounds with tips, and patch notes built into the title screen.
 - 🌍 **Runs where you are.** Playable in the browser and as a native desktop game (Windows, macOS, Linux).
@@ -92,6 +94,7 @@ Each character also has a normal attack tied to left click — the classics: whe
 | **Training** | Offline solo practice in the same city block. Switch characters freely (`1`–`9`), no score, no pressure. Character select appears only here. |
 | **Battle Royale** | Online last-man-standing. After a short grace period a shrinking ring closes in; the zone hurts outside it until one player remains (sudden death close). |
 | **Brawl** | Online deathmatch — first to 15 eliminations or highest score at 5:00. Quick respawns with brief protection. |
+| **Campaign** | Solo chapter mode — Chapter 1: Corner Block (4 stages, 3-star ratings, coins, upgrade tree, cloud-saved campaign profile). |
 
 - **Rooms:** the title screen **PLAY → CREATE ROOM / JOIN ROOM** flow handles the lobby (room code, owner can edit their name, character pick, ready, host-only mode picker). Matches end on a VICTORY / DEFEAT screen with the final standings: the host can hit **REMATCH** (everyone returns to the waiting room), guests can **RETURN TO ROOM** to wait for the host, or anyone can **RETURN TO MENU**. Rooms stay open after a match; a player who drops mid-match keeps their seat for 30 s and rejoins with the same character and stats. If the room owner leaves, everyone returns to the title.
 - **Online & LAN:** Create Room / Join Room works over the internet out of the box. On desktop the same city block runs natively with local-room play for two players on one network.
@@ -99,6 +102,13 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v2.0.0 — 2026-12-25**
+- **Campaign — Chapter 1: Corner Block.** Four solo stages — First Wreck (timed demolition), Robots Out (spider-robot waves), Tank Trouble (tank boss) and Block Breaker (final brawl) — each rated out of 3 stars and paying coins.
+- **Upgrade tree.** Spend coins in the tree starting from City Breaker and its three branches (bomb, shield, passives). `F` lobs a demolition bomb at the cursor; `G` raises a 3 s Aegis shield and bashes nearby enemies on activation; passives boost world damage, speed, cooldowns and finishing damage.
+- **Cloud-saved campaign profile.** Coins, stars, upgrade nodes, hero choice and display name are saved automatically per browser / PC (anonymous profile, no sign-up).
+- **Campaign enemies.** Spider robots that rush and self-destruct, a tank that shells from range, and Justsome clones, with stage objectives and a countdown shown on screen.
+- **All nine characters** keep their `Q` / `R` abilities in campaign stages.
 
 **v1.5.2 — 2026-12-22**
 - **Fulk retune**: his energy pool is now 60 (max and start), the charge ram and the Hulk entry both cost 30 and the body slam costs 15 — the `R` slot shows `30/15` outside Hulk and only `15` inside it, the `Q` slot shows `30` — and a short 0.2 s beat now separates the Hulk dash landing from the slam impact.

@@ -1870,6 +1870,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("ultimate"):
 			if _stun_left <= 0.0 and not _pvp_locked and not _pvp_dead:
 				play_ult()
+		elif InputMap.has_action("solo_ability_1") and event.is_action_pressed("solo_ability_1"):
+			_try_campaign_ability(1)
+		elif InputMap.has_action("solo_ability_2") and event.is_action_pressed("solo_ability_2"):
+			_try_campaign_ability(2)
 		elif not _pvp_lock_switching():
 			for i in range(CHARACTER_ORDER.size()):
 				if event.is_action_pressed("character_%d" % (i + 1)):
@@ -1887,6 +1891,7 @@ func _physics_process(delta: float) -> void:
 	# Dustin's tank: turret/head aim + hold-to-charge cannon, every frame.
 	if _char_id == "dustin" and _tank_on:
 		_tank_tick(delta)
+	_campaign_tick(delta)
 	# Banana Man's ult window + stealth ghost timer.
 	if _char_id == "banana":
 		_banana_tick(delta)
@@ -1991,6 +1996,9 @@ func _physics_process(delta: float) -> void:
 	# Dustin's tank drives at a fixed speed (no sprint while riding it).
 	if _char_id == "dustin" and _tank_on:
 		speed = dustin_tank_speed
+	# v2.0 solo campaign: Adrenaline Rush passive (+15% move speed).
+	if not (_char_id == "dustin" and _tank_on):
+		speed *= _campaign_speed_mult()
 	var has_input := wish.length_squared() > 0.01
 	# Yoga's special leaves him drunk for a while: when he walks, the direction
 	# wanders inside a 90-degree cone in front of where he is facing.
@@ -3148,6 +3156,8 @@ func _skill_ready(kind: String) -> bool:
 ## Starts a skill's timer bookkeeping. A skill with a duration starts its
 ## cooldown only when the duration runs out.
 func _begin_skill(kind: String, cooldown: float, duration: float) -> void:
+	# v2.0 solo campaign: Quick Cooldowns passive shortens Q / R cooldowns.
+	cooldown *= _campaign_cooldown_mult()
 	var k: String = _skill_key(kind)
 	_skill_total[k] = maxf(cooldown, 0.0)
 	_skill_dur_total[k] = maxf(duration, 0.0)
@@ -3541,10 +3551,98 @@ func _pvp_lock_switching() -> bool:
 		return true
 	if not is_inside_tree():
 		return false
+	# v2.0 solo campaign: the hero is fixed by the chapter map (HERO picker),
+	# so the 1-9 training picker stays hidden for the whole stage.
+	if _campaign() != null and bool(_campaign().call("is_active")):
+		return true
 	var gm := get_tree().get_first_node_in_group("game_mode")
 	if gm == null:
 		return false
 	return bool(gm.call("is_active"))
+
+
+# --- v2.0 solo campaign hooks ------------------------------------------------------
+
+func _campaign() -> Node:
+	if not is_inside_tree():
+		return null
+	return get_node_or_null("/root/Campaign")
+
+
+func _campaign_active() -> bool:
+	var c := _campaign()
+	return c != null and c.has_method("is_active") and bool(c.call("is_active"))
+
+
+func _campaign_speed_mult() -> float:
+	if not _campaign_active():
+		return 1.0
+	return float(_campaign().call("speed_mult"))
+
+
+func _campaign_attack_mult() -> float:
+	if not _campaign_active():
+		return 1.0
+	return float(_campaign().call("attack_cd_mult"))
+
+
+func _campaign_cooldown_mult() -> float:
+	if not _campaign_active():
+		return 1.0
+	return float(_campaign().call("cooldown_mult"))
+
+
+## The rig currently driving the player model (null for Cyt's clip rig).
+func _active_rig() -> Node:
+	match _char_id:
+		"john":
+			return _john
+		"paksum":
+			return _paksum
+		"fulk":
+			return _fulk
+		"yoga":
+			return _yoga
+		"boatship":
+			return _boatship
+		"dustin":
+			return _dustin if not _tank_on else null
+		"banana":
+			return _banana
+		"kaho":
+			return _kaho
+	return null
+
+
+## v2.0 solo campaign: Adrenaline Rush (-10% normal attack cooldown) advances
+## the rig's own attack timer slightly faster. Every character rig exposes
+## `_advance(delta)`; its attack starts/hits/ends are all driven by that clock.
+func _campaign_tick(delta: float) -> void:
+	if not _campaign_active():
+		return
+	var mult := _campaign_attack_mult()
+	if mult > 0.999 or mult <= 0.05:
+		return
+	var rig := _active_rig()
+	if rig != null and rig.has_method("_advance"):
+		rig.call("_advance", delta * (1.0 / mult - 1.0))
+
+
+## F (solo_ability_1) / G (solo_ability_2): campaign bomb and shield owned from
+## the upgrade tree. The runner's SoloAbilities child validates ownership + cooldown.
+func _try_campaign_ability(which: int) -> void:
+	if _stun_left > 0.0 or _pvp_locked or _pvp_dead or not _campaign_active():
+		return
+	var runner := get_tree().get_first_node_in_group("campaign_runner")
+	if runner == null:
+		return
+	var solo := runner.get_node_or_null("SoloAbilities")
+	if solo == null:
+		return
+	if which == 1:
+		solo.call("try_bomb")
+	else:
+		solo.call("try_shield")
 
 
 ## The top-right CHARACTER roster is a training/solo character picker: in

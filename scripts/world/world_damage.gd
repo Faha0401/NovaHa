@@ -21,6 +21,14 @@ static func hit(source: Node, center: Vector3, radius: float, damage: float, wea
 	var tree := source.get_tree()
 	if tree == null:
 		return
+	# v2.0 solo campaign: the free root passive scales player world damage and
+	# every player world hit also damages campaign enemies (see stage_runner).
+	var runner := tree.get_first_node_in_group("campaign_runner")
+	var campaign: Node = tree.root.get_node_or_null("Campaign") if tree.root != null else null
+	var campaign_active: bool = campaign != null and runner != null \
+		and campaign.has_method("is_active") and bool(campaign.call("is_active"))
+	if campaign_active:
+		damage *= float(campaign.call("world_mult"))
 	var net_game := tree.get_first_node_in_group("net_game")
 	if net_game == null or not bool(net_game.call("submit_world_damage", center, radius, damage)):
 		apply(tree, center, radius, damage)
@@ -28,6 +36,8 @@ static func hit(source: Node, center: Vector3, radius: float, damage: float, wea
 		var game_mode := tree.get_first_node_in_group("game_mode")
 		if game_mode != null and game_mode.has_method("local_attack_hit"):
 			game_mode.call("local_attack_hit", center, radius, damage, weapon)
+	if campaign_active and runner.has_method("on_player_world_hit"):
+		runner.call("on_player_world_hit", source, center, radius, damage, weapon)
 
 
 ## Local-only apply (no network routing): used in single-player and by the

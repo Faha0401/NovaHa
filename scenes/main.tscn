@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/net/net_game.gd" id="5_netgame"]
 [ext_resource type="Script" path="res://scripts/net/game_mode.gd" id="6_gamemode"]
 [ext_resource type="PackedScene" path="res://scenes/world/map_bounds.tscn" id="7_mapbounds"]
+[ext_resource type="Script" path="res://scripts/campaign/stage_runner.gd" id="8_campaign"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
 sky_top_color = Color(0.28, 0.4, 0.56, 1)
@@ -68,3 +69,6 @@ script = ExtResource("5_netgame")
 
 [node name="GameMode" type="Node" parent="."]
 script = ExtResource("6_gamemode")
+
+[node name="CampaignRunner" type="Node3D" parent="."]
+script = ExtResource("8_campaign")
