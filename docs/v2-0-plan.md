@@ -271,13 +271,29 @@ second wind, stars/coins) are read only when `is_active()` is true:
 
 ## 6. Accounts & save (LOCKED: client blob + D1 storage)
 
-- **Token:** random UUID created on first launch, stored in `user://campaign.cfg` (Godot user://).
-  It is the identity; no login/password in v2.0.0. (A later v2.0.x can upgrade a token to a named
-  account; the schema already carries `name`.)
+- **Token (the "account"):** random UUID created on first launch, stored in `user://campaign.cfg`
+  (Godot `user://` → on Web this is the browser's IndexedDB for the site origin, on desktop
+  `%APPDATA%/Godot/app_userdata/NovaHa/`). Same browser + same PC = same account, like a browser
+  game — no login screen, no password in v2.0.0. Clearing site data / switching browser or PC
+  loses the account unless it is later upgraded to a named login (see below).
+- **Display name (profile name, required by the owner):** the player has their own name, not a
+  generic "Player". Save field `name` (1–16 chars, sanitized by the same `_clean_name` rules as
+  the room roster). First launch generates a default like `Player-4821`; the player can edit it
+  on the **campaign map screen** (a `PLAYER NAME` editable field in the header) and also in the
+  Settings panel (`PLAYER NAME`). When joining/creating a room, the lobby's existing name inputs
+  are **prefilled with the profile name** instead of "Player" (`scripts/ui/lobby_overlay.gd`
+  `_player_name` initial value, `autoload/NetSession.gd` `_local_name` default, and the
+  create/join confirm saves the typed name back to `Campaign.profile_name`); the host can still
+  edit their lobby name for that room. Fallback when no name was ever set: "Player".
+- **Upgrade path (v2.0.x, only if needed):** bind a username + password (or email/GitHub OAuth)
+  to the same token, so the same progress can sign in on another browser/PC. Schema/API keep
+  `name` and `token`; adding `login` fields later is additive. Not part of v2.0.0 — the owner's
+  choice is "browser-persistent account + own display name first".
 - **Save blob** (JSON, stored in D1 and mirrored in `user://campaign.cfg`):
   ```json
   {
     "v": 1,
+    "name": "Player-4821",
     "coins": 0,
     "stars": 0,
     "clears": { "c1_1": 3, "c1_2": 2 },
@@ -290,12 +306,12 @@ second wind, stars/coins) are read only when `is_active()` is true:
   ```
   `stars` is the SUM of best stars per stage (derived, kept for convenience). `clears` maps
   stage id → best stars (1–3). `nodes` is the owned node ids (root always included). `hero`
-  is the last picked hero (validated against CHARACTER_ORDER).
+  is the last picked hero (validated against CHARACTER_ORDER). `name` is the display name above.
 - **Worker routes** (add to `server/worker/src/index.js`, same worker `novaha-room-server`):
   - `GET  /api/campaign/load?token=<uuid>` → `{ ok, save }` or `{ ok, save: null }`.
   - `POST /api/campaign/save` body `{ token, save }` → validates (coins 0..1_000_000, stages
-    known, stars 1..3, nodes known ids, hero known) → upsert `campaign(token, save, updated_at)`
-    → `{ ok }`.
+    known, stars 1..3, nodes known ids, hero known, name 0..16 chars) → upsert
+    `campaign(token, save, updated_at)` → `{ ok }`.
   - CORS: same-origin for the web build (www `novaha-room-server.novaha.workers.dev` is a
     different origin than `faha0401.github.io`) → add `Access-Control-Allow-Origin: *` and
     `OPTIONS` preflight for these two routes (the room worker already needs to be reachable
@@ -469,3 +485,11 @@ screen and M3's tree screen while the lead does data/runner/enemies; whichever w
 8. Cosmetics (6 skins) are v2.0.1; Windows native export is a parallel track after v2.0.0.
 9. Chosen hero and stage selections persist in the save; failed stage can be retried instantly.
 10. Stage rules live in `config/campaign.json` — tuning after playtests is a data-only edit.
+11. **Account model (v2.0.0, owner's choice):** browser-/PC-persistent token account (same browser on
+    the same PC = same account, like a browser game) **plus** a player-chosen display name —
+    not an anonymous "Player". No password/login screen in v2.0.0; an upgrade to a named login
+    bound to the token is a v2.0.x option only if the owner asks later.
+12. **Default room name = profile name:** the lobby create/join name fields and `NetSession`
+    default are prefilled from the saved profile name (fallback "Player"); confirming a room
+    create/join with a non-empty name updates the saved profile name. Editing it does not
+    change PvP gameplay.
