@@ -1,7 +1,14 @@
 {
-	"version": "2.0.4",
+	"version": "2.0.5",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.5",
+			"items": [
+				"WINDOWS SELF-UPDATE FIX: the update helper now retries swapping the app file until Windows releases it, keeps the old version if the swap still fails, and writes its progress to %TEMP%\\\\novaha_update.log.",
+				"The title screen UPDATE button hides once the new version is running."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.4",
 			"items": [

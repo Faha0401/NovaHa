@@ -145,8 +145,10 @@ static func extract_zip(zip_path: String, out_dir: String) -> bool:
 	return wrote
 
 
-## Batch helper: waits for the old exe to unlock, swaps the file, starts the
-## new exe from the original folder, removes leftovers and deletes itself.
+## Batch helper: waits for the old exe to exit, retries the swap while the
+## exe file is still locked by the OS, starts the new exe from the original
+## folder, cleans up and deletes itself. Every step is appended to
+## %TEMP%\\novaha_update.log so a failed update can be diagnosed afterwards.
 static func build_apply_script(exe_path: String, new_exe_path: String, run_dir: String) -> String:
 	var exe_name := exe_path.get_file()
 	var lines: Array = [
@@ -155,28 +157,53 @@ static func build_apply_script(exe_path: String, new_exe_path: String, run_dir: 
 		"set \"TARGET=" + exe_path + "\"",
 		"set \"NEW=" + new_exe_path + "\"",
 		"set \"RUN=" + run_dir + "\"",
-		"set \"N=0\"",
+		"set \"LOG=%TEMP%\\novaha_update.log\"",
+		"echo [%DATE% %TIME%] helper started >> \"%LOG%\"",
+		"set N=0",
 		":waitproc",
 		"tasklist /FI \"IMAGENAME eq " + exe_name + "\" 2>nul | find /I \"" + exe_name + "\" >nul",
-		"if errorlevel 1 goto swap",
+		"if errorlevel 1 goto tryswap",
 		"set /a N=%N%+1",
-		"if %N% geq 40 goto swap",
+		"if %N% geq 30 goto tryswap",
 		"ping -n 2 127.0.0.1 >nul",
 		"goto waitproc",
-		":swap",
+		":tryswap",
+		"echo [%TIME%] old process gone after %N% checks >> \"%LOG%\"",
+		"set N=0",
+		":swaploop",
 		"move /Y \"%TARGET%\" \"%TARGET%.old\" >nul 2>nul",
-		"if errorlevel 1 goto done",
-		"copy /Y \"%NEW%\" \"%TARGET%\" >nul",
-		"if errorlevel 1 (move /Y \"%TARGET%.old\" \"%TARGET%\" >nul 2>nul & goto done)",
-		"start \"\" /D \"%RUN%\" \"%TARGET%\"",
+		"if not errorlevel 1 goto copynew",
+		"set /a N=%N%+1",
+		"if %N% geq 30 goto done",
 		"ping -n 2 127.0.0.1 >nul",
+		"goto swaploop",
+		":copynew",
+		"echo [%TIME%] moved old exe (try %N%) >> \"%LOG%\"",
+		"set N=0",
+		":copyloop",
+		"copy /Y \"%NEW%\" \"%TARGET%\" >nul 2>nul",
+		"if not errorlevel 1 goto startnew",
+		"set /a N=%N%+1",
+		"if %N% geq 30 goto restore",
+		"ping -n 2 127.0.0.1 >nul",
+		"goto copyloop",
+		":startnew",
+		"echo [%TIME%] copied new exe >> \"%LOG%\"",
+		"start \"\" /D \"%RUN%\" \"%TARGET%\"",
+		"ping -n 3 127.0.0.1 >nul",
 		"del /F /Q \"%TARGET%.old\" >nul 2>nul",
 		"del /F /Q \"%NEW%\" >nul 2>nul",
+		"echo [%TIME%] done >> \"%LOG%\"",
+		"goto done",
+		":restore",
+		"echo [%TIME%] copy failed; restoring old exe >> \"%LOG%\"",
+		"move /Y \"%TARGET%.old\" \"%TARGET%\" >nul 2>nul",
+		"goto done",
 		":done",
 		"del /F /Q \"%~f0\" >nul 2>nul",
 		"",
 	]
-	return "\n".join(lines)
+	return "\r\n".join(lines)
 
 
 static func exe_dir_writable(exe_path: String) -> bool:
@@ -338,9 +365,19 @@ func apply_and_quit() -> bool:
 	f.store_string(build_apply_script(exe_path, _new_exe_path, exe_path.get_base_dir()))
 	f.close()
 	status.emit("RESTARTING...", 1.0)
-	var pid := OS.create_process("cmd.exe", ["/C", script_path])
+	var cmd_path := "cmd.exe"
+	var sysroot := OS.get_environment("SystemRoot")
+	if sysroot != "":
+		var full := sysroot.path_join("System32").path_join("cmd.exe")
+		if FileAccess.file_exists(full):
+			cmd_path = full
+	var pid := OS.create_process(cmd_path, ["/C", script_path])
 	if pid <= 0:
-		update_failed.emit("could not start the update helper")
-		return false
+		# Fallback: let the shell try to run the helper (a console may flash).
+		OS.shell_open(script_path)
+		pid = OS.create_process(cmd_path, ["/C", script_path])
+		if pid <= 0:
+			update_failed.emit("could not start the update helper")
+			return false
 	get_tree().quit()
 	return true

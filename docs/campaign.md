@@ -113,3 +113,6 @@ ode_value at use time. Worker alidateSave stores nodes as a dictionary.
 
 ### v2.0.4 UI fix
 - `upgrade_tree.gd`: `_p_btn.clip_text = true` + ellipsis, `_p_state.clip_text = true`, locked button text shortened to "LOCKED - PREVIOUS NODE" - a long label no longer widens the PanelContainer past its 376 px column (panel stays 860..1236 on the 1280 canvas).
+
+### v2.0.5 self-update fix
+- `app_updater.gd build_apply_script`: CRLF batch, step log in `%TEMP%\novaha_update.log`, retry loops for `move` (up to 30 s) and `copy` (up to 30 s, restores the old exe on failure), launch via full `%SystemRoot%\System32\cmd.exe` path. The v2.0.3/2.0.4 helper tried `move /Y` once right after the process vanished from `tasklist` and silently gave up when Windows still held the exe image for a moment.
