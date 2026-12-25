@@ -25,6 +25,8 @@
 
 **Mirror — may lag behind the latest release:** **[▶ Cloudflare — novaha-web.novaha.workers.dev](https://novaha-web.novaha.workers.dev/)**
 
+**Windows desktop build:** **[Download NovaHa-v2.0.1-win64.zip](https://github.com/Faha0401/NovaHa/releases/download/v2.0.1/NovaHa-v2.0.1-win64.zip)** - unzip and run NovaHa.exe (no install needed; same game as the web build, saves to its own local profile).
+
 Free, runs in the browser, nothing to install.
 
 Desktop browser with mouse + keyboard recommended (Chrome / Edge). On first load the game downloads about **91 MB** (game data plus the engine) and builds the city — give it a moment. Press **F11** for fullscreen so the browser's `Esc` does not release the mouse pointer.
