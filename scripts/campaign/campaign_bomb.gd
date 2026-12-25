@@ -20,6 +20,7 @@ var _radius: float = 5.0
 var _world_damage: float = 240.0
 var _enemy_damage: float = 80.0
 var _cluster: bool = false
+var _cluster_count: int = 2
 var _cluster_offset: float = 2.0
 var _cluster_radius: float = 2.5
 var _cluster_world: float = 120.0
@@ -41,6 +42,7 @@ func launch(p_runner: Node, p_player: Node3D, p_from: Vector3, p_target: Vector3
 	_enemy_damage = enemy_damage
 	_cluster = cluster
 	if not cfg.is_empty():
+		_cluster_count = clampi(int(cfg.get("cluster_count", _cluster_count)), 0, 8)
 		_cluster_offset = float(cfg.get("cluster_offset", _cluster_offset))
 		_cluster_radius = float(cfg.get("cluster_radius", _cluster_radius))
 		_cluster_world = float(cfg.get("cluster_world_damage", _cluster_world))
@@ -100,11 +102,14 @@ func _explode() -> void:
 		_runner.call("shake", 0.35, 0.55)
 	Sfx.play_at("sfx_fulk_slam_impact", c, 2.6, 1.0, 10.0, 45.0)
 	if _cluster and _runner != null and is_instance_valid(_runner):
-		var dir := Vector3(1.0, 0.0, 0.0)
-		for i in range(2):
-			var side := 1.0 if i == 0 else -1.0
+		var n: int = maxi(1, _cluster_count)
+		for i in range(n):
+			var ang := TAU * float(i) / float(n)
+			var off := Vector3(cos(ang), 0.0, sin(ang)) * _cluster_offset
+			if n == 1:
+				off = Vector3.ZERO
 			var b: Node3D = (get_script() as GDScript).new()
 			_runner.add_child(b)
-			b.call("launch", _runner, _player, c + dir * (_cluster_offset * side) + Vector3(0.0, 0.4, 0.0),
-				c + dir * (_cluster_offset * side), 0.0, _cluster_fuse, _cluster_radius, _cluster_world, _cluster_enemy, false)
+			b.call("launch", _runner, _player, c + off + Vector3(0.0, 0.4, 0.0),
+				c + off, 0.0, _cluster_fuse, _cluster_radius, _cluster_world, _cluster_enemy, false)
 	queue_free()

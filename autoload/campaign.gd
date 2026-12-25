@@ -151,7 +151,7 @@ func _default_save() -> Dictionary:
 		"coins": 0,
 		"stars": 0,
 		"clears": {},
-		"nodes": [root_id()],
+		"nodes": {root_id(): 1},
 		"hero": "cyt",
 		"cosmetics_owned": [],
 		"cosmetics_equipped": {},
@@ -185,13 +185,24 @@ func _normalize_save(raw: Variant) -> Dictionary:
 			clears[sid] = st
 	s["clears"] = clears
 	var valid_nodes := _valid_node_ids()
-	var nodes: Array = [root_id()]
-	var raw_nodes: Variant = r.get("nodes", [])
+	var nodes: Dictionary = {root_id(): 1}
+	var raw_nodes: Variant = r.get("nodes", {})
 	if raw_nodes is Array:
 		for nv in (raw_nodes as Array):
 			var nid := str(nv)
 			if nid != root_id() and valid_nodes.has(nid) and not nodes.has(nid):
-				nodes.append(nid)
+				nodes[nid] = 1
+	elif raw_nodes is Dictionary:
+		for nkv in (raw_nodes as Dictionary).keys():
+			var nid := str(nkv)
+			if not valid_nodes.has(nid):
+				continue
+			var mx := maxi(1, node_max_level(nid))
+			var lv := clampi(int((raw_nodes as Dictionary)[nkv]), 1, mx)
+			if nid == root_id():
+				nodes[nid] = lv
+			else:
+				nodes[nid] = lv
 	s["nodes"] = nodes
 	var hero_id := str(r.get("hero", "cyt")).to_lower()
 	s["hero"] = hero_id if HEROES.has(hero_id) else "cyt"
@@ -446,32 +457,83 @@ func finish_stage(stars: int, time: float = 0.0) -> Dictionary:
 # Upgrade tree
 # ---------------------------------------------------------------------------
 
-func owned(node_id: String) -> bool:
+func node_max_level(node_id: String) -> int:
+	var n := tree_node(node_id)
+	var levels: Variant = n.get("levels", [])
+	if levels is Array and (levels as Array).size() > 0:
+		return (levels as Array).size()
+	return 1
+
+## Current level of a node (0 = not unlocked yet, root always >= 1).
+func node_level(node_id: String) -> int:
+	var nodes: Variant = _save.get("nodes", {})
+	var lv := 0
+	if nodes is Dictionary:
+		lv = int((nodes as Dictionary).get(node_id, 0))
+	elif nodes is Array:
+		lv = 1 if (nodes as Array).has(node_id) else 0
 	if node_id == root_id():
-		return true
-	return (_save.get("nodes", []) as Array).has(node_id)
+		return maxi(1, lv)
+	return clampi(lv, 0, node_max_level(node_id))
+
+func node_level_def(node_id: String, level: int) -> Dictionary:
+	var n := tree_node(node_id)
+	var levels: Variant = n.get("levels", [])
+	if levels is Array and (levels as Array).size() > 0:
+		var idx := clampi(level, 1, (levels as Array).size()) - 1
+		return Dictionary((levels as Array)[idx])
+	return {}
+
+## Value of a per-level effect key (e.g. "radius", "world_mult"). Falls back to
+## the node's top-level key, then to `default`.
+func node_value(node_id: String, key: String, default: Variant) -> Variant:
+	var d := node_level_def(node_id, node_level(node_id))
+	if d.has(key):
+		return d[key]
+	var n := tree_node(node_id)
+	if n.has(key):
+		return n[key]
+	return default
+
+func node_next_cost(node_id: String) -> int:
+	var lv := node_level(node_id)
+	if lv >= node_max_level(node_id):
+		return -1
+	return int(node_level_def(node_id, lv + 1).get("cost", 0))
+
+func owned(node_id: String) -> bool:
+	return node_level(node_id) >= 1
 
 func buy_node(node_id: String) -> Dictionary:
 	var n := tree_node(node_id)
 	if n.is_empty():
 		return {"ok": false, "reason": "unknown"}
-	if owned(node_id):
-		return {"ok": false, "reason": "owned"}
+	var lv := node_level(node_id)
+	if lv >= node_max_level(node_id):
+		return {"ok": false, "reason": "max"}
 	var parent := str(n.get("parent", ""))
 	if parent != "" and not owned(parent):
 		return {"ok": false, "reason": "parent"}
-	var cost := int(n.get("cost", 0))
+	var cost := node_next_cost(node_id)
 	if coins() < cost:
 		return {"ok": false, "reason": "coins"}
 	_save["coins"] = coins() - cost
-	var nodes: Array = _save.get("nodes", [])
-	nodes.append(node_id)
+	var nodes: Dictionary = {root_id(): 1}
+	var cur: Variant = _save.get("nodes", {})
+	if cur is Dictionary:
+		nodes = (cur as Dictionary).duplicate(true)
+		if not nodes.has(root_id()):
+			nodes[root_id()] = 1
+	elif cur is Array:
+		for v in (cur as Array):
+			nodes[str(v)] = 1
+	nodes[node_id] = lv + 1
 	_save["nodes"] = nodes
 	_schedule_save()
 	coins_changed.emit()
 	tree_changed.emit()
 	changed.emit()
-	return {"ok": true, "reason": "", "cost": cost, "coins": coins()}
+	return {"ok": true, "reason": "", "cost": cost, "coins": coins(), "level": lv + 1}
 
 # ---------------------------------------------------------------------------
 # Cosmetics (v2.0.1) — global skins for every hero, no gameplay effect
@@ -546,25 +608,22 @@ func _passives() -> Dictionary:
 func world_mult() -> float:
 	if not is_active():
 		return 1.0
-	var r := tree_root()
-	if r.is_empty():
-		return 1.0
-	return float(r.get("world_mult", 1.15))
+	return float(node_value(root_id(), "world_mult", 1.15))
 
 func speed_mult() -> float:
 	if not is_active() or not owned("adrenaline_rush"):
 		return 1.0
-	return float(_passives().get("speed_mult", 1.15))
+	return float(node_value("adrenaline_rush", "speed_mult", 1.15))
 
 func attack_cd_mult() -> float:
 	if not is_active() or not owned("adrenaline_rush"):
 		return 1.0
-	return float(_passives().get("attack_cd_mult", 0.9))
+	return float(node_value("adrenaline_rush", "attack_cd_mult", 0.9))
 
 func cooldown_mult() -> float:
 	if not is_active() or not owned("quick_cooldowns"):
 		return 1.0
-	return float(_passives().get("cooldown_mult", 0.75))
+	return float(node_value("quick_cooldowns", "cooldown_mult", 0.75))
 
 func start_energy() -> float:
 	return 0.0
@@ -572,12 +631,12 @@ func start_energy() -> float:
 func executioner_threshold() -> float:
 	if not is_active() or not owned("executioner"):
 		return 0.0
-	return float(_passives().get("executioner_threshold", 0.3))
+	return float(node_value("executioner", "threshold", 0.3))
 
 func executioner_bonus() -> float:
 	if not is_active() or not owned("executioner"):
 		return 0.0
-	return float(_passives().get("executioner_bonus", 0.3))
+	return float(node_value("executioner", "bonus", 0.3))
 
 ## Second Wind: called on a lethal hit. Returns true when the hit is negated.
 func on_lethal() -> bool:

@@ -17,6 +17,7 @@ const LobbyOverlayScript := preload("res://scripts/ui/lobby_overlay.gd")
 const GameCursorScript := preload("res://scripts/ui/game_cursor.gd")
 const LoadingScreenScript := preload("res://scripts/ui/loading_screen.gd")
 const FracturedBuildingScript := preload("res://scripts/world/fractured_building.gd")
+const AppUpdaterScript := preload("res://scripts/ui/app_updater.gd")
 
 const SLIDE_OFF_X := -580.0
 const CITY_SCENE := "res://scenes/world/city.tscn"
@@ -67,6 +68,8 @@ var _time: float = 0.0
 var _slide_tween: Tween = null
 var _toast: Label = null
 var _toast_tween: Tween = null
+var _app_updater: Node = null
+var _update_btn: Button = null
 
 
 func _ready() -> void:
@@ -203,6 +206,7 @@ func _setup_ui() -> void:
 
 	if OS.has_feature("web"):
 		_quit_btn.visible = false
+	_setup_updater()
 
 	_play_buttons.visible = false
 	_play_buttons.position.x = SLIDE_OFF_X
@@ -227,6 +231,83 @@ func _setup_ui() -> void:
 	_theme_root.add_child(_lobby_overlay)
 
 	_close_modals()
+
+
+func _setup_updater() -> void:
+	# Desktop app only: a small UPDATE button above the version tag, shown when
+	# GitHub publishes a newer release. The web build always runs the latest
+	# uploaded pages and the editor cannot swap itself.
+	if OS.has_feature("web") or OS.has_feature("editor"):
+		return
+	_update_btn = Button.new()
+	_update_btn.name = "UpdateButton"
+	_update_btn.text = "CHECKING FOR UPDATES..."
+	_update_btn.visible = false
+	_update_btn.position = Vector2(32.0, 594.0)
+	_update_btn.size = Vector2(448.0, 46.0)
+	_update_btn.focus_mode = Control.FOCUS_NONE
+	_update_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	UiStyle.style_button(_update_btn, Color(0.95, 0.72, 0.16), 18, 9)
+	_update_btn.pressed.connect(_on_update_pressed)
+	_theme_root.add_child(_update_btn)
+	_app_updater = AppUpdaterScript.new()
+	_app_updater.name = "AppUpdater"
+	add_child(_app_updater)
+	_app_updater.update_available.connect(_on_update_available)
+	_app_updater.status.connect(_on_update_status)
+	_app_updater.update_prepared.connect(_on_update_prepared)
+	_app_updater.update_failed.connect(_on_update_failed)
+	_app_updater.up_to_date.connect(_on_update_up_to_date)
+	_app_updater.check_for_update()
+
+
+func _on_update_available(version: String) -> void:
+	if _update_btn == null:
+		return
+	_update_btn.text = "UPDATE AVAILABLE: v%s  -  CLICK TO INSTALL" % version
+	_update_btn.disabled = false
+	_update_btn.visible = true
+
+
+func _on_update_pressed() -> void:
+	if _app_updater == null or _update_btn == null:
+		return
+	_update_btn.disabled = true
+	_update_btn.text = "STARTING UPDATE..."
+	_app_updater.call("start")
+
+
+func _on_update_status(text: String, progress: float) -> void:
+	if _update_btn == null:
+		return
+	var t := text
+	if progress >= 0.0:
+		t = "%s  %d%%" % [text, int(round(progress * 100.0))]
+	_update_btn.text = t
+	_update_btn.disabled = true
+	_update_btn.visible = true
+
+
+func _on_update_prepared(version: String) -> void:
+	if _app_updater == null:
+		return
+	if _update_btn != null:
+		_update_btn.text = "INSTALLING v%s  -  RESTARTING..." % version
+	_app_updater.call("apply_and_quit")
+
+
+func _on_update_failed(reason: String) -> void:
+	if _update_btn == null:
+		return
+	_update_btn.text = "UPDATE FAILED - CLICK TO RETRY"
+	_update_btn.disabled = false
+	_update_btn.visible = true
+	_show_toast("UPDATE FAILED: " + reason.to_upper())
+
+
+func _on_update_up_to_date() -> void:
+	if _update_btn != null:
+		_update_btn.visible = false
 
 
 func _slide_menu(outgoing: Control, incoming: Control) -> void:

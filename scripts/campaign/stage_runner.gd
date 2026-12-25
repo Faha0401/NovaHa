@@ -326,9 +326,8 @@ func hit_player(amount: float, _source_pos: Vector3 = Vector3.ZERO, _radius: flo
 		return
 	if _hp - amount <= 0.0:
 		if bool(_campaign.call("on_lethal")):
-			var sw: Dictionary = _campaign.call("solo_config").get("second_wind", {})
-			_hp = _max_hp * float(sw.get("hp_frac", 0.5))
-			_invuln_left = float(sw.get("invuln", 2.0))
+			_hp = _max_hp * float(_campaign.call("node_value", "second_wind", "hp_frac", 0.5))
+			_invuln_left = float(_campaign.call("node_value", "second_wind", "invuln", 2.0))
 			if _hud != null and _hud.has_method("flash_second_wind"):
 				_hud.call("flash_second_wind")
 			return

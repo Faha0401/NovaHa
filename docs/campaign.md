@@ -77,3 +77,36 @@ Player-facing overview lives in `README.md`; the design rationale and locked dec
 - `export_presets.cfg` preset `Windows Desktop` (embed pck, include `config/*.json`, exclude
   tools/addons/dev-notes/export). Build with `powershell -File tools\export_windows.ps1`
   -> `export/windows/NovaHa.exe` + `export/NovaHa-v<version>-win64.zip`.
+
+## v2.0.3 — harder stages, levelled skill tree, self-update
+
+- **Harder / longer stages** (config/campaign.json, rewards unchanged): 1-1 demolish 3 buildings in
+  75 s (3★ ≤ 38 s, 2★ ≤ 55 s); 1-2 four robot waves in 150 s (90/115); 1-3 tank with 500 HP in 150 s
+  (90/115); 1-4 demolish 4 buildings in 120 s while a Justsome clone and a robot harass you every
+  12 s (max 5, 3★ ≤ 80 s, 2★ ≤ 105 s). enemies.robot hp 120 / speed 4.4; enemies.tank hp 500.
+- **Skill tree levels**: every node has levels: [{cost, desc, ...values}] (root
+  reaker_instinct 3 levels: world ×1.15/1.20/1.28, cost 0/150/300; other nodes 3 levels with
+  escalating numbers and cost). Save 
+odes is now a dictionary id -> level (root forced ≥ 1);
+  _normalize_save still accepts the old array form (→ level 1). Campaign gained
+  
+ode_level(id), 
+ode_max_level(id), 
+ode_level_def(id, n), 
+ode_value(id, key, fallback),
+  
+ode_next_cost(id); uy_node returns {ok, reason: unknown|max|parent|coins, cost, coins, level}.
+  solo_abilities.gd / campaign_bomb.gd (cluster count) / stage_runner.gd (second wind values,
+  executioner) read 
+ode_value at use time. Worker alidateSave stores nodes as a dictionary.
+- **Skill tree UI** (scripts/ui/upgrade_tree.gd): rounded icon nodes (ssets/ui/skill tree/…,
+  Icon set 2/64 px; root star + alarm from Icon set 1/64 px), 3-level label under each node,
+  HSR-style right panel (icon, name, level, cost/state, current-level description, next-level
+  description, LEVEL UP button). Click a node to select it (shows description); click it again to
+  spend coins and level up; panel button does the same.
+- **Fresh profile = 0 coins** (only the free root node). The polluted local/cloud save was reset.
+- **Windows self-update** (scripts/ui/app_updater.gd, title screen UPDATE button): checks
+  https://api.github.com/repos/Faha0401/NovaHa/releases/latest, expects asset
+  NovaHa-v<version>-win64.zip, downloads to user://update, extracts to user://update/app,
+  writes pply_update.bat (waits for the old process, swaps the exe, restarts, self-deletes),
+  launches it and quits. Web/editor are no-ops. Probe 	ools/app_update_probe.gd.

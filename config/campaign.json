@@ -1,75 +1,549 @@
 {
   "version": 1,
-  "chapter": { "id": "c1", "name": "Corner Block" },
+  "chapter": {
+    "id": "c1",
+    "name": "Corner Block"
+  },
   "cosmetics": [
-    { "id": "gold", "name": "Gold", "cost": 250, "color": [1.0, 0.84, 0.35] },
-    { "id": "chrome", "name": "Chrome", "cost": 250, "color": [0.82, 0.86, 0.94] },
-    { "id": "shadow", "name": "Shadow", "cost": 200, "color": [0.35, 0.32, 0.45] },
-    { "id": "radioactive", "name": "Radioactive", "cost": 200, "color": [0.55, 1.0, 0.40] },
-    { "id": "sunset", "name": "Sunset", "cost": 150, "color": [1.0, 0.55, 0.35] },
-    { "id": "midnight", "name": "Midnight", "cost": 150, "color": [0.35, 0.42, 0.95] }
+    {
+      "id": "gold",
+      "name": "Gold",
+      "cost": 250,
+      "color": [
+        1.0,
+        0.84,
+        0.35
+      ]
+    },
+    {
+      "id": "chrome",
+      "name": "Chrome",
+      "cost": 250,
+      "color": [
+        0.82,
+        0.86,
+        0.94
+      ]
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow",
+      "cost": 200,
+      "color": [
+        0.35,
+        0.32,
+        0.45
+      ]
+    },
+    {
+      "id": "radioactive",
+      "name": "Radioactive",
+      "cost": 200,
+      "color": [
+        0.55,
+        1.0,
+        0.4
+      ]
+    },
+    {
+      "id": "sunset",
+      "name": "Sunset",
+      "cost": 150,
+      "color": [
+        1.0,
+        0.55,
+        0.35
+      ]
+    },
+    {
+      "id": "midnight",
+      "name": "Midnight",
+      "cost": 150,
+      "color": [
+        0.35,
+        0.42,
+        0.95
+      ]
+    }
   ],
   "tree": {
     "root": {
       "id": "breaker_instinct",
       "name": "City Breaker",
-      "desc": "PvE world damage +15% (free, always owned)",
+      "icon": "res://assets/ui/skill tree/Icon set 1/64 px/Star.png",
+      "group": "root",
+      "levels": [
+        {
+          "cost": 0,
+          "desc": "PvE world damage +15%.",
+          "world_mult": 1.15
+        },
+        {
+          "cost": 150,
+          "desc": "PvE world damage +20%.",
+          "world_mult": 1.2
+        },
+        {
+          "cost": 300,
+          "desc": "PvE world damage +28%.",
+          "world_mult": 1.28
+        }
+      ],
       "cost": 0,
-      "world_mult": 1.15
+      "desc": "PvE world damage +15%."
     },
     "nodes": [
-      { "id": "demolition_charge", "name": "Demolition Charge", "desc": "F: throw a bomb at the cursor (radius 5, 240 world / 80 enemy, 14 s cd)", "cost": 120, "parent": "breaker_instinct", "group": "A", "pos": [1, -1], "ability": "demolition_charge" },
-      { "id": "bigger_blast", "name": "Bigger Blast", "desc": "Bomb: radius 7, 340 world / 120 enemy, 12 s cd", "cost": 160, "parent": "demolition_charge", "group": "A", "pos": [2, -1] },
-      { "id": "cluster_bombs", "name": "Cluster Bombs", "desc": "Bomb detonation spawns 2 bomblets (radius 2.5, 120 world / 40 enemy)", "cost": 200, "parent": "bigger_blast", "group": "A", "pos": [3, -1] },
-      { "id": "aegis_shield", "name": "Aegis Shield", "desc": "G: 3 s damage-immune bubble, 20 s cd", "cost": 120, "parent": "breaker_instinct", "group": "B", "pos": [1, 0], "ability": "aegis_shield" },
-      { "id": "shield_bash", "name": "Shield Bash", "desc": "Shield activation knocks back, stuns 1.5 s and hits 50 (2.5 m)", "cost": 160, "parent": "aegis_shield", "group": "B", "pos": [2, 0] },
-      { "id": "second_wind", "name": "Second Wind", "desc": "Once per stage: a lethal hit leaves you at 50% HP with 2 s invulnerability", "cost": 200, "parent": "shield_bash", "group": "B", "pos": [3, 0] },
-      { "id": "adrenaline_rush", "name": "Adrenaline Rush", "desc": "Move speed +15%, normal attack cooldown -10%", "cost": 120, "parent": "breaker_instinct", "group": "C", "pos": [1, 1] },
-      { "id": "quick_cooldowns", "name": "Quick Cooldowns", "desc": "Q, R, F and G cooldowns x0.75", "cost": 160, "parent": "adrenaline_rush", "group": "C", "pos": [2, 1] },
-      { "id": "executioner", "name": "Executioner", "desc": "Enemies below 30% HP take +30% damage", "cost": 200, "parent": "quick_cooldowns", "group": "C", "pos": [3, 1] }
+      {
+        "id": "demolition_charge",
+        "name": "Demolition Charge",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Barrel.png",
+        "parent": "breaker_instinct",
+        "group": "A",
+        "pos": [
+          1,
+          -1
+        ],
+        "cost": 120,
+        "desc": "F: throw a bomb at the cursor. Blast radius 5 m. World damage 240, enemy damage 80. Cooldown 14 s.",
+        "levels": [
+          {
+            "cost": 120,
+            "desc": "F: throw a bomb at the cursor. Blast radius 5 m. World damage 240, enemy damage 80. Cooldown 14 s.",
+            "radius": 5.0,
+            "world_damage": 240.0,
+            "enemy_damage": 80.0,
+            "cooldown": 14.0
+          },
+          {
+            "cost": 160,
+            "desc": "F: throw a bomb at the cursor. Blast radius 5.5 m. World damage 300, enemy damage 100. Cooldown 13 s.",
+            "radius": 5.5,
+            "world_damage": 300.0,
+            "enemy_damage": 100.0,
+            "cooldown": 13.0
+          },
+          {
+            "cost": 220,
+            "desc": "F: throw a bomb at the cursor. Blast radius 6 m. World damage 360, enemy damage 120. Cooldown 12 s.",
+            "radius": 6.0,
+            "world_damage": 360.0,
+            "enemy_damage": 120.0,
+            "cooldown": 12.0
+          }
+        ],
+        "ability": "demolition_charge"
+      },
+      {
+        "id": "bigger_blast",
+        "name": "Bigger Blast",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Fire.png",
+        "parent": "demolition_charge",
+        "group": "A",
+        "pos": [
+          2,
+          -1
+        ],
+        "cost": 160,
+        "desc": "Bomb blast: radius 7 m. World damage 340, enemy damage 120. Cooldown 12 s.",
+        "levels": [
+          {
+            "cost": 160,
+            "desc": "Bomb blast: radius 7 m. World damage 340, enemy damage 120. Cooldown 12 s.",
+            "radius": 7.0,
+            "world_damage": 340.0,
+            "enemy_damage": 120.0,
+            "cooldown": 12.0
+          },
+          {
+            "cost": 220,
+            "desc": "Bomb blast: radius 7.5 m. World damage 400, enemy damage 140. Cooldown 11 s.",
+            "radius": 7.5,
+            "world_damage": 400.0,
+            "enemy_damage": 140.0,
+            "cooldown": 11.0
+          },
+          {
+            "cost": 300,
+            "desc": "Bomb blast: radius 8 m. World damage 480, enemy damage 160. Cooldown 10 s.",
+            "radius": 8.0,
+            "world_damage": 480.0,
+            "enemy_damage": 160.0,
+            "cooldown": 10.0
+          }
+        ]
+      },
+      {
+        "id": "cluster_bombs",
+        "name": "Cluster Bombs",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Campfire.png",
+        "parent": "bigger_blast",
+        "group": "A",
+        "pos": [
+          3,
+          -1
+        ],
+        "cost": 200,
+        "desc": "Bomb detonation spawns 2 bomblets. Each: radius 2.5 m, world damage 120, enemy damage 40.",
+        "levels": [
+          {
+            "cost": 200,
+            "desc": "Bomb detonation spawns 2 bomblets. Each: radius 2.5 m, world damage 120, enemy damage 40.",
+            "count": 2,
+            "radius": 2.5,
+            "world_damage": 120.0,
+            "enemy_damage": 40.0
+          },
+          {
+            "cost": 280,
+            "desc": "Bomb detonation spawns 3 bomblets. Each: radius 2.5 m, world damage 150, enemy damage 50.",
+            "count": 3,
+            "radius": 2.5,
+            "world_damage": 150.0,
+            "enemy_damage": 50.0
+          },
+          {
+            "cost": 380,
+            "desc": "Bomb detonation spawns 4 bomblets. Each: radius 2.8 m, world damage 180, enemy damage 60.",
+            "count": 4,
+            "radius": 2.8,
+            "world_damage": 180.0,
+            "enemy_damage": 60.0
+          }
+        ]
+      },
+      {
+        "id": "aegis_shield",
+        "name": "Aegis Shield",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Shild.png",
+        "parent": "breaker_instinct",
+        "group": "B",
+        "pos": [
+          1,
+          0
+        ],
+        "cost": 120,
+        "desc": "G: 3 s damage-immune bubble. Cooldown 20 s.",
+        "levels": [
+          {
+            "cost": 120,
+            "desc": "G: 3 s damage-immune bubble. Cooldown 20 s.",
+            "duration": 3.0,
+            "cooldown": 20.0
+          },
+          {
+            "cost": 160,
+            "desc": "G: 3.5 s damage-immune bubble. Cooldown 18 s.",
+            "duration": 3.5,
+            "cooldown": 18.0
+          },
+          {
+            "cost": 220,
+            "desc": "G: 4 s damage-immune bubble. Cooldown 16 s.",
+            "duration": 4.0,
+            "cooldown": 16.0
+          }
+        ],
+        "ability": "aegis_shield"
+      },
+      {
+        "id": "shield_bash",
+        "name": "Shield Bash",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Glove.png",
+        "parent": "aegis_shield",
+        "group": "B",
+        "pos": [
+          2,
+          0
+        ],
+        "cost": 160,
+        "desc": "Shield activation knocks enemies back 4 m, stuns 1.5 s and deals 50 damage (radius 2.5 m).",
+        "levels": [
+          {
+            "cost": 160,
+            "desc": "Shield activation knocks enemies back 4 m, stuns 1.5 s and deals 50 damage (radius 2.5 m).",
+            "radius": 2.5,
+            "knockback": 4.0,
+            "stun": 1.5,
+            "damage": 50.0
+          },
+          {
+            "cost": 220,
+            "desc": "Shield activation knocks enemies back 4.5 m, stuns 1.8 s and deals 70 damage (radius 2.8 m).",
+            "radius": 2.8,
+            "knockback": 4.5,
+            "stun": 1.8,
+            "damage": 70.0
+          },
+          {
+            "cost": 300,
+            "desc": "Shield activation knocks enemies back 5 m, stuns 2.2 s and deals 100 damage (radius 3.2 m).",
+            "radius": 3.2,
+            "knockback": 5.0,
+            "stun": 2.2,
+            "damage": 100.0
+          }
+        ]
+      },
+      {
+        "id": "second_wind",
+        "name": "Second Wind",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/First aid.png",
+        "parent": "shield_bash",
+        "group": "B",
+        "pos": [
+          3,
+          0
+        ],
+        "cost": 200,
+        "desc": "Once per stage: a lethal hit leaves you at 50% HP with 2 s invulnerability.",
+        "levels": [
+          {
+            "cost": 200,
+            "desc": "Once per stage: a lethal hit leaves you at 50% HP with 2 s invulnerability.",
+            "hp_frac": 0.5,
+            "invuln": 2.0
+          },
+          {
+            "cost": 280,
+            "desc": "Once per stage: a lethal hit leaves you at 65% HP with 2.5 s invulnerability.",
+            "hp_frac": 0.65,
+            "invuln": 2.5
+          },
+          {
+            "cost": 380,
+            "desc": "Once per stage: a lethal hit leaves you at 80% HP with 3 s invulnerability.",
+            "hp_frac": 0.8,
+            "invuln": 3.0
+          }
+        ]
+      },
+      {
+        "id": "adrenaline_rush",
+        "name": "Adrenaline Rush",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/Light full.png",
+        "parent": "breaker_instinct",
+        "group": "C",
+        "pos": [
+          1,
+          1
+        ],
+        "cost": 120,
+        "desc": "Move speed +15%, normal attack cooldown -10%.",
+        "levels": [
+          {
+            "cost": 120,
+            "desc": "Move speed +15%, normal attack cooldown -10%.",
+            "speed_mult": 1.15,
+            "attack_cd_mult": 0.9
+          },
+          {
+            "cost": 160,
+            "desc": "Move speed +20%, normal attack cooldown -15%.",
+            "speed_mult": 1.2,
+            "attack_cd_mult": 0.85
+          },
+          {
+            "cost": 220,
+            "desc": "Move speed +25%, normal attack cooldown -20%.",
+            "speed_mult": 1.25,
+            "attack_cd_mult": 0.8
+          }
+        ]
+      },
+      {
+        "id": "quick_cooldowns",
+        "name": "Quick Cooldowns",
+        "icon": "res://assets/ui/skill tree/Icon set 1/64 px/Alarm.png",
+        "parent": "adrenaline_rush",
+        "group": "C",
+        "pos": [
+          2,
+          1
+        ],
+        "cost": 160,
+        "desc": "Q, R, F and G cooldowns x0.75.",
+        "levels": [
+          {
+            "cost": 160,
+            "desc": "Q, R, F and G cooldowns x0.75.",
+            "cooldown_mult": 0.75
+          },
+          {
+            "cost": 220,
+            "desc": "Q, R, F and G cooldowns x0.65.",
+            "cooldown_mult": 0.65
+          },
+          {
+            "cost": 300,
+            "desc": "Q, R, F and G cooldowns x0.55.",
+            "cooldown_mult": 0.55
+          }
+        ]
+      },
+      {
+        "id": "executioner",
+        "name": "Executioner",
+        "icon": "res://assets/ui/skill tree/Icon set 2/64 px/War axe.png",
+        "parent": "quick_cooldowns",
+        "group": "C",
+        "pos": [
+          3,
+          1
+        ],
+        "cost": 200,
+        "desc": "Enemies below 30% HP take +30% damage.",
+        "levels": [
+          {
+            "cost": 200,
+            "desc": "Enemies below 30% HP take +30% damage.",
+            "threshold": 0.3,
+            "bonus": 0.3
+          },
+          {
+            "cost": 280,
+            "desc": "Enemies below 35% HP take +40% damage.",
+            "threshold": 0.35,
+            "bonus": 0.4
+          },
+          {
+            "cost": 380,
+            "desc": "Enemies below 40% HP take +50% damage.",
+            "threshold": 0.4,
+            "bonus": 0.5
+          }
+        ]
+      }
     ]
   },
   "stages": [
     {
       "id": "c1_1",
       "name": "First Wreck",
-      "desc": "Destroy 2 buildings before the clock runs out.",
-      "objective": { "type": "demolish", "count": 2, "time": 60 },
+      "desc": "Destroy 3 buildings before the clock runs out.",
+      "objective": {
+        "type": "demolish",
+        "count": 3,
+        "time": 75
+      },
       "enemies": [],
-      "stars": { "two": 40, "three": 28 },
-      "reward": { "first": 70, "repeat": 25, "star_bonus": 10 },
-      "unlock": { "after": "", "stars": 0 }
+      "stars": {
+        "two": 55,
+        "three": 38
+      },
+      "reward": {
+        "first": 70,
+        "repeat": 25,
+        "star_bonus": 10
+      },
+      "unlock": {
+        "after": "",
+        "stars": 0
+      }
     },
     {
       "id": "c1_2",
       "name": "Robots Out",
-      "desc": "Survive 3 waves of hostile robots.",
-      "objective": { "type": "waves", "time": 120, "waves": [["robot"], ["robot", "robot"], ["robot", "robot", "robot"]] },
+      "desc": "Survive 4 waves of hostile robots.",
+      "objective": {
+        "type": "waves",
+        "time": 150,
+        "waves": [
+          [
+            "robot"
+          ],
+          [
+            "robot",
+            "robot"
+          ],
+          [
+            "robot",
+            "robot",
+            "robot"
+          ],
+          [
+            "robot",
+            "robot",
+            "robot",
+            "robot"
+          ]
+        ]
+      },
       "enemies": [],
-      "stars": { "two": 75, "three": 55 },
-      "reward": { "first": 110, "repeat": 35, "star_bonus": 10 },
-      "unlock": { "after": "c1_1", "stars": 0 }
+      "stars": {
+        "two": 115,
+        "three": 90
+      },
+      "reward": {
+        "first": 110,
+        "repeat": 35,
+        "star_bonus": 10
+      },
+      "unlock": {
+        "after": "c1_1",
+        "stars": 0
+      }
     },
     {
       "id": "c1_3",
       "name": "Tank Trouble",
       "desc": "Destroy the hostile tank.",
-      "objective": { "type": "boss", "time": 120, "boss": { "kind": "tank", "hp": 350 } },
+      "objective": {
+        "type": "boss",
+        "time": 150,
+        "boss": {
+          "kind": "tank",
+          "hp": 500
+        }
+      },
       "enemies": [],
-      "stars": { "two": 80, "three": 60 },
-      "reward": { "first": 140, "repeat": 45, "star_bonus": 10 },
-      "unlock": { "after": "c1_2", "stars": 0 }
+      "stars": {
+        "two": 115,
+        "three": 90
+      },
+      "reward": {
+        "first": 140,
+        "repeat": 45,
+        "star_bonus": 10
+      },
+      "unlock": {
+        "after": "c1_2",
+        "stars": 0
+      }
     },
     {
       "id": "c1_4",
       "name": "Block Breaker",
-      "desc": "Destroy 3 buildings in 90 s while enemies harass you.",
-      "objective": { "type": "demolish", "count": 3, "time": 90 },
+      "desc": "Destroy 4 buildings in 120 s while enemies harass you.",
+      "objective": {
+        "type": "demolish",
+        "count": 4,
+        "time": 120
+      },
       "enemies": [],
-      "harass": [ { "kind": "clone", "count": 2 }, { "kind": "robot", "every": 15, "max": 4 } ],
-      "stars": { "two": 75, "three": 60 },
-      "reward": { "first": 200, "repeat": 60, "star_bonus": 10 },
-      "unlock": { "after": "c1_3", "stars": 4 }
+      "harass": [
+        {
+          "kind": "clone",
+          "count": 3
+        },
+        {
+          "kind": "robot",
+          "every": 12,
+          "max": 5
+        }
+      ],
+      "stars": {
+        "two": 105,
+        "three": 80
+      },
+      "reward": {
+        "first": 200,
+        "repeat": 60,
+        "star_bonus": 10
+      },
+      "unlock": {
+        "after": "c1_3",
+        "stars": 4
+      }
     }
   ],
   "solo_abilities": {
@@ -115,8 +589,8 @@
   },
   "enemies": {
     "robot": {
-      "hp": 100.0,
-      "speed": 4.2,
+      "hp": 120.0,
+      "speed": 4.4,
       "arm_time": 0.9,
       "arm_range": 1.9,
       "explode_radius": 2.6,
@@ -134,7 +608,7 @@
       "radius": 0.4
     },
     "tank": {
-      "hp": 350.0,
+      "hp": 500.0,
       "speed": 1.8,
       "keep_min": 8.0,
       "keep_max": 14.0,
@@ -149,5 +623,7 @@
       "radius": 1.1
     }
   },
-  "player": { "hp": 100.0 }
+  "player": {
+    "hp": 100.0
+  }
 }

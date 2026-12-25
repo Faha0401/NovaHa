@@ -1,7 +1,16 @@
 {
-	"version": "2.0.2",
+	"version": "2.0.3",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.3",
+			"items": [
+				"WINDOWS APP SELF-UPDATE. When a newer release is on GitHub, the title screen shows an update button: it downloads the new build, swaps the app and restarts automatically.",
+				"CAMPAIGN STAGES ARE HARDER AND LONGER: 3 buildings in 75 seconds, 4 robot waves, a 500 HP tank and a 4-building stage with clone harassers in 120 seconds.",
+				"SKILL TREE REBUILT: every node is a rounded icon button with 3 upgrade levels; click to see its description and level up on the same panel.",
+				"A fresh campaign profile always starts with 0 coins and only the free root node."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.2",
 			"items": [
