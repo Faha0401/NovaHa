@@ -1,7 +1,13 @@
 {
-	"version": "2.0.3",
+	"version": "2.0.4",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.4",
+			"items": [
+				"UPGRADE TREE UI FIX: the detail panel no longer widens past the screen edge on locked nodes (the long locked button label is shortened and clipped)."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.3",
 			"items": [

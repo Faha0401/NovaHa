@@ -236,7 +236,7 @@ func _build_panel() -> void:
 	_p_btn.custom_minimum_size = Vector2(0, 50)
 	_p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_p_btn.focus_mode = Control.FOCUS_NONE
-	# Long labels (e.g. "LOCKED - UNLOCK PARENT NODE") must not
+	# Long labels (e.g. "LOCKED - PREVIOUS NODE") must not
 	# widen the PanelContainer past its fixed 376 px column and off-screen.
 	_p_btn.clip_text = true
 	_p_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -410,7 +410,7 @@ func _refresh_panel() -> void:
 	_p_next_title.text = "NEXT LEVEL  (LV %d)" % (lv + 1) if lv >= 1 else "UNLOCK  (LV 1)"
 	_p_next.text = String(next_def.get("desc", ""))
 	if not bool(st["parent_owned"]):
-		_p_btn.text = "LOCKED - UNLOCK PARENT NODE"
+		_p_btn.text = "LOCKED - PREVIOUS NODE"
 		_p_btn.disabled = true
 		_p_state.text = "LOCKED"
 	elif int(st["coins"]) < cost:

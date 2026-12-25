@@ -110,3 +110,6 @@ ode_value at use time. Worker alidateSave stores nodes as a dictionary.
   NovaHa-v<version>-win64.zip, downloads to user://update, extracts to user://update/app,
   writes pply_update.bat (waits for the old process, swaps the exe, restarts, self-deletes),
   launches it and quits. Web/editor are no-ops. Probe 	ools/app_update_probe.gd.
+
+### v2.0.4 UI fix
+- `upgrade_tree.gd`: `_p_btn.clip_text = true` + ellipsis, `_p_state.clip_text = true`, locked button text shortened to "LOCKED - PREVIOUS NODE" - a long label no longer widens the PanelContainer past its 376 px column (panel stays 860..1236 on the 1280 canvas).
