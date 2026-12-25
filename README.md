@@ -8,7 +8,7 @@
 
 [![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
 [![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
-[![Version](https://img.shields.io/badge/version-2.0.5-1f6feb?style=flat-square)](#release-notes)
+[![Version](https://img.shields.io/badge/version-2.0.6-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
@@ -25,7 +25,7 @@
 
 **Mirror — may lag behind the latest release:** **[▶ Cloudflare — novaha-web.novaha.workers.dev](https://novaha-web.novaha.workers.dev/)**
 
-**Windows desktop build:** **[Download NovaHa-v2.0.5-win64.zip](https://github.com/Faha0401/NovaHa/releases/download/v2.0.2/NovaHa-v2.0.5-win64.zip)** - unzip and run NovaHa.exe (no install needed; same game as the web build, saves to its own local profile).
+**Windows desktop build:** **[Download NovaHa-v2.0.6-win64.zip](https://github.com/Faha0401/NovaHa/releases/download/v2.0.2/NovaHa-v2.0.6-win64.zip)** - unzip and run NovaHa.exe (no install needed; same game as the web build, saves to its own local profile).
 
 Free, runs in the browser, nothing to install.
 
@@ -105,6 +105,9 @@ Each character also has a normal attack tied to left click — the classics: whe
 
 ## Release notes
 
+**v2.0.6 - 2026-12-25**
+- **Self-update test build**: no gameplay changes; this release verifies the Windows in-app update.
+
 **v2.0.5 - 2026-12-25**
 - **Windows self-update fix**: the update helper retries the exe swap until Windows unlocks the file (it used to fail silently when the file stayed locked for a moment) and logs its progress to `%TEMP%\novaha_update.log`.
 
@@ -124,7 +127,7 @@ Each character also has a normal attack tied to left click — the classics: whe
 **v2.0.1 — 2026-12-25**
 - **Cosmetics — the SKINS shop.** Six global skins — Gold, Chrome, Shadow, Radioactive, Sunset and Midnight — bought with campaign coins and applied as a tint to every hero. Purely cosmetic: no stats, no PvP effect.
 - **Where:** PLAY → CAMPAIGN → SKINS. Click a tile to buy & equip, click an owned skin to equip or remove it. The equipped skin is saved with your campaign profile and shows on your own character in Campaign, Training and online rooms.
-- The Windows desktop build was refreshed (NovaHa-v2.0.5-win64.zip) and now joins the same hosted room server as the web version, so app and web players can play together.
+- The Windows desktop build was refreshed (NovaHa-v2.0.6-win64.zip) and now joins the same hosted room server as the web version, so app and web players can play together.
 
 **v2.0.0 — 2026-12-25**
 - **Campaign — Chapter 1: Corner Block.** Four solo stages — First Wreck (timed demolition), Robots Out (spider-robot waves), Tank Trouble (tank boss) and Block Breaker (final brawl) — each rated out of 3 stars and paying coins.

@@ -1,7 +1,13 @@
 {
-	"version": "2.0.5",
+	"version": "2.0.6",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.6",
+			"items": [
+				"SELF-UPDATE TEST BUILD: no gameplay changes. This release only verifies the Windows in-app update (UPDATE button on the title screen)."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.5",
 			"items": [
