@@ -210,6 +210,7 @@ func _build_panel() -> void:
 
 	_p_state = Label.new()
 	_p_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_p_state.clip_text = true
 	UiStyle.style_label(_p_state, 13, Color(1.0, 0.80, 0.42), 4)
 	vb.add_child(_p_state)
 
@@ -235,6 +236,10 @@ func _build_panel() -> void:
 	_p_btn.custom_minimum_size = Vector2(0, 50)
 	_p_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_p_btn.focus_mode = Control.FOCUS_NONE
+	# Long labels (e.g. "LOCKED - UNLOCK PARENT NODE") must not
+	# widen the PanelContainer past its fixed 376 px column and off-screen.
+	_p_btn.clip_text = true
+	_p_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UiStyle.style_button(_p_btn, Color(0.20, 0.47, 0.80), 20, 8)
 	var dis := UiStyle.make_box(Color(0.22, 0.24, 0.30), 16, 4, 0)
 	dis.border_color = Color(0.36, 0.38, 0.46)
@@ -405,7 +410,7 @@ func _refresh_panel() -> void:
 	_p_next_title.text = "NEXT LEVEL  (LV %d)" % (lv + 1) if lv >= 1 else "UNLOCK  (LV 1)"
 	_p_next.text = String(next_def.get("desc", ""))
 	if not bool(st["parent_owned"]):
-		_p_btn.text = "LOCKED - UNLOCK THE PREVIOUS NODE FIRST"
+		_p_btn.text = "LOCKED - UNLOCK PARENT NODE"
 		_p_btn.disabled = true
 		_p_state.text = "LOCKED"
 	elif int(st["coins"]) < cost:
