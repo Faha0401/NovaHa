@@ -1,7 +1,14 @@
 {
-	"version": "2.0.1",
+	"version": "2.0.2",
 	"date": "2026-12-25",
 	"sections": [
+		{
+			"title": "WHAT'S NEW IN V2.0.2",
+			"items": [
+				"WINDOWS APP CROSS-PLAY FIX. The desktop build now joins the same hosted room server as the browser version, so Windows app players and web players can meet in the same rooms (before, the app defaulted to a local-only server).",
+				"App and web still keep separate campaign profiles (each device has its own save token)."
+			]
+		},
 		{
 			"title": "WHAT'S NEW IN V2.0.1",
 			"items": [

@@ -8,7 +8,7 @@
 
 [![Play in browser](https://img.shields.io/badge/%E2%96%B6%20PLAY%20IN%20BROWSER-GitHub%20Pages-2ea44f?style=for-the-badge)](https://faha0401.github.io/NovaHa/)
 [![Play on Cloudflare](https://img.shields.io/badge/%E2%96%B6%20PLAY%20ON%20CLOUDFLARE-Workers-f38020?style=for-the-badge)](https://novaha-web.novaha.workers.dev/)
-[![Version](https://img.shields.io/badge/version-2.0.1-1f6feb?style=flat-square)](#release-notes)
+[![Version](https://img.shields.io/badge/version-2.0.2-1f6feb?style=flat-square)](#release-notes)
 [![Godot](https://img.shields.io/badge/Godot-4.8-478cbf?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org)
 [![Made with GDScript](https://img.shields.io/badge/made%20with-GDScript-355570?style=flat-square)]()
 [![Platforms](https://img.shields.io/badge/platforms-Web%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-8a8a8a?style=flat-square)]()
@@ -104,6 +104,10 @@ Each character also has a normal attack tied to left click — the classics: whe
 ---
 
 ## Release notes
+
+**v2.0.2 - 2026-12-25**
+- **Windows app now cross-plays with the browser.** The desktop build joins the same hosted room server as the web version, so app players and web players can meet in the same rooms.
+- App and web still keep separate campaign profiles (each device has its own save).
 
 **v2.0.1 — 2026-12-25**
 - **Cosmetics — the SKINS shop.** Six global skins — Gold, Chrome, Shadow, Radioactive, Sunset and Midnight — bought with campaign coins and applied as a tint to every hero. Purely cosmetic: no stats, no PvP effect.

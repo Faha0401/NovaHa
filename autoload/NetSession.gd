@@ -11,8 +11,12 @@ extends Node
 ##   1. `?server=ws(s)://host:port` query parameter on the page (web) / env
 ##      NOVAHA_SERVER (desktop)
 ##   2. project setting `network/server_url` (if set)
-##   3. web builds: the deployed Cloudflare Worker relay
-##      `wss://novaha-room-server.novaha.workers.dev`; desktop: ws://127.0.0.1:7777
+##   3. the deployed Cloudflare Worker relay
+##      `wss://novaha-room-server.novaha.workers.dev` — used by web AND desktop
+##      builds so the desktop app cross-plays with browser players.
+##      The old desktop default `ws://127.0.0.1:7777` (local / LAN room server)
+##      is still available through `NOVAHA_SERVER`, `network/server_url` or
+##      `?server=` (see tools/host_multiplayer.ps1).
 ##
 ## It drives the existing lobby UI by hooking `title_screen.get_lobby_overlay()`
 ## (signals: create_room_requested / join_room_requested / leave_room_requested
@@ -148,7 +152,10 @@ func default_server_url() -> String:
 			return _normalize_url(s)
 	if OS.has_feature("web"):
 		return WEB_DEFAULT_SERVER_URL
-	return DEFAULT_SERVER_URL
+	# Desktop builds join the same hosted relay as the browser so the Windows
+	# app and the web version see the same rooms (cross-play). A local / LAN
+	# room server is still available with NOVAHA_SERVER / network/server_url.
+	return WEB_DEFAULT_SERVER_URL
 
 
 func create_room(player_name: String, char_id: String) -> void:
